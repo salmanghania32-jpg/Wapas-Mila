@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="View a public Wapas Mila lost or found item report.">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2E7D32">
+<title>Item details - Wapas Mila</title>
+</head>
+<body data-page="post">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Menu" aria-expanded="false">&#9776;</button><nav id="navLinks" class="nav-links"></nav></header>
+<main class="page-wrap wide">
+  <a href="lost-found.html">&larr; Back to Lost &amp; Found</a>
+  <div id="postMessage" class="alert" hidden></div>
+  <article id="postDetails" class="card post-detail" hidden>
+    <div id="postPhotos" class="post-photos"></div>
+    <span id="postType" class="post-type"></span>
+    <h1 id="postTitle"></h1>
+    <p id="postDescription" class="post-description"></p>
+    <dl class="details">
+      <dt>Category</dt><dd id="postCategory"></dd>
+      <dt>Colour</dt><dd id="postColor"></dd>
+      <dt>Brand</dt><dd id="postBrand"></dd>
+      <dt>City</dt><dd id="postCity"></dd>
+      <dt>Approximate area</dt><dd id="postArea"></dd>
+      <dt>Event date</dt><dd id="postDate"></dd>
+      <dt>Post status</dt><dd><span class="badge badge-APPROVED">APPROVED</span></dd>
+    </dl>
+    <p class="hint">Exact location and ownership clues are private. Confirm item details through Wapas Mila chat.</p>
+    <div class="acts">
+      <button id="startChat" class="btn" type="button" hidden>Start private chat</button>
+      <button id="reportPost" class="btn btn-outline" type="button" hidden>Report this post</button>
+      <a id="shareWhatsApp" class="btn btn-outline" target="_blank" rel="noopener noreferrer">Share safely on WhatsApp</a>
+    </div>
+  </article>
+</main>
+<footer class="footer">&copy; <span id="yr"></span> Wapas Mila &middot; Khoi hui cheez, wapas mil jayegi!</footer>
+<script type="module" src="app.js"></script>
+<script type="module" src="post.js"></script>
+<script src="site.js?v=1" defer></script>
+<script type="module" src="pwa.js"></script>
+</body>
+</html>

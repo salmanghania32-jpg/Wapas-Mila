@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2E7D32">
+<title>Sign up - Wapas Mila</title>
+</head>
+<body data-page="signup">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Menu">&#9776;</button><nav id="navLinks" class="nav-links"></nav></header>
+<main class="page-wrap">
+  <div class="card">
+    <h1 id="pageTitle">Create your account</h1>
+    <p class="sub" id="pageSub">Join Wapas Mila. New accounts are reviewed by the Admin before use. <span class="ur">اکاؤنٹ بنائیں</span></p>
+    <div id="msg" class="alert" hidden></div>
+    <div id="googleBlock">
+      <button class="btn btn-google btn-block" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Sign up with Google</button>
+      <div class="divider">or sign up with email</div>
+    </div>
+    <form id="signupForm" novalidate>
+      <div class="field"><label for="fullName">Full Name <small>(Poora naam)</small></label><input id="fullName" autocomplete="name" maxlength="80" placeholder="e.g. Ali Ahmed"></div>
+      <div class="field"><label for="mobile">Mobile Number <small>(Mobile number)</small></label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567"><div class="hint">Pakistani mobile number only.</div></div>
+      <div class="field"><label for="email">Email Address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com"></div>
+      <div class="field pw-only"><label for="password">Password</label><input id="password" type="password" autocomplete="new-password"><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">Use 8+ characters with upper, lower, number and symbol.</div></div>
+      <div class="field pw-only"><label for="confirm">Confirm Password</label><input id="confirm" type="password" autocomplete="new-password"></div>
+      <div class="field"><label for="country">Country</label><select id="country"></select></div>
+      <div class="grid-2">
+        <div class="field"><label for="province">Province</label><select id="province"></select></div>
+        <div class="field"><label for="city">City</label><select id="city"></select></div>
+      </div>
+      <div class="hint" style="margin:-6px 0 14px">Only cities opened by the Admin can be selected.</div>
+      <button class="btn btn-block" id="submitBtn" type="submit">Create account</button>
+    </form>
+    <div class="links-row"><span>Already have an account? <a href="login.html">Login</a></span></div>
+  </div>
+</main>
+<footer class="footer">&copy; <span id="yr"></span> Wapas Mila &middot; Khoi hui cheez, wapas mil jayegi!</footer>
+<script src="site.js?v=1" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

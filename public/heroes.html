@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/logo.svg"><link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#2E7D32">
+<title>Hero Wall - Wapas Mila</title>
+</head>
+<body data-page="heroes">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Menu">&#9776;</button><nav id="navLinks" class="nav-links"></nav></header>
+<main class="page-wrap wide">
+  <div class="card">
+    <h1>Hero Wall</h1>
+    <p class="sub">Verified return Heroes are selected after both parties confirm and the Admin verifies the case.</p>
+    <div id="heroMsg" class="alert" hidden></div>
+    <div class="table-wrap"><table><thead><tr><th>Hero</th><th>Verified returns</th><th>Monthly stars</th><th>Reputation</th></tr></thead><tbody id="heroList"></tbody></table></div>
+  </div>
+</main>
+<footer class="footer">&copy; <span id="yr"></span> Wapas Mila</footer>
+<script src="site.js?v=1" defer></script>
+<script type="module" src="heroes.js"></script>
+</body>
+</html>

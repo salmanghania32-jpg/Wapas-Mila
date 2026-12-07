@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/logo.svg"><link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#2E7D32">
+<title>Lost & Found - Wapas Mila</title>
+</head>
+<body data-page="lostfound">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Menu">&#9776;</button><nav id="navLinks" class="nav-links"></nav></header>
+<main class="page-wrap wide">
+  <div id="lostAccess" class="card">
+    <h1>Lost &amp; Found</h1>
+    <p class="sub">Browse approved posts or submit a new lost/found item for Admin approval.</p>
+    <div id="lfMsg" class="alert" hidden></div>
+    <p id="createCallout" class="hint" hidden>Sign in and get your account approved to report an item. <a href="login.html">Login</a> or <a href="signup.html">create an account</a>.</p>
+    <div class="toolbar">
+      <select id="lfType"><option value="">Lost + Found</option><option>LOST</option><option>FOUND</option></select>
+      <select id="lfCategory"><option value="">All categories</option><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select>
+      <select id="lfCity"><option value="">All cities</option></select>
+      <input id="lfSearch" placeholder="Search title or color">
+      <input id="lfDate" type="date">
+    </div>
+    <div class="nearby-tools">
+      <label for="nearbyRadius">Nearby radius</label>
+      <select id="nearbyRadius">
+        <option value="10">10 km</option><option value="25" selected>25 km</option><option value="50">50 km</option><option value="100">100 km</option>
+      </select>
+      <button id="nearbySearch" class="btn btn-outline btn-sm" type="button">Find near me</button>
+      <button id="clearNearby" class="btn btn-outline btn-sm" type="button" hidden>Clear nearby</button>
+      <span class="hint">Your current location stays in this browser; only coarse tagged post locations can match.</span>
+    </div>
+    <div class="photo-search-tools">
+      <label for="photoSearchFile">Find visually similar photos</label>
+      <input id="photoSearchFile" type="file" accept="image/jpeg,image/png,image/webp">
+      <button id="photoSearch" class="btn btn-outline btn-sm" type="button">Search by photo</button>
+      <button id="clearPhotoSearch" class="btn btn-outline btn-sm" type="button" hidden>Clear photo search</button>
+      <span class="hint">Your selected image is processed in this browser and is not uploaded. Similarity is experimental and may be inaccurate.</span>
+    </div>
+    <div id="searchFeatureMessage" class="alert" hidden></div>
+    <div id="postList" class="post-grid"></div>
+  </div>
+
+  <div class="card" id="submitPostCard" style="margin-top:16px" hidden>
+    <h2>Submit a post</h2>
+    <form id="submitPostForm">
+      <div class="grid-2">
+        <div class="field"><label>Post type</label><select id="postType"><option>LOST</option><option>FOUND</option></select></div>
+        <div class="field"><label>Category</label><select id="postCategory"><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select></div>
+      </div>
+      <div class="field"><label>Title</label><input id="postTitle" maxlength="100" required></div>
+      <div class="field"><label>Description</label><textarea id="postDescription" rows="4" maxlength="1500" required></textarea><small class="hint">Do not add phone numbers, email addresses or private contact details.</small></div>
+      <div class="grid-2">
+        <div class="field"><label>Brand</label><input id="postBrand" maxlength="60"></div>
+        <div class="field"><label>Color</label><input id="postColor" maxlength="40"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>City</label><input id="postCity" maxlength="60"></div>
+        <div class="field"><label>Province</label><input id="postProvince" maxlength="60"></div>
+      </div>
+      <div class="field"><label>Approximate location</label><input id="postApprox" maxlength="160" placeholder="Area or landmark only" required></div>
+      <div class="field location-consent">
+        <label><input id="postLocationConsent" type="checkbox"> I am at the item event area and agree to share only a coarse location (about 11 km precision) for nearby search.</label>
+        <button id="tagPostLocation" class="btn btn-outline btn-sm" type="button" disabled>Tag approximate event area</button>
+        <span id="postLocationStatus" class="hint">Optional. GPS is not used unless you opt in.</span>
+      </div>
+      <div class="field"><label>Private exact location / clues (owner and Admin only)</label><textarea id="postExact" rows="3" maxlength="500"></textarea></div>
+      <div class="field"><label>Event date</label><input id="postDate" type="date" required></div>
+      <div class="field"><label>Photos (optional, up to 5)</label><input id="postPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple></div>
+      <button class="btn" id="submitPostBtn" type="submit">Submit for approval</button>
+    </form>
+  </div>
+</main>
+<footer class="footer">&copy; <span id="yr"></span> Wapas Mila</footer>
+<script src="site.js?v=1" defer></script>
+<script type="module" src="lost-found.js"></script>
+</body>
+</html>

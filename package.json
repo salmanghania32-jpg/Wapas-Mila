@@ -1,0 +1,25 @@
+{
+  "name": "wapas-mila-phase-1",
+  "version": "1.0.0",
+  "description": "Wapas Mila - Phase 1: accounts, approval workflow, city management, Super Admin panel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "hash-code": "node server/scripts/hash-code.js",
+    "seed": "node server/scripts/seed-cities.js",
+    "setup-admin": "node server/scripts/setup-admin.js",
+    "check": "node --check index.js && node --check server/index.js && node --check server/firebaseAdmin.js && node --check server/domain.js && node --check functions/index.js && node --check cloudflare-pages/build.mjs && node --check \"cloudflare-pages/functions/api/[[path]].js\" && node --check public/admin.js && node --check public/app.js && node --check public/certificate.js && node --check public/chat.js && node --check public/geo.js && node --check public/i18n.js && node --check public/lost-found.js && node --check public/member-dashboard.js && node --check public/photo-similarity.js && node --check public/post.js && node --check public/push-alerts.js && node --check public/sw.js && node --check public/firebase-messaging-sw.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "firebase-admin": "^14.5.1",
+    "nodemailer": "^10.6.4"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

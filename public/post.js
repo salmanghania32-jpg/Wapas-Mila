@@ -1,0 +1,108 @@
+import { auth, API_BASE } from "./firebase-config.js";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getProfile, canAccess } from "./auth.js";
+import "./pwa.js";
+import "./i18n.js";
+
+const $ = selector => document.querySelector(selector);
+const postId = new URLSearchParams(location.search).get("id");
+let currentUser = null;
+let profile = null;
+
+function notice(message, type = "info") {
+  const box = $("#postMessage");
+  box.className = "alert alert-" + type;
+  box.textContent = message;
+  box.hidden = false;
+}
+
+async function api(path, method = "GET", body) {
+  const headers = { "Content-Type": "application/json" };
+  if (currentUser) headers.Authorization = "Bearer " + await currentUser.getIdToken();
+  const response = await fetch(API_BASE + "/api" + path, {
+    method, headers, body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Request failed.");
+  return data;
+}
+
+function text(id, value) {
+  $("#" + id).textContent = value || "Not provided";
+}
+
+async function loadPost() {
+  if (!postId) return notice("This item link is incomplete.", "error");
+  try {
+    const result = await api("/public/posts/" + encodeURIComponent(postId));
+    const post = result.post;
+    $("#postDetails").hidden = false;
+    text("postType", post.postType);
+    text("postTitle", post.title);
+    text("postDescription", post.description);
+    text("postCategory", post.category);
+    text("postColor", post.color);
+    text("postBrand", post.brand);
+    text("postCity", `${post.cityName}, ${post.province}, ${post.country}`);
+    text("postArea", post.approximateLocation);
+    text("postDate", post.eventDate);
+    document.title = `${post.postType}: ${post.title} - Wapas Mila`;
+    document.querySelector('meta[name="description"]').content =
+      `${post.postType} ${post.category} in ${post.cityName}. View this public Wapas Mila item report.`;
+
+    const photos = $("#postPhotos");
+    photos.replaceChildren();
+    (Array.isArray(post.photos) ? post.photos : []).forEach((src, index) => {
+      const image = document.createElement("img");
+      image.src = API_BASE + src;
+      image.alt = `${post.postType.toLowerCase()} ${post.category.toLowerCase()} photo ${index + 1}`;
+      image.loading = "lazy";
+      image.decoding = "async";
+      photos.append(image);
+    });
+
+    const shareText = `Wapas Mila ${post.postType.toLowerCase()} item: ${post.title} in ${post.cityName}.`;
+    $("#shareWhatsApp").href = "https://wa.me/?text=" + encodeURIComponent(`${shareText} ${location.href}`);
+    $("#startChat").hidden = !canAccess(currentUser, profile);
+    $("#reportPost").hidden = !canAccess(currentUser, profile);
+  } catch (error) {
+    notice(error.message || "Could not load this item.", "error");
+  }
+}
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  try {
+    profile = user ? await getProfile(user.uid) : null;
+  } catch {
+    profile = null;
+    notice("Could not verify your account. Refresh and try again before starting a chat.", "error");
+  }
+  const allowed = canAccess(user, profile);
+  $("#startChat").hidden = !allowed || $("#postDetails").hidden;
+  $("#reportPost").hidden = !allowed || $("#postDetails").hidden;
+});
+
+$("#startChat").addEventListener("click", async () => {
+  if (!canAccess(currentUser, profile)) return notice("Sign in with an approved account to start a chat.", "warn");
+  try {
+    const result = await api("/chats", "POST", { postId });
+    location.href = "chat.html?chat=" + encodeURIComponent(result.chatId);
+  } catch (error) {
+    notice(error.message, "error");
+  }
+});
+
+$("#reportPost").addEventListener("click", async () => {
+  if (!canAccess(currentUser, profile)) return notice("Sign in with an approved account to report a post.", "warn");
+  const reason = prompt("Why are you reporting this item?");
+  if (!reason) return;
+  try {
+    await api("/posts/" + encodeURIComponent(postId) + "/report", "POST", { reason });
+    notice("Report submitted for Admin review.", "success");
+  } catch (error) {
+    notice(error.message, "error");
+  }
+});
+
+loadPost();

@@ -1,0 +1,20 @@
+{
+  "name": "Wapas Mila",
+  "short_name": "Wapas Mila",
+  "description": "Khoi hui cheez, wapas mil jayegi!",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#2E7D32",
+  "icons": [
+    { "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Lost & Found", "short_name": "Lost & Found", "url": "/lost-found.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Private Chat", "short_name": "Chat", "url": "/chat.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Hero Wall", "short_name": "Heroes", "url": "/heroes.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

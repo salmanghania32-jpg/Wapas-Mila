@@ -1,0 +1,115 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && request.auth.token.superAdmin == true
+        && request.auth.token.email_verified == true
+        && request.auth.token.unlockUntil is number
+        && request.auth.token.unlockUntil > request.time.toMillis();
+    }
+    function approvedUser() {
+      return signedIn() && request.auth.token.email_verified == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'APPROVED';
+    }
+    function cityDoc(id) {
+      return get(/databases/$(database)/documents/cities/$(id)).data;
+    }
+    function publicSettings() {
+      return get(/databases/$(database)/documents/website_settings/public).data;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid','fullName','email','mobile','country','province','cityId','cityName','role','status','provider','createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.role == 'user'
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.fullName is string && request.resource.data.fullName.size() >= 3
+        && request.resource.data.fullName.size() <= 80
+        && request.resource.data.provider in ['password','google']
+        && request.resource.data.mobile.matches('^923[0-9]{9}$')
+        && cityDoc(request.resource.data.cityId).enabled == true
+        && cityDoc(request.resource.data.cityId).name == request.resource.data.cityName
+        && cityDoc(request.resource.data.cityId).province == request.resource.data.province
+        && cityDoc(request.resource.data.cityId).country == request.resource.data.country
+        && publicSettings().registrationOpen == true
+        && publicSettings().countries[request.resource.data.country] == true
+        && existsAfter(/databases/$(database)/documents/phones/$(request.resource.data.mobile))
+        && getAfter(/databases/$(database)/documents/phones/$(request.resource.data.mobile)).data.uid == uid;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName'])
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 3
+        && request.resource.data.fullName.size() <= 80;
+      allow delete: if false;
+    }
+
+    match /phones/{phone} {
+      allow read: if false;
+      allow create: if signedIn()
+        && phone.matches('^923[0-9]{9}$')
+        && request.resource.data.keys().hasOnly(['uid','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /cities/{cityId} { allow read: if true; allow write: if false; }
+    match /admin_logs/{logId} { allow read: if isAdmin(); allow write: if false; }
+    match /website_settings/{docId} { allow read: if docId == 'public' || isAdmin(); allow write: if false; }
+
+    match /lost_found_posts/{postId} {
+      allow read: if isAdmin()
+        || (approvedUser() && resource.data.ownerId == request.auth.uid);
+      allow create: if false;
+      allow update, delete: if false;
+    }
+
+    match /lost_found_private/{postId} {
+      allow read: if isAdmin() || (approvedUser() && resource.data.ownerId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /chats/{chatId} {
+      allow read: if isAdmin() || (approvedUser()
+        && request.auth.uid in resource.data.participantIds);
+      allow create, update, delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isAdmin() || (approvedUser()
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds);
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /pending_attachments/{attachmentId} { allow read: if isAdmin(); allow write: if false; }
+    match /reports/{reportId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+    match /appeals/{appealId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+    match /warnings/{warningId} { allow read: if isAdmin(); allow write: if false; }
+    match /expired_posts/{postId} { allow read: if isAdmin(); allow write: if false; }
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if signedIn() && request.auth.uid == resource.data.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt']);
+      allow create, delete: if false;
+    }
+    match /returns/{postId} { allow read: if isAdmin() || (approvedUser() && (resource.data.ownerId == request.auth.uid || resource.data.finderId == request.auth.uid)); allow write: if false; }
+    match /reward_history/{rewardId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow write: if false; }
+    match /approved_rewards/{rewardId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow write: if false; }
+    match /certificates/{certificateId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow write: if false; }
+    match /heroes/{uid} { allow read: if true; allow write: if false; }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

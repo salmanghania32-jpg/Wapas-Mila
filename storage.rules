@@ -1,0 +1,32 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function approvedUser() {
+      return signedIn() && request.auth.token.email_verified == true
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status == 'APPROVED';
+    }
+    match /lost-found/{uid}/{postId}/{fileName} {
+      allow create: if approvedUser()
+        && uid == request.auth.uid
+        && firestore.get(/databases/(default)/documents/lost_found_posts/$(postId)).data.ownerId == uid
+        && firestore.get(/databases/(default)/documents/lost_found_posts/$(postId)).data.status == 'PENDING'
+        && fileName.matches('^(0|1|2|3|4)\\.(jpg|png|webp)$')
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow read, update, delete: if false;
+    }
+    match /chat-private/{chatId}/{uid}/{fileName} {
+      allow create: if approvedUser()
+        && uid == request.auth.uid
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participantIds
+        && firestore.get(/databases/(default)/documents/chats/$(chatId)).data.status == 'OPEN'
+        && request.resource.size < 10 * 1024 * 1024
+        && (request.resource.contentType == 'application/pdf'
+          || request.resource.contentType.matches('image/(jpeg|png|webp)'));
+      allow read, update, delete: if false;
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

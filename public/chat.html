@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/logo.svg"><link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#2E7D32">
+<title>Private Chat - Wapas Mila</title>
+</head>
+<body data-page="chat">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Menu">&#9776;</button><nav id="navLinks" class="nav-links"></nav></header>
+<main class="page-wrap wide">
+  <div class="card chat-card">
+    <h1>Private Chat</h1>
+    <p class="sub">Never share phone numbers, emails or external messaging links.</p>
+    <div id="chatMsg" class="alert" hidden></div>
+    <button class="btn btn-outline btn-sm" id="appealRestriction" type="button" hidden>Appeal account restriction</button>
+    <div class="chat-layout">
+      <aside class="conversation-panel">
+        <h2>Your conversations</h2>
+        <div id="chatList" class="chat-list"><p class="hint">Sign in to load your conversations.</p></div>
+      </aside>
+      <section id="chatThread" class="chat-thread" hidden>
+        <header class="chat-thread-head">
+          <div><h2 id="chatTitle">Conversation</h2><p id="chatSubtitle" class="hint"></p></div>
+          <div class="acts">
+            <button class="btn btn-outline btn-sm" id="confirmReturn" type="button" hidden>Confirm item returned</button>
+            <button class="btn btn-outline btn-sm" id="reportChat" type="button">Report</button>
+          </div>
+        </header>
+        <div id="attachmentList" class="attachment-list"></div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <form id="chatForm" class="chat-form">
+          <input id="chatText" maxlength="2000" placeholder="Write a safe message" aria-label="Message">
+          <button class="btn btn-sm" type="submit">Send</button>
+          <label class="attachment-picker">Attach PDF or image<input id="chatAttachment" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+        </form>
+      </section>
+    </div>
+  </div>
+</main>
+<footer class="footer">&copy; <span id="yr"></span> Wapas Mila</footer>
+<script src="site.js?v=1" defer></script>
+<script type="module" src="chat.js"></script>
+</body>
+</html>

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="style.css?v=10">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2E7D32">
+<title>My Account - Wapas Mila</title>
+</head>
+<body data-page="profile">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Menu">&#9776;</button><nav id="navLinks" class="nav-links"></nav></header>
+<main class="page-wrap wide">
+  <p id="loading">Loading your account...</p>
+  <div id="profileBox" hidden>
+    <div class="card">
+      <h1 id="pName"></h1>
+      <p class="sub">Account status: <span id="pStatus" class="badge"></span></p>
+      <div id="msg" class="alert" hidden></div>
+      <div id="verifyBox" class="alert alert-warn" hidden>
+        <strong>Please verify your email.</strong> Open the link we emailed you (check Spam too).
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm btn-warn" id="resendBtn" type="button">Resend email</button>
+          <button class="btn btn-sm btn-outline" id="refreshBtn" type="button">I verified - refresh</button>
+        </div>
+        <div id="verifyMsg" class="alert" hidden style="margin-top:10px"></div>
+      </div>
+      <dl class="details">
+        <dt>Email</dt><dd id="dEmail"></dd>
+        <dt>Email status</dt><dd id="dEmailVerified"></dd>
+        <dt>Mobile</dt><dd id="dMobile"></dd>
+        <dt>Location</dt><dd id="dCity"></dd>
+        <dt>Member since</dt><dd id="dJoined"></dd>
+      </dl>
+    </div>
+    <div class="card" id="memberArea" hidden style="margin-top:16px">
+      <h1 style="font-size:1.3rem">Member area</h1>
+      <p class="sub">You are approved. Use the secure Lost &amp; Found and Heroes features.</p>
+      <div class="cta">
+        <a class="btn" href="lost-found.html">Lost &amp; Found</a>
+        <a class="btn btn-outline" href="chat.html">Private Chat</a>
+        <a class="btn btn-outline" href="heroes.html">Hero Wall</a>
+      </div>
+      <section id="memberDashboard" class="member-dashboard" hidden>
+        <div id="memberDashboardMessage" class="alert" hidden></div>
+        <div class="member-stats">
+          <div class="stat"><b id="heroPoints">0</b><span>Verified returns</span></div>
+          <div class="stat"><b id="heroStars">0</b><span>Monthly Hero stars</span></div>
+        </div>
+        <section class="dashboard-section">
+          <h2>My reports</h2>
+          <div id="memberPosts" class="member-card-grid"></div>
+        </section>
+        <section class="dashboard-section">
+          <h2>Notifications</h2>
+          <div id="memberNotifications" class="member-card-grid"></div>
+        </section>
+        <section class="dashboard-section">
+          <h2>Return history and certificates</h2>
+          <div id="memberReturns" class="member-card-grid"></div>
+        </section>
+        <section class="dashboard-section">
+          <h2>Saved searches and in-app alerts</h2>
+          <div id="savedSearchMessage" class="alert" hidden></div>
+          <div class="push-alert-controls">
+            <button id="pushAlertsButton" class="btn btn-outline btn-sm" type="button">Enable browser push alerts</button>
+            <span id="pushAlertsStatus" class="hint">Optional. Requires Firebase Messaging setup and browser permission.</span>
+          </div>
+          <form id="saveSearchForm" class="saved-search-form">
+            <div class="field"><label for="savedQuery">Item keywords</label><input id="savedQuery" name="query" maxlength="80" placeholder="e.g. brown wallet"></div>
+            <div class="grid-2">
+              <div class="field"><label for="savedType">Type</label><select id="savedType" name="postType"><option value="">Any type</option><option value="LOST">Lost</option><option value="FOUND">Found</option></select></div>
+              <div class="field"><label for="savedCategory">Category</label><select id="savedCategory" name="category"><option value="">Any category</option><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select></div>
+            </div>
+            <div class="field"><label for="savedCity">City</label><input id="savedCity" name="cityName" maxlength="60" placeholder="Optional city"></div>
+            <label class="email-alert-option"><input id="savedEmailAlerts" name="emailAlerts" type="checkbox" disabled> Email me when this saved search matches</label>
+            <p id="emailAlertStatus" class="hint">Email alerts need private SMTP settings on the server.</p>
+            <button class="btn btn-sm" type="submit">Save search</button>
+          </form>
+          <div id="savedSearches" class="member-card-grid"></div>
+        </section>
+      </section>
+    </div>
+  </div>
+</main>
+<footer class="footer">&copy; <span id="yr"></span> Wapas Mila &middot; Khoi hui cheez, wapas mil jayegi!</footer>
+<script type="module" src="app.js"></script>
+<script src="site.js?v=1" defer></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+node_modules/
+cloudflare-pages/dist/
+.env
+server/serviceAccountKey.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json
+functions/node_modules/
+functions/.env*
+.firebase/
+firebase-debug.log

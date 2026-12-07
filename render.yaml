@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: wapas-mila-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: OWNER_EMAIL
+        sync: false
+      - key: OWNER_NAME
+        sync: false
+      - key: ADMIN_CODE_HASH
+        sync: false
+      - key: ADMIN_SESSION_MINUTES
+        value: "120"
+      - key: RATE_LIMIT_HMAC_KEY
+        sync: false

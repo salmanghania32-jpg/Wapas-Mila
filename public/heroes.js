@@ -1,0 +1,30 @@
+import { db, configured } from "./firebase-config.js";
+import { collection, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import "./pwa.js";
+import "./i18n.js";
+
+const $ = s => document.querySelector(s);
+const nav = $("#navLinks");
+nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a><a class="btn btn-outline btn-sm" href="login.html">Login</a>';
+
+async function loadHeroes() {
+  if (!configured) return;
+  try {
+    const snap = await getDocs(query(collection(db, "heroes"), orderBy("verifiedReturns", "desc"), limit(100)));
+    const body = $("#heroList"); body.innerHTML = "";
+    snap.docs.forEach(d => {
+      const h = d.data();
+      const tr = document.createElement("tr");
+      tr.innerHTML = "<td></td><td></td><td></td><td></td>";
+      tr.cells[0].textContent = h.displayName || "Wapas Mila Hero";
+      tr.cells[1].textContent = h.verifiedReturns || 0;
+      tr.cells[2].textContent = h.monthlyStars || 0;
+      tr.cells[3].textContent = h.reputationScore || 100;
+      body.append(tr);
+    });
+  } catch {
+    $("#heroMsg").hidden = false; $("#heroMsg").className = "alert alert-warn";
+    $("#heroMsg").textContent = "Heroes are shown after the first verified return.";
+  }
+}
+loadHeroes();

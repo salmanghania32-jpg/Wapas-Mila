@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="style.css?v=10">
+<title>Admin - Wapas Mila</title>
+</head>
+<body class="admin">
+
+<!-- 1) Admin sign-in -->
+<section id="viewSignin" class="admin-auth" hidden>
+  <div class="card">
+    <div class="lock">&#128274;</div>
+    <h1>Admin Panel</h1>
+    <p class="sub">Verified authorized administrator account only</p>
+    <div id="msgSignin" class="alert" hidden></div>
+    <form id="adminLoginForm" novalidate>
+      <div class="field"><label for="aEmail">Owner email</label><input id="aEmail" type="email" autocomplete="email"></div>
+      <div class="field"><label for="aPass">Password</label><input id="aPass" type="password" autocomplete="current-password"></div>
+      <button class="btn btn-block" type="submit">Sign in</button>
+    </form>
+    <div class="links-row"><a href="index.html">&larr; Back to website</a></div>
+  </div>
+</section>
+
+<!-- 2) Private access code (checked on the server only) -->
+<section id="viewCode" class="admin-auth" hidden>
+  <div class="card">
+    <div class="lock">&#128273;</div>
+    <h1>Enter access code</h1>
+    <p class="sub">Signed in as <strong id="codeWho"></strong></p>
+    <div id="msgCode" class="alert" hidden></div>
+    <form id="codeForm" novalidate>
+      <div class="field"><label for="accessCode">Private admin access code</label><input id="accessCode" type="password" autocomplete="off"></div>
+      <button class="btn btn-block" id="codeBtn" type="submit">Unlock admin panel</button>
+    </form>
+    <div class="links-row"><button class="linklike" id="codeSignOut" type="button">Sign out</button></div>
+  </div>
+</section>
+
+<!-- 3) Dashboard -->
+<div id="viewDash" class="admin-shell" hidden>
+  <aside class="sidebar">
+    <div class="brand"><img src="assets/logo.svg" width="34" height="34" alt=""> Admin panel</div>
+    <button class="tab active" data-tab="overview">Dashboard</button>
+    <button class="tab" data-tab="users">Users</button>
+    <button class="tab" data-tab="posts">Lost &amp; Found</button>
+    <button class="tab" data-tab="expired">Expired</button>
+    <button class="tab" data-tab="safety">Reports &amp; Appeals</button>
+    <button class="tab" data-tab="heroes">Heroes &amp; Rewards</button>
+    <button class="tab" data-tab="cities">Cities</button>
+    <button class="tab" data-tab="settings">Website Settings</button>
+    <button class="tab" data-tab="logs">Activity Log</button>
+    <button class="tab" id="lockBtn" type="button">Lock &amp; sign out</button>
+    <div class="who" id="dashWho"></div>
+  </aside>
+
+  <main class="admin-main">
+    <!-- Overview -->
+    <section id="tab-overview">
+      <h2>Dashboard</h2>
+      <div class="toolbar"><button class="btn btn-outline btn-sm" id="exportOverview" type="button">Export summary CSV</button><button class="btn btn-outline btn-sm" id="overviewReload" type="button">Refresh overview</button></div>
+      <div class="stats" id="stats"></div>
+      <h2 style="font-size:1.2rem">Approved posts by city</h2>
+      <div id="cityAnalytics" class="city-analytics"></div>
+      <h2 style="font-size:1.2rem">Pending users</h2>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>City</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="pendingBody"></tbody></table></div>
+    </section>
+
+    <section id="tab-posts" hidden>
+      <h2>Lost &amp; Found moderation</h2>
+      <div class="toolbar"><select id="postFilter"><option value="">All posts</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>REMOVED</option><option>EXPIRED</option></select><input id="postSearch" placeholder="Search title, category or city"><button class="btn btn-outline btn-sm" id="exportPosts" type="button">Export filtered CSV</button><button class="btn btn-sm" id="postsReload" type="button">Reload</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Title</th><th>Type</th><th>Category</th><th>City</th><th>Status</th><th>Actions</th></tr></thead><tbody id="postsBody"></tbody></table></div>
+      <div id="postsPagination" class="pagination"></div>
+    </section>
+
+    <section id="tab-expired" hidden>
+      <h2>Expired post history</h2>
+      <div class="table-wrap"><table><thead><tr><th>Title</th><th>City</th><th>Expiry</th><th>Expired</th><th>Actions</th></tr></thead><tbody id="expiredBody"></tbody></table></div>
+    </section>
+
+    <section id="tab-safety" hidden>
+      <h2>Reports and Appeals</h2>
+      <h3>Pending attachments</h3><div class="table-wrap"><table><thead><tr><th>Chat</th><th>Uploader</th><th>Scan</th><th>Status</th><th>Actions</th></tr></thead><tbody id="attachmentsBody"></tbody></table></div>
+      <h3>Open reports</h3><div class="table-wrap"><table><thead><tr><th>Type</th><th>Target</th><th>Reason</th><th>When</th><th>Review</th></tr></thead><tbody id="reportsBody"></tbody></table></div>
+      <h3 style="margin-top:18px">Appeals</h3><div class="table-wrap"><table><thead><tr><th>User</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead><tbody id="appealsBody"></tbody></table></div>
+    </section>
+
+    <section id="tab-heroes" hidden>
+      <h2>Heroes, returns and rewards</h2>
+      <div class="toolbar"><input id="heroUid" placeholder="User UID"><button class="btn btn-sm" id="approveReward" type="button">Approve monthly reward</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Hero</th><th>Verified returns</th><th>Monthly stars</th><th>Reputation</th></tr></thead><tbody id="adminHeroesBody"></tbody></table></div>
+    </section>
+    <!-- Users -->
+    <section id="tab-users" hidden>
+      <h2>Users</h2>
+      <div class="toolbar">
+        <select id="userFilter"><option value="">All users</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>BLOCKED</option></select>
+        <input id="userSearch" placeholder="Search name / email / mobile">
+        <button class="btn btn-outline btn-sm" id="usersReload" type="button">Reload</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>City</th><th>Status</th><th>Actions</th></tr></thead><tbody id="usersBody"></tbody></table></div>
+      <p class="hint">Search covers the latest 200 users.</p>
+      <div id="usersPagination" class="pagination"></div>
+    </section>
+
+    <!-- Cities -->
+    <section id="tab-cities" hidden>
+      <h2>Cities</h2>
+      <div class="toolbar">
+        <select id="cityProvince"></select>
+        <input id="citySearch" placeholder="Search city">
+        <select id="cityState"><option value="">All</option><option value="on">Enabled</option><option value="off">Disabled</option></select>
+        <button class="btn btn-sm" id="addCityBtn" type="button">+ Add city</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>City</th><th>Province</th><th>Country</th><th>Status</th><th>Actions</th></tr></thead><tbody id="citiesBody"></tbody></table></div>
+    </section>
+
+    <!-- Settings -->
+    <section id="tab-settings" hidden>
+      <h2>Website Settings</h2>
+      <div class="card" style="max-width:560px">
+        <div class="toggle-row"><input type="checkbox" id="setReg"><label for="setReg"><strong>New registrations open</strong></label></div>
+        <div class="toggle-row"><input type="checkbox" id="setMaintenance"><label for="setMaintenance"><strong>Maintenance mode</strong></label></div>
+        <h3 style="margin:16px 0 4px">Country availability</h3>
+        <div id="countryList"></div>
+        <div class="toolbar" style="margin-top:10px"><input id="newCountry" placeholder="Add country name"><button class="btn btn-outline btn-sm" id="addCountry" type="button">Add</button></div>
+        <div class="field" style="margin-top:14px"><label for="setNote">Announcement <small>(optional, max 200 characters)</small></label><textarea id="setNote" rows="2" maxlength="200"></textarea></div>
+        <button class="btn" id="saveSettings" type="button">Save settings</button>
+      </div>
+    </section>
+
+    <!-- Logs -->
+    <section id="tab-logs" hidden>
+      <h2>Admin Activity Log</h2>
+      <div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody id="logsBody"></tbody></table></div>
+      <p class="hint">Latest 50 actions.</p>
+    </section>
+  </main>
+</div>
+
+<dialog id="chatReviewDialog" class="chat-review-dialog">
+  <h3 id="chatReviewTitle">Private chat review</h3>
+  <p class="hint">Access to this conversation is recorded in the Admin activity log.</p>
+  <div id="chatReviewMessages" class="chat-review-messages"></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn btn-outline btn-sm" id="chatReviewClose" type="button">Close</button></div>
+</dialog>
+
+<dialog id="cityDialog">
+  <h3 id="cityDialogTitle" style="margin-top:0">City</h3>
+  <div class="field"><label for="cName">City name</label><input id="cName" maxlength="60"></div>
+  <div class="field"><label for="cProvince">Province</label><input id="cProvince" list="provList" maxlength="60"><datalist id="provList"></datalist></div>
+  <div class="field"><label for="cCountry">Country</label><input id="cCountry" maxlength="60"></div>
+  <div id="cityDialogMsg" class="alert" hidden></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-outline btn-sm" id="cCancel" type="button">Cancel</button><button class="btn btn-sm" id="cSave" type="button">Save</button></div>
+</dialog>
+
+<dialog id="postEditDialog">
+  <h3 style="margin-top:0">Edit public post</h3>
+  <form id="postEditForm">
+    <div class="grid-2">
+      <div class="field"><label for="editPostType">Type</label><select id="editPostType" required><option>LOST</option><option>FOUND</option></select></div>
+      <div class="field"><label for="editPostCategory">Category</label><select id="editPostCategory" required><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select></div>
+    </div>
+    <div class="field"><label for="editPostTitle">Title</label><input id="editPostTitle" maxlength="100" required></div>
+    <div class="field"><label for="editPostDescription">Description</label><textarea id="editPostDescription" rows="4" maxlength="1500" required></textarea></div>
+    <div class="grid-2">
+      <div class="field"><label for="editPostBrand">Brand</label><input id="editPostBrand" maxlength="60"></div>
+      <div class="field"><label for="editPostColor">Colour</label><input id="editPostColor" maxlength="40"></div>
+    </div>
+    <div class="grid-2">
+      <div class="field"><label for="editPostCity">City</label><input id="editPostCity" maxlength="60" required></div>
+      <div class="field"><label for="editPostProvince">Province</label><input id="editPostProvince" maxlength="60" required></div>
+    </div>
+    <div class="field"><label for="editPostArea">Approximate area only</label><input id="editPostArea" maxlength="160" required></div>
+    <div class="field"><label for="editPostDate">Event date</label><input id="editPostDate" type="date" required></div>
+    <div id="postEditMessage" class="alert" hidden></div>
+    <div class="acts"><button class="btn btn-outline btn-sm" id="cancelPostEdit" type="button">Cancel</button><button class="btn btn-sm" id="savePostEdit" type="submit">Save changes</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="admin.js?v=3"></script>
+</body>
+</html>
