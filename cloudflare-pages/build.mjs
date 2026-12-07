@@ -1,11 +1,12 @@
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const projectRoot = path.dirname(fileURLToPath(import.meta.url));
-const outputDirectory = path.join(projectRoot, "dist");
-const publicDirectory = path.resolve(projectRoot, "..", "public");
+const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
+const outputDirectory = path.resolve(scriptDirectory, "dist");
+const publicDirectory = path.resolve(scriptDirectory, "..", "public");
 
+rmSync(outputDirectory, { recursive: true, force: true });
 mkdirSync(outputDirectory, { recursive: true });
 cpSync(publicDirectory, outputDirectory, { recursive: true });
 writeFileSync(

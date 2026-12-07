@@ -1,9 +1,16 @@
 node_modules/
 cloudflare-pages/dist/
 .env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
+*.pem
+*.key
 server/serviceAccountKey.json
 *serviceAccount*.json
-*-firebase-adminsdk-*.json
+*firebase-adminsdk*.json
 functions/node_modules/
 functions/.env*
 .firebase/

@@ -80,7 +80,7 @@ Save the file as `server\serviceAccountKey.json` inside the project folder.
 
 ### 8. Create your `.env` file
 1. In VS Code, copy `.env.example` and name the copy `.env`.
-2. Set `OWNER_EMAIL` to the email you will use as owner (Google or email/password account). Keep `OWNER_NAME=Salman Ghani`.
+2. Set `OWNER_EMAIL` to the email you will use as owner (Google or email/password account), and set `OWNER_NAME` to the owner's display name.
 
 ### 9. Create the private admin access code (on the server)
 In the terminal:

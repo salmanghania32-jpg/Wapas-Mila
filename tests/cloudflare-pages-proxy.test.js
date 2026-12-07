@@ -45,4 +45,14 @@ test("Pages proxy rejects a missing or non-HTTPS Render origin", async () => {
 
   assert.equal(missing.status, 503);
   assert.equal(insecure.status, 500);
+
+  for (const RENDER_API_ORIGIN of [
+    "https://user:password@api.onrender.com",
+    "https://api.onrender.com/base",
+    "https://api.onrender.com?query=value",
+    "https://api.onrender.com#fragment"
+  ]) {
+    const invalid = await onRequest({ request, env: { RENDER_API_ORIGIN } });
+    assert.equal(invalid.status, 500);
+  }
 });

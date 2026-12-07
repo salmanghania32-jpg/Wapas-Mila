@@ -18,7 +18,33 @@ import { matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3000;
-const SESSION_MS = Math.max(5, Number(process.env.ADMIN_SESSION_MINUTES) || 120) * 60 * 1000;
+const requiredEnvironment = [
+  "OWNER_EMAIL",
+  "OWNER_NAME",
+  "ADMIN_CODE_HASH",
+  "ADMIN_SESSION_MINUTES",
+  "RATE_LIMIT_HMAC_KEY"
+];
+const missingEnvironment = requiredEnvironment.filter(name => !String(process.env[name] || "").trim());
+if (missingEnvironment.length) {
+  throw new Error(`Missing required environment variables: ${missingEnvironment.join(", ")}`);
+}
+
+const sessionMinutes = Number(process.env.ADMIN_SESSION_MINUTES);
+if (!Number.isFinite(sessionMinutes) || sessionMinutes < 5) {
+  throw new Error("ADMIN_SESSION_MINUTES must be a number of at least 5.");
+}
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.OWNER_EMAIL.trim())) {
+  throw new Error("OWNER_EMAIL must be a valid email address.");
+}
+if (!/^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/i.test(process.env.ADMIN_CODE_HASH)) {
+  throw new Error("ADMIN_CODE_HASH must be a valid scrypt hash. Run npm run hash-code and configure it privately.");
+}
+if (process.env.RATE_LIMIT_HMAC_KEY.length < 32) {
+  throw new Error("RATE_LIMIT_HMAC_KEY must contain at least 32 characters.");
+}
+
+const SESSION_MS = sessionMinutes * 60 * 1000;
 const OWNER_EMAIL = String(process.env.OWNER_EMAIL || "").trim().toLowerCase();
 const RATE_LIMIT_HMAC_KEY = String(process.env.RATE_LIMIT_HMAC_KEY || "");
 const EMAIL_FROM = String(process.env.EMAIL_FROM || "");
@@ -26,9 +52,6 @@ const PUBLIC_SITE_URL = String(process.env.PUBLIC_SITE_URL || "").replace(/\/+$/
 const emailAlertsEnabled = !!(process.env.EMAIL_SMTP_URL && EMAIL_FROM && PUBLIC_SITE_URL);
 const mailTransport = emailAlertsEnabled ? nodemailer.createTransport(process.env.EMAIL_SMTP_URL) : null;
 
-if (!OWNER_EMAIL) console.warn("WARNING: OWNER_EMAIL is not set in .env - admin unlock will be refused.");
-if (!process.env.ADMIN_CODE_HASH) console.warn("WARNING: ADMIN_CODE_HASH is not set. Run: npm run hash-code");
-if (RATE_LIMIT_HMAC_KEY.length < 32) console.warn("WARNING: RATE_LIMIT_HMAC_KEY must contain at least 32 characters; API rate-limited requests will be refused.");
 if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL, EMAIL_FROM and PUBLIC_SITE_URL are configured.");
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
@@ -63,6 +86,7 @@ app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
 });
+app.get("/api/health", (req, res) => res.json({ ok: true, provinces: PROVINCES.length }));
 
 function rateLimit(maxRequests, windowMs, scope) {
   return async (req, res, next) => {
@@ -1466,8 +1490,6 @@ app.get("/api/admin/chats/:chatId", requireAdmin, async (req, res) => {
     messages: messages.docs.map(d => ({ id: d.id, ...d.data() }))
   });
 });
-
-app.get("/api/health", (req, res) => res.json({ ok: true, provinces: PROVINCES.length }));
 
 // ---------- website files ----------
 app.use(express.static(path.join(__dirname, "..", "public")));

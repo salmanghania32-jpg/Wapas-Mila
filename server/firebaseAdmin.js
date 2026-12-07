@@ -9,9 +9,26 @@ import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { getMessaging } from "firebase-admin/messaging";
 
+function parseCredential(value, source) {
+  let account;
+  try {
+    account = JSON.parse(value);
+  } catch {
+    throw new Error(`${source} must contain valid JSON.`);
+  }
+  if (!account || typeof account !== "object" || Array.isArray(account)) {
+    throw new Error(`${source} must contain a Firebase Admin service-account object.`);
+  }
+  try {
+    return cert(account);
+  } catch {
+    throw new Error(`${source} must contain valid Firebase Admin service-account credentials.`);
+  }
+}
+
 function loadCredential() {
   if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    return cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON));
+    return parseCredential(process.env.FIREBASE_SERVICE_ACCOUNT_JSON, "FIREBASE_SERVICE_ACCOUNT_JSON");
   }
   if (process.env.K_SERVICE && !process.env.GOOGLE_APPLICATION_CREDENTIALS) {
     return null;
@@ -19,12 +36,11 @@ function loadCredential() {
   const file = path.resolve(process.env.GOOGLE_APPLICATION_CREDENTIALS || "server/serviceAccountKey.json");
   if (!fs.existsSync(file)) {
     throw new Error(
-      "Service-account key not found at " + file +
-      "\nDownload it from Firebase Console > Project settings > Service accounts > Generate new private key," +
-      "\nthen save it as server/serviceAccountKey.json (see README Firebase setup)."
+      "Firebase Admin credentials are missing. Set FIREBASE_SERVICE_ACCOUNT_JSON or " +
+      "GOOGLE_APPLICATION_CREDENTIALS, or place a local key at " + file + "."
     );
   }
-  return cert(JSON.parse(fs.readFileSync(file, "utf8")));
+  return parseCredential(fs.readFileSync(file, "utf8"), "Firebase service-account file");
 }
 
 if (!getApps().length) {

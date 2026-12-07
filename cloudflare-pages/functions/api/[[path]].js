@@ -25,8 +25,8 @@ export async function onRequest({ request, env }) {
 
   try {
     return await fetch(new Request(destination, request));
-  } catch (error) {
-    console.error("Render API proxy request failed:", error);
+  } catch {
+    console.error("Render API proxy request failed.");
     return new Response("API backend is unavailable.", { status: 502 });
   }
 }
