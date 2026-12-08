@@ -240,19 +240,17 @@ test("Firestore REST encodes timestamps and honors user-token authorization", as
   assert.equal(document.fields.createdAt.nanoseconds, 123456789);
 });
 
-test("Firestore transactions encode transforms and retry aborted commits", async () => {
+test("Firestore transactions use update-time preconditions, encode transforms, and retry conflicts", async () => {
   let attempts = 0;
   const committedWrites = [];
   const fetchImpl = async (input, init = {}) => {
     const url = new URL(input);
-    if (url.pathname.endsWith(":beginTransaction")) {
-      attempts++;
-      return Response.json({ transaction: `tx-${attempts}` });
-    }
     if (url.pathname.endsWith("/users/member-1")) {
+      attempts++;
       return Response.json({
         name: `projects/${projectId}/databases/(default)/documents/users/member-1`,
-        fields: { status: { stringValue: "PENDING" } }
+        fields: { status: { stringValue: "PENDING" } },
+        updateTime: "2026-01-02T03:04:05.123456789Z"
       });
     }
     if (url.pathname.endsWith(":commit")) {
@@ -263,7 +261,6 @@ test("Firestore transactions encode transforms and retry aborted commits", async
       }
       return Response.json({ writeResults: [{}] });
     }
-    if (url.pathname.endsWith(":rollback")) return new Response(null, { status: 200 });
     throw new Error(`Unexpected Firestore request: ${url.href}`);
   };
   const adapter = new FirebaseRestAdapter({
@@ -291,7 +288,7 @@ test("Firestore transactions encode transforms and retry aborted commits", async
     fieldPath: "statusUpdatedAt",
     setToServerValue: "REQUEST_TIME"
   }]);
-  assert.equal(write.currentDocument.exists, true);
+  assert.equal(write.currentDocument.updateTime, "2026-01-02T03:04:05.123456789Z");
 });
 
 test("emulator host settings reject non-loopback hosts", () => {

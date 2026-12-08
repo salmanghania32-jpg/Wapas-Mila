@@ -1,5 +1,7 @@
 const DATASTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
 const IDENTITY_TOOLKIT_SCOPE = "https://www.googleapis.com/auth/identitytoolkit";
+const STORAGE_SCOPE = "https://www.googleapis.com/auth/devstorage.read_write";
+const MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const SECURE_TOKEN_JWKS =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
@@ -16,6 +18,20 @@ export class FirebaseRestError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+function hex(bytes) {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function encodeQueryComponent(value) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, character =>
+    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
+function encodeObjectPath(value) {
+  return value.split("/").map(encodeURIComponent).join("/");
 }
 
 export class FirestoreTimestamp {
@@ -170,6 +186,14 @@ function fieldPath(key) {
     : `\`${key.replace(/\\/g, "\\\\").replace(/`/g, "\\`")}\``;
 }
 
+function timestampString(value) {
+  const milliseconds = value.toMillis();
+  const seconds = Math.floor(milliseconds / 1000);
+  const date = new Date(seconds * 1000).toISOString().slice(0, 19);
+  const fraction = String(value.nanoseconds).padStart(9, "0").replace(/0+$/, "");
+  return `${date}${fraction ? `.${fraction}` : ""}Z`;
+}
+
 function buildUpdateWrite(documentName, fields, { exists, merge } = {}) {
   const fieldTransforms = [];
   const fieldMask = [];
@@ -246,6 +270,10 @@ export class FirebaseRestAdapter {
       this.env.FIRESTORE_EMULATOR_HOST,
       "FIRESTORE_EMULATOR_HOST"
     );
+    this.storageEmulator = readHostSetting(
+      this.env.FIREBASE_STORAGE_EMULATOR_HOST,
+      "FIREBASE_STORAGE_EMULATOR_HOST"
+    );
   }
 
   #requireProjectId() {
@@ -296,7 +324,7 @@ export class FirebaseRestAdapter {
   }
 
   async getServiceAccessToken(scope) {
-    if (![DATASTORE_SCOPE, IDENTITY_TOOLKIT_SCOPE].includes(scope)) {
+    if (![DATASTORE_SCOPE, IDENTITY_TOOLKIT_SCOPE, STORAGE_SCOPE, MESSAGING_SCOPE].includes(scope)) {
       throw new Error("Unsupported Google OAuth scope.");
     }
     const cached = this.oauthTokens.get(scope);
@@ -459,15 +487,21 @@ export class FirebaseRestAdapter {
 
   async #authAdminRequest(method, body) {
     const projectId = this.#requireProjectId();
-    const accessToken = await this.getServiceAccessToken(IDENTITY_TOOLKIT_SCOPE);
+    const emulatorUrl = this.authEmulator
+      ? `${this.authEmulator}/identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:${method}?key=fake-api-key`
+      : null;
+    const accessToken = this.authEmulator
+      ? null
+      : await this.getServiceAccessToken(IDENTITY_TOOLKIT_SCOPE);
     let response;
     try {
       response = await this.fetch(
-        `${IDENTITY_TOOLKIT_API}/projects/${encodeURIComponent(projectId)}/accounts:${method}`,
+        emulatorUrl || `${IDENTITY_TOOLKIT_API}/projects/${encodeURIComponent(projectId)}/accounts:${method}`,
         {
           method: "POST",
           headers: {
-            authorization: `Bearer ${accessToken}`,
+            ...(accessToken ? { authorization: `Bearer ${accessToken}` }
+              : this.authEmulator ? { authorization: "Bearer owner" } : {}),
             "content-type": "application/json"
           },
           body: JSON.stringify(body)
@@ -523,6 +557,123 @@ export class FirebaseRestAdapter {
     });
   }
 
+  async createStorageSignedUrl(objectPath, {
+    action,
+    expiresAt,
+    contentType
+  } = {}) {
+    if (!["read", "write"].includes(action) || !Number.isFinite(expiresAt)
+        || expiresAt <= this.now() || expiresAt - this.now() > 7 * 24 * 60 * 60 * 1000
+        || typeof objectPath !== "string" || !objectPath || objectPath.startsWith("/")
+        || objectPath.split("/").some(part => !part || part === "." || part === "..")
+        || (action === "write" && typeof contentType !== "string")) {
+      throw new TypeError("Invalid signed Storage URL request.");
+    }
+    const bucket = String(this.env.FIREBASE_STORAGE_BUCKET || "").trim();
+    if (!/^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/.test(bucket)) {
+      throw new Error("FIREBASE_STORAGE_BUCKET is required for Storage operations.");
+    }
+    if (this.storageEmulator) {
+      const base = `/v0/b/${encodeURIComponent(bucket)}/o`;
+      if (action === "write") {
+        const upload = new URL(base, this.storageEmulator);
+        upload.searchParams.set("uploadType", "media");
+        upload.searchParams.set("name", objectPath);
+        return upload.href;
+      }
+      const download = new URL(`${base}/${encodeURIComponent(objectPath)}`, this.storageEmulator);
+      download.searchParams.set("alt", "media");
+      return download.href;
+    }
+    const credential = this.#credential();
+    const timestamp = new Date(this.now()).toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const day = timestamp.slice(0, 8);
+    const scope = `${day}/auto/storage/goog4_request`;
+    const headers = action === "write"
+      ? `content-type:${contentType}\nhost:storage.googleapis.com\n`
+      : "host:storage.googleapis.com\n";
+    const signedHeaders = action === "write" ? "content-type;host" : "host";
+    const query = [
+      ["X-Goog-Algorithm", "GOOG4-RSA-SHA256"],
+      ["X-Goog-Credential", `${credential.client_email}/${scope}`],
+      ["X-Goog-Date", timestamp],
+      ["X-Goog-Expires", String(Math.floor((expiresAt - this.now()) / 1000))],
+      ["X-Goog-SignedHeaders", signedHeaders]
+    ].map(([key, value]) => [encodeQueryComponent(key), encodeQueryComponent(value)])
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, value]) => `${key}=${value}`)
+      .join("&");
+    const method = action === "write" ? "PUT" : "GET";
+    const path = `/${encodeURIComponent(bucket)}/${encodeObjectPath(objectPath)}`;
+    const canonicalRequest = [
+      method, path, query, headers, signedHeaders, "UNSIGNED-PAYLOAD"
+    ].join("\n");
+    const requestHash = hex(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(canonicalRequest)
+    )));
+    const stringToSign = `GOOG4-RSA-SHA256\n${timestamp}\n${scope}\n${requestHash}`;
+    const signature = hex(new Uint8Array(await crypto.subtle.sign(
+      "RSASSA-PKCS1-v1_5",
+      await this.#privateKey(),
+      new TextEncoder().encode(stringToSign)
+    )));
+    return `https://storage.googleapis.com${path}?${query}&X-Goog-Signature=${signature}`;
+  }
+
+  async #storageRequest(path, { method = "GET", query = {} } = {}) {
+    const bucket = String(this.env.FIREBASE_STORAGE_BUCKET || "").trim();
+    if (!bucket) throw new Error("FIREBASE_STORAGE_BUCKET is required for Storage operations.");
+    const accessToken = this.storageEmulator
+      ? "owner"
+      : await this.getServiceAccessToken(STORAGE_SCOPE);
+    const base = this.storageEmulator
+      ? `${this.storageEmulator}/v0/b/${encodeURIComponent(bucket)}/o`
+      : `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o`;
+    const url = path ? `${base}/${encodeURIComponent(path)}` : base;
+    const target = new URL(url);
+    if (!this.storageEmulator) target.searchParams.set("alt", "json");
+    for (const [key, value] of Object.entries(query)) target.searchParams.set(key, value);
+    let response;
+    try {
+      response = await this.fetch(target.href, {
+        method,
+        headers: { authorization: `Bearer ${accessToken}` }
+      });
+    } catch {
+      throw new FirebaseRestError("Storage request", 503, "NETWORK_ERROR");
+    }
+    return response;
+  }
+
+  async listStorageFiles(prefix) {
+    const response = await this.#storageRequest("", { query: { prefix } });
+    const result = await responseJson(response, "Storage object listing");
+    return (result.items || []).map(item => ({
+      name: item.name, contentType: item.contentType, size: Number(item.size)
+    }));
+  }
+
+  async getStorageMetadata(objectPath) {
+    const response = await this.#storageRequest(objectPath);
+    return responseJson(response, "Storage metadata");
+  }
+
+  async readStorageObject(objectPath) {
+    const response = await this.#storageRequest(objectPath, { query: { alt: "media" } });
+    if (!response.ok) await responseJson(response, "Storage object read");
+    return {
+      contentType: response.headers.get("content-type") || "",
+      bytes: new Uint8Array(await response.arrayBuffer())
+    };
+  }
+
+  async deleteStorageObject(objectPath) {
+    const response = await this.#storageRequest(objectPath, { method: "DELETE" });
+    if (response.status === 404) return false;
+    if (!response.ok) await responseJson(response, "Storage object deletion");
+    return true;
+  }
+
   #documentName(path) {
     this.#requireProjectId();
     if (typeof path !== "string" || !path || path.startsWith("/") || path.endsWith("/")
@@ -545,6 +696,8 @@ export class FirebaseRestAdapter {
       accessToken = idToken;
     } else if (!this.firestoreEmulator) {
       accessToken = await this.getServiceAccessToken(DATASTORE_SCOPE);
+    } else if (this.env.FIRESTORE_EMULATOR_ADMIN === "true") {
+      accessToken = "owner";
     }
     const target = new URL(url);
     if (transactionId) target.searchParams.set("transaction", transactionId);
@@ -582,7 +735,8 @@ export class FirebaseRestAdapter {
 
   async runQuery(collectionPath, structuredQuery, options = {}) {
     const name = this.#documentName(`${collectionPath}/_query_placeholder`);
-    const parent = name.slice(0, name.lastIndexOf("/"));
+    const collectionName = name.slice(0, name.lastIndexOf("/"));
+    const parent = collectionName.slice(0, collectionName.lastIndexOf("/"));
     const query = { structuredQuery };
     if (options.transactionId) query.transaction = options.transactionId;
     const rows = await this.#firestoreRequest(`${this.#firestoreApi()}/${parent}:runQuery`, {
@@ -596,6 +750,79 @@ export class FirebaseRestAdapter {
       createTime: row.document.createTime ? decodeValue({ timestampValue: row.document.createTime }) : null,
       updateTime: row.document.updateTime ? decodeValue({ timestampValue: row.document.updateTime }) : null
     }));
+  }
+
+  async queryCollection(collectionPath, {
+    filters = [],
+    orderBy = [],
+    limit,
+    offset,
+    idToken,
+    transactionId
+  } = {}) {
+    const collectionId = collectionPath.split("/").pop();
+    const query = { from: [{ collectionId }] };
+    if (filters.length === 1) {
+      const filter = filters[0];
+      query.where = {
+        fieldFilter: {
+          field: { fieldPath: filter.field },
+          op: filter.op || "EQUAL",
+          value: encodeValue(filter.value)
+        }
+      };
+    } else if (filters.length > 1) {
+      query.where = {
+        compositeFilter: {
+          op: "AND",
+          filters: filters.map(filter => ({
+            fieldFilter: {
+              field: { fieldPath: filter.field },
+              op: filter.op || "EQUAL",
+              value: encodeValue(filter.value)
+            }
+          }))
+        }
+      };
+    }
+    if (orderBy.length) {
+      query.orderBy = orderBy.map(item => ({
+        field: { fieldPath: item.field },
+        direction: item.direction === "desc" ? "DESCENDING" : "ASCENDING"
+      }));
+    }
+    if (Number.isInteger(limit)) query.limit = limit;
+    if (Number.isInteger(offset)) query.offset = offset;
+    return this.runQuery(collectionPath, query, { idToken, transactionId });
+  }
+
+  async setDocument(path, fields, { merge = false, idToken } = {}) {
+    const name = this.#documentName(path);
+    const write = buildUpdateWrite(name, fields, { merge });
+    await this.commitWrites([write], { idToken });
+  }
+
+  async createDocument(path, fields, { idToken } = {}) {
+    const name = this.#documentName(path);
+    await this.commitWrites([buildUpdateWrite(name, fields, { exists: false })], { idToken });
+  }
+
+  async updateDocument(path, fields, { idToken } = {}) {
+    const name = this.#documentName(path);
+    await this.commitWrites([buildUpdateWrite(name, fields, { exists: true, merge: true })], { idToken });
+  }
+
+  async deleteDocument(path, { idToken } = {}) {
+    await this.commitWrites([{ delete: this.#documentName(path) }], { idToken });
+  }
+
+  async addDocument(collectionPath, fields, { id = crypto.randomUUID(), idToken } = {}) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+      throw new TypeError("A valid Firestore document ID is required.");
+    }
+    const path = `${collectionPath}/${id}`;
+    await this.createDocument(path, fields, { idToken });
+    return id;
   }
 
   async beginTransaction(options = {}) {
@@ -643,57 +870,85 @@ export class FirebaseRestAdapter {
     }
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const transactionId = await this.beginTransaction({ idToken });
       let hasWrites = false;
       const writes = [];
-      const readOptions = { idToken, transactionId };
+      const reads = new Map();
+      const writtenPaths = new Set();
       const tx = {
-        getDocument: path => {
+        getDocument: async path => {
           if (hasWrites) throw new Error("Firestore transactions must perform all reads before writes.");
-          return this.getDocument(path, readOptions);
+          if (!reads.has(path)) reads.set(path, await this.getDocument(path, { idToken }));
+          return reads.get(path);
         },
-        runQuery: (path, query) => {
+        runQuery: async () => {
           if (hasWrites) throw new Error("Firestore transactions must perform all reads before writes.");
-          return this.runQuery(path, query, readOptions);
+          throw new Error("Firestore REST transactions do not support query reads; read document paths explicitly.");
         },
         set: (path, fields, { merge = false } = {}) => {
           hasWrites = true;
-          writes.push(buildUpdateWrite(this.#documentName(path), fields, { merge }));
+          const snapshot = reads.get(path);
+          const write = buildUpdateWrite(this.#documentName(path), fields, { merge });
+          if (reads.has(path)) {
+            write.currentDocument = snapshot
+              ? { updateTime: timestampString(snapshot.updateTime) }
+              : { exists: false };
+          }
+          writes.push(write);
+          writtenPaths.add(path);
         },
         create: (path, fields) => {
           hasWrites = true;
           writes.push(buildUpdateWrite(this.#documentName(path), fields, { exists: false }));
+          writtenPaths.add(path);
         },
         update: (path, fields) => {
           hasWrites = true;
-          writes.push(buildUpdateWrite(this.#documentName(path), fields, { exists: true, merge: true }));
+          const snapshot = reads.get(path);
+          const write = buildUpdateWrite(this.#documentName(path), fields, { exists: true, merge: true });
+          write.currentDocument = reads.has(path) && snapshot?.updateTime
+            ? { updateTime: timestampString(snapshot.updateTime) }
+            : { exists: true };
+          writes.push(write);
+          writtenPaths.add(path);
         },
         delete: path => {
           hasWrites = true;
-          writes.push({ delete: this.#documentName(path) });
+          const snapshot = reads.get(path);
+          const write = { delete: this.#documentName(path) };
+          if (reads.has(path)) {
+            if (!snapshot) {
+              writes.push({
+                verify: this.#documentName(path),
+                currentDocument: { exists: false }
+              });
+              writtenPaths.add(path);
+              return;
+            }
+            write.currentDocument = { updateTime: timestampString(snapshot.updateTime) };
+          }
+          writes.push(write);
+          writtenPaths.add(path);
         }
       };
 
       try {
         const result = await work(tx);
         if (writes.length) {
-          await this.commitWrites(writes, { transactionId, idToken });
-        } else {
-          await this.rollbackTransaction(transactionId, { idToken });
+          for (const [path, snapshot] of reads) {
+            if (writtenPaths.has(path)) continue;
+            writes.push({
+              verify: this.#documentName(path),
+              currentDocument: snapshot?.updateTime
+                ? { updateTime: timestampString(snapshot.updateTime) }
+                : { exists: false }
+            });
+          }
+          await this.commitWrites(writes, { idToken });
         }
         return result;
       } catch (error) {
-        if (error?.code !== "ABORTED") {
-          try {
-            await this.rollbackTransaction(transactionId, { idToken });
-          } catch (rollbackError) {
-            throw new AggregateError(
-              [error, rollbackError],
-              "Firestore transaction failed and its rollback also failed."
-            );
-          }
-        }
-        if (attempt === maxAttempts || error?.code !== "ABORTED") {
+        const retryable = ["ABORTED", "FAILED_PRECONDITION"].includes(error?.code);
+        if (attempt === maxAttempts || !retryable) {
           throw error;
         }
       }
@@ -704,5 +959,7 @@ export class FirebaseRestAdapter {
 
 export const firebaseScopes = Object.freeze({
   datastore: DATASTORE_SCOPE,
-  identityToolkit: IDENTITY_TOOLKIT_SCOPE
+  identityToolkit: IDENTITY_TOOLKIT_SCOPE,
+  storage: STORAGE_SCOPE,
+  messaging: MESSAGING_SCOPE
 });
