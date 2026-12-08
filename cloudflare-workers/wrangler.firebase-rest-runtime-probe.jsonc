@@ -1,0 +1,9 @@
+{
+  "name": "wapas-mila-firebase-rest-runtime-probe",
+  "main": "firebase-rest-runtime-probe.js",
+  "compatibility_date": "2026-12-07",
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 8789
+  }
+}

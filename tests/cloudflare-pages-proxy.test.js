@@ -56,3 +56,24 @@ test("Pages proxy rejects a missing or non-HTTPS Render origin", async () => {
     assert.equal(invalid.status, 500);
   }
 });
+
+test("Pages proxy accepts the Cloudflare Worker origin variable", async () => {
+  const originalFetch = globalThis.fetch;
+  let destination;
+  globalThis.fetch = async request => {
+    destination = request.url;
+    return new Response("worker", { status: 200 });
+  };
+
+  try {
+    const response = await onRequest({
+      request: new Request("https://site.pages.dev/api/health"),
+      env: { WORKER_API_ORIGIN: "https://wapas-mila-api.workers.dev" }
+    });
+
+    assert.equal(response.status, 200);
+    assert.equal(destination, "https://wapas-mila-api.workers.dev/api/health");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

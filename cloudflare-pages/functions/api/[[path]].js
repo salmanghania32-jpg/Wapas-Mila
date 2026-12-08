@@ -1,5 +1,5 @@
 export async function onRequest({ request, env }) {
-  const configuredOrigin = env.RENDER_API_ORIGIN;
+  const configuredOrigin = env.WORKER_API_ORIGIN || env.RENDER_API_ORIGIN;
   if (!configuredOrigin) {
     return new Response("API backend is not configured.", { status: 503 });
   }
