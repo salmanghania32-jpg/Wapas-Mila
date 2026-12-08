@@ -83,8 +83,46 @@ export async function loadPublicSettings() {
   return snap.exists() ? snap.data() : null;
 }
 
+const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v1";
+const SIGNUP_CACHE_TTL = 5 * 60 * 1000;
+
+export function getSignupBootstrapCache() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(SIGNUP_CACHE_KEY) || "null");
+    if (!cached || Date.now() - cached.savedAt > SIGNUP_CACHE_TTL
+      || !Array.isArray(cached.cities) || !cached.settings) return null;
+    return { cities: cached.cities, settings: cached.settings };
+  } catch {
+    return null;
+  }
+}
+
+export async function refreshSignupBootstrap() {
+  const [cities, settings] = await Promise.all([loadCities(), loadPublicSettings()]);
+  if (!settings) throw new Error("Public registration settings are unavailable.");
+  try {
+    localStorage.setItem(SIGNUP_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), cities, settings }));
+  } catch {
+    // The form still works if browser storage is unavailable.
+  }
+  return { cities, settings };
+}
+
+export async function uploadProfilePhoto(user, file) {
+  const photos = await import("./profile-photos.js");
+  return photos.uploadProfilePhoto(user, file);
+}
+
+export async function deleteProfilePhoto(uid) {
+  const photos = await import("./profile-photos.js");
+  return photos.deleteProfilePhoto(uid);
+}
+
 // ---------- profile creation (status is always PENDING; rules enforce it) ----------
-export async function createProfile(user, data, provider) {
+export async function createProfile(user, data, provider, photoPath) {
+  if (photoPath !== `profile-photos/${user.uid}/avatar.jpg`) {
+    throw new Error("A valid profile photo is required.");
+  }
   const batch = writeBatch(db);
   batch.set(doc(db, "phones", data.mobile), { uid: user.uid, createdAt: serverTimestamp() });
   batch.set(doc(db, "users", user.uid), {
@@ -99,19 +137,38 @@ export async function createProfile(user, data, provider) {
     role: "user",
     status: "PENDING",
     provider,
+    profilePhotoPath: photoPath,
+    createdAt: serverTimestamp()
+  });
+  batch.set(doc(db, "profile_cards", user.uid), {
+    uid: user.uid,
+    displayName: data.fullName,
+    photoPath,
     createdAt: serverTimestamp()
   });
   await batch.commit();
 }
 
 // ---------- auth actions ----------
-export async function registerWithEmail({ email, password, ...data }) {
+export async function registerWithEmail({ email, password, photoFile, ...data }) {
   const cred = await createUserWithEmailAndPassword(auth, email, password);
+  let photoUploaded = false;
   try {
+    const photoPath = await uploadProfilePhoto(cred.user, photoFile).then(path => {
+      photoUploaded = true;
+      return path;
+    });
     await updateProfile(cred.user, { displayName: data.fullName });
-    await createProfile(cred.user, data, "password");
+    await createProfile(cred.user, data, "password", photoPath);
   } catch (e) {
-    await cred.user.delete().catch(() => {}); // do not leave a half-created account behind
+    if (photoUploaded) {
+      await deleteProfilePhoto(cred.user.uid).catch(() => {
+        console.warn("[Wapas Mila] Could not clean up an incomplete profile photo upload.");
+      });
+    }
+    await cred.user.delete().catch(() => {
+      console.warn("[Wapas Mila] Could not clean up an incomplete account registration.");
+    });
     throw e;
   }
   await sendEmailVerification(cred.user);

@@ -1,6 +1,5 @@
 // Page controllers for: index, signup, login, profile
 import { auth, configured } from "./firebase-config.js";
-import { loadMemberDashboard } from "./member-dashboard.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import * as A from "./auth.js";
@@ -46,8 +45,16 @@ function buildNav(user) {
     link("Sign up", "signup.html", "btn btn-primary btn-sm");
   }
 }
-onAuthStateChanged(auth, buildNav);
-const authReady = new Promise(res => { const un = onAuthStateChanged(auth, u => { un(); res(u); }); });
+let resolveAuthReady;
+let initialAuthResolved = false;
+const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
+onAuthStateChanged(auth, user => {
+  buildNav(user);
+  if (!initialAuthResolved) {
+    initialAuthResolved = true;
+    resolveAuthReady(user);
+  }
+});
 
 // ---------- shared login flow ----------
 async function afterLogin(user, msgEl) {
@@ -94,6 +101,12 @@ async function initSignup() {
   const completing = new URLSearchParams(location.search).get("complete") === "1";
   const countrySel = $("#country"), provSel = $("#province"), citySel = $("#city");
   let cities = [], settings = null, user = null;
+  let bootstrapVerified = false, bootstrapError = null;
+  const cachedBootstrap = A.getSignupBootstrapCache();
+  if (cachedBootstrap) {
+    cities = cachedBootstrap.cities;
+    settings = cachedBootstrap.settings;
+  }
 
   if (completing) {
     user = await authReady;
@@ -110,34 +123,69 @@ async function initSignup() {
     $("#googleBtn").addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
   }
 
-  try { [cities, settings] = await Promise.all([A.loadCities(), A.loadPublicSettings()]); }
-  catch { notice(msg, "Could not load the city list. Check your Firebase setup (README steps 6-10).", "error"); }
-
-  if (settings && settings.registrationOpen === false) {
-    notice(msg, "New registrations are temporarily closed by the Admin.", "warn"); submit.disabled = true;
+  function fillCities(preferredCity = citySel.value) {
+    const available = cities.filter(c => c.country === countrySel.value && c.province === provSel.value)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    citySel.replaceChildren(option("", "Select city"));
+    available.forEach(c => citySel.appendChild(option(c.id, c.enabled ? c.name : `${c.name} (not available yet)`, !c.enabled)));
+    if (available.some(c => c.enabled && c.id === preferredCity)) citySel.value = preferredCity;
   }
-
-  const openCountries = Object.entries(settings?.countries || { [COUNTRY]: true }).filter(([, on]) => on).map(([n]) => n);
-  countrySel.innerHTML = "";
-  (openCountries.length ? openCountries : [COUNTRY]).forEach(c => countrySel.appendChild(option(c, c)));
-
-  function fillProvinces() {
+  function fillProvinces(preferredProvince = provSel.value, preferredCity = citySel.value) {
     const inCountry = cities.filter(c => c.country === countrySel.value);
     const provinces = [...new Set(inCountry.map(c => c.province))];
     const list = provinces.length ? provinces : (countrySel.value === COUNTRY ? PROVINCES : []);
-    provSel.innerHTML = ""; provSel.appendChild(option("", "Select province"));
+    provSel.replaceChildren(option("", "Select province"));
     list.forEach(p => provSel.appendChild(option(p, p)));
-    fillCities();
+    if (list.includes(preferredProvince)) provSel.value = preferredProvince;
+    fillCities(preferredCity);
   }
-  function fillCities() {
-    citySel.innerHTML = ""; citySel.appendChild(option("", "Select city"));
-    cities.filter(c => c.country === countrySel.value && c.province === provSel.value)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .forEach(c => citySel.appendChild(option(c.id, c.enabled ? c.name : `${c.name} (not available yet)`, !c.enabled)));
+  function applyBootstrap(data) {
+    const selection = { country: countrySel.value, province: provSel.value, city: citySel.value };
+    cities = data.cities;
+    settings = data.settings;
+    const openCountries = Object.entries(settings?.countries || { [COUNTRY]: true })
+      .filter(([, enabled]) => enabled).map(([name]) => name);
+    const countries = openCountries.length ? openCountries : [COUNTRY];
+    countrySel.replaceChildren(...countries.map(country => option(country, country)));
+    countrySel.value = countries.includes(selection.country) ? selection.country : countries[0];
+    fillProvinces(selection.province, selection.city);
+    submit.disabled = settings?.registrationOpen === false;
+    if (submit.disabled) notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
   }
+
   countrySel.addEventListener("change", fillProvinces);
   provSel.addEventListener("change", fillCities);
-  fillProvinces();
+  if (cachedBootstrap) applyBootstrap(cachedBootstrap);
+  else {
+    countrySel.replaceChildren(option(COUNTRY, COUNTRY));
+    fillProvinces();
+  }
+  const bootstrapPromise = A.refreshSignupBootstrap().then(data => {
+    applyBootstrap(data);
+    bootstrapVerified = true;
+  }).catch(error => {
+    bootstrapError = error;
+    if (!cachedBootstrap) {
+      notice(msg, "Could not load the city list. Check your Firebase setup (README steps 6-10).", "error");
+    }
+  });
+
+  const photoInput = $("#profilePhoto"), photoPreview = $("#profilePhotoPreview");
+  let previewUrl = null;
+  photoInput.addEventListener("change", () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    photoPreview.hidden = true;
+    const file = photoInput.files[0];
+    if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+      || file.size > 10 * 1024 * 1024) return;
+    previewUrl = URL.createObjectURL(file);
+    photoPreview.src = previewUrl;
+    photoPreview.hidden = false;
+  });
+  window.addEventListener("pagehide", () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, { once: true });
 
   const pw = $("#password"), bar = $("#meterBar"), pwHint = $("#pwHint");
   pw?.addEventListener("input", () => {
@@ -151,11 +199,24 @@ async function initSignup() {
   form.addEventListener("submit", async e => {
     e.preventDefault();
     msg.hidden = true;
+    if (!bootstrapVerified && !bootstrapError) {
+      busy(submit, true, "Checking registration...");
+      await bootstrapPromise;
+      busy(submit, false);
+    }
+    if (bootstrapError) {
+      return notice(msg, "Could not verify the current city list and registration status. Please refresh and try again.", "error");
+    }
+    if (settings?.registrationOpen === false) {
+      submit.disabled = true;
+      return notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
+    }
     const fullName = $("#fullName").value.replace(/\s+/g, " ").trim();
     const email = $("#email").value.trim();
     const mobile = A.normalizePkMobile($("#mobile").value);
     const cityId = citySel.value;
     const city = cities.find(c => c.id === cityId);
+    const photoFile = photoInput.files[0];
     const errors = [];
     if (fullName.length < 3) errors.push("Enter your full name.");
     if (!A.isEmail(email)) errors.push("Enter a valid email address.");
@@ -163,6 +224,9 @@ async function initSignup() {
     if (!provSel.value) errors.push("Select your province.");
     if (!city) errors.push("Select your city.");
     else if (!city.enabled) errors.push("This city is not available yet. Please choose an available city.");
+    if (!photoFile) errors.push("Choose a profile photo.");
+    else if (!["image/jpeg", "image/png", "image/webp"].includes(photoFile.type)) errors.push("Choose a JPG, PNG or WebP profile photo.");
+    else if (photoFile.size > 10 * 1024 * 1024) errors.push("The profile photo must be 10 MB or smaller.");
     if (!completing) {
       const issues = A.passwordIssues(pw.value);
       if (issues.length) errors.push("Password needs: " + issues.join(", ") + ".");
@@ -174,10 +238,18 @@ async function initSignup() {
     try {
       busy(submit, true, "Creating account...");
       if (completing) {
-        await A.createProfile(user, data, user.providerData[0]?.providerId === "google.com" ? "google" : "password");
+        const photoPath = await A.uploadProfilePhoto(user, photoFile);
+        try {
+          await A.createProfile(user, data, user.providerData[0]?.providerId === "google.com" ? "google" : "password", photoPath);
+        } catch (error) {
+          await A.deleteProfilePhoto(user.uid).catch(() => {
+            console.warn("[Wapas Mila] Could not clean up an incomplete profile photo upload.");
+          });
+          throw error;
+        }
         location.href = "profile.html";
       } else {
-        await A.registerWithEmail({ email, password: pw.value, ...data });
+        await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
         notice(msg, "Account created! We sent a verification link to your email (check Spam too). " + A.STATUS_MESSAGES.PENDING, "success");
         form.querySelectorAll("input,select,button").forEach(x => (x.disabled = true));
         setTimeout(() => (location.href = "profile.html"), 3500);
@@ -255,9 +327,14 @@ async function initProfile() {
   const hasMemberAccess = A.canAccess(user, profile);
   $("#memberArea").hidden = !hasMemberAccess;
   if (hasMemberAccess) {
-    loadMemberDashboard(user, profile).catch(error => {
+    try {
+      const { loadMemberDashboard } = await import("./member-dashboard.js");
+      loadMemberDashboard(user, profile).catch(error => {
+        notice($("#memberDashboardMessage"), error.message || "Could not load your member dashboard.", "error");
+      });
+    } catch (error) {
       notice($("#memberDashboardMessage"), error.message || "Could not load your member dashboard.", "error");
-    });
+    }
   }
 }
 
