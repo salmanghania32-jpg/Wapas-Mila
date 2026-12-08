@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "wapas-mila-api",
-  "main": "index.js",
+  "main": "./index.js",
   "compatibility_date": "2026-12-07",
   "assets": {
     "directory": "../cloudflare-pages/dist",
