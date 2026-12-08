@@ -1,6 +1,7 @@
 // Shared account services: validation, signup, login, profile and status helpers.
 // Future phases import from here (e.g. canAccess) so Phase 1 never has to be rebuilt.
 import { auth, db } from "./firebase-config.js";
+import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider,
   sendEmailVerification, sendPasswordResetEmail, signOut, updateProfile
@@ -60,11 +61,12 @@ export function friendlyError(e) {
     "auth/popup-blocked": "Your browser blocked the Google pop-up. Allow pop-ups and try again.",
     "auth/account-exists-with-different-credential": "This email already has an account with another sign-in method. Log in with email and password.",
     "auth/network-request-failed": "No internet connection. Please try again.",
+    "auth/internal-error": "Google sign-in failed internally. Check the browser console diagnostic and Firebase Google provider/domain settings.",
     "auth/unauthorized-domain": "This website address is not authorised in Firebase (Authentication > Settings > Authorized domains).",
     "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase yet (README step 4-5).",
     "permission-denied": "Could not save your details. This mobile number may already be registered, or the selected city / registration is not open."
   };
-  return map[e?.code] || (e?.message ? "Something went wrong: " + e.message : "Something went wrong. Please try again.");
+  return map[e?.code] || "Something went wrong: " + firebaseAuthDiagnostic(e).message;
 }
 
 // ---------- Firestore reads ----------

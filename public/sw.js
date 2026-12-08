@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v13";
+const CACHE = "wapas-mila-v14";
 const CORE = [
   "/",
   "/index.html",
@@ -37,7 +37,9 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/api/") || url.hostname.includes("googleapis.com") || url.hostname.includes("gstatic.com")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname === "/api"
+      || url.hostname === "apis.google.com" || url.hostname === "accounts.google.com"
+      || url.hostname.includes("googleapis.com") || url.hostname.includes("gstatic.com")) return;
   event.respondWith(
     (async () => {
       const cached = await caches.match(event.request, { ignoreSearch: true });

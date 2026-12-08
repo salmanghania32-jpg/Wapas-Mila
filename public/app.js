@@ -1,6 +1,7 @@
 // Page controllers for: index, signup, login, profile
 import { auth, configured } from "./firebase-config.js";
 import { loadMemberDashboard } from "./member-dashboard.js";
+import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import * as A from "./auth.js";
 import { COUNTRY, PROVINCES } from "./cities.js";
@@ -62,7 +63,10 @@ async function afterLogin(user, msgEl) {
 }
 async function googleLogin(msgEl, btn) {
   try { busy(btn, true); const u = await A.loginWithGoogle(); await afterLogin(u, msgEl); }
-  catch (e) { notice(msgEl, A.friendlyError(e), "error"); }
+  catch (e) {
+    console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(e));
+    notice(msgEl, A.friendlyError(e), "error");
+  }
   finally { busy(btn, false); }
 }
 
