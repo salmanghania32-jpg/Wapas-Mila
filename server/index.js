@@ -163,12 +163,23 @@ function noteFailure(key) {
 
 async function requireAdmin(req, res, next) {
   try {
-    const d = await adminAuth.verifyIdToken(bearer(req), true);
+    let d = await adminAuth.verifyIdToken(bearer(req), true);
     const owner = await getOwner();
-    const ok = owner && d.uid === owner.uid && d.email_verified === true &&
+    let ok = owner && d.uid === owner.uid && d.email_verified === true &&
       d.superAdmin === true && Number(d.unlockUntil) > Date.now();
+    if (!ok && owner && d.uid === owner.uid && d.email_verified === true && d.superAdmin === true
+        && owner.uid === d.uid && owner.email?.toLowerCase() === String(d.email || "").toLowerCase()) {
+      // Password resets and claim refreshes issue a new token without the admin claims;
+      // re-read the session from the database instead of locking the owner out.
+      const claimed = await adminAuth.getUser(d.uid);
+      const session = claimed.customClaims || {};
+      if (session.superAdmin === true && Number(session.unlockUntil) > Date.now()) {
+        d = { ...d, superAdmin: true, unlockUntil: session.unlockUntil };
+        ok = true;
+      }
+    }
     if (!ok) return res.status(403).json({ error: "Admin access required. Please unlock the admin panel again." });
-    req.admin = { uid: d.uid, email: d.email };
+    req.admin = { uid: d.uid, email: d.email, unlockUntil: Number(d.unlockUntil) };
     next();
   } catch {
     res.status(401).json({ error: "Your login has expired. Please sign in again." });
@@ -234,6 +245,7 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
     const snap = await ref.get();
     if (!snap.exists) return res.status(404).json({ error: "User not found." });
     const u = snap.data();
+    if (u.role === "super_admin") return res.status(403).json({ error: "The Super Admin account cannot be changed." });
     if (!t.from.includes(u.status)) return res.status(409).json({ error: `Cannot ${req.params.action} a user who is ${u.status}.` });
 
     const update = { status: t.to, statusUpdatedAt: FieldValue.serverTimestamp(), statusUpdatedBy: req.admin.uid };
@@ -596,12 +608,25 @@ async function sendSavedSearchEmail(uid, post) {
   }
 }
 
-async function sendApprovalEmail(uid) {
+const APPROVAL_EMAIL_TEXT = [
+  "Good news! Your Wapas Mila account has been approved.",
+  "You can now sign in and use your member workspace to report lost or found items, chat securely and follow return updates.",
+  "Open your account: PROFILE_URL",
+  "",
+  "Thank you for helping make Wapas Mila a trusted community."
+].join("\n");
+
+async function sendApprovalEmail(uid, { retry = false } = {}) {
   const deliveryRef = adminDb.doc("approval_email_deliveries/" + uid);
   const now = Timestamp.now();
   if (!mailTransport || !emailAlertsEnabled) {
     await deliveryRef.set({ status: "skipped", reason: "SMTP_NOT_CONFIGURED", updatedAt: now }, { merge: true });
     return "skipped";
+  }
+  const existing = retry ? (await deliveryRef.get()).data() : null;
+  if (existing?.status === "sent") return "sent";
+  if (existing?.status === "sending" && now.toMillis() - (existing.updatedAt?.toMillis?.() || 0) < 15 * 60 * 1000) {
+    return "sending";
   }
   try {
     const account = await adminAuth.getUser(uid);
@@ -609,28 +634,53 @@ async function sendApprovalEmail(uid) {
       await deliveryRef.set({ status: "skipped", reason: "EMAIL_NOT_VERIFIED", updatedAt: now }, { merge: true });
       return "skipped";
     }
-    await deliveryRef.set({ status: "sending", updatedAt: now }, { merge: true });
+    await deliveryRef.set({
+      status: "sending", updatedAt: now,
+      attempts: FieldValue.increment(1),
+      lastAttemptAt: now,
+      ...(existing?.status === "failed" ? { lastError: existing.lastError || "" } : {})
+    }, { merge: true });
     const profileUrl = new URL("/profile.html", PUBLIC_SITE_URL).href;
     await mailTransport.sendMail({
       from: EMAIL_FROM,
       to: account.email,
       subject: "Your Wapas Mila account is approved",
-      text: [
-        "Good news! Your Wapas Mila account has been approved.",
-        "You can now sign in and use your member workspace to report lost or found items, chat securely and follow return updates.",
-        `Open your account: ${profileUrl}`,
-        "",
-        "Thank you for helping make Wapas Mila a trusted community."
-      ].join("\n")
+      text: APPROVAL_EMAIL_TEXT.replace("PROFILE_URL", profileUrl)
     });
-    await deliveryRef.set({ status: "sent", updatedAt: Timestamp.now() }, { merge: true });
+    await deliveryRef.set({ status: "sent", updatedAt: Timestamp.now(), deliveredAt: Timestamp.now(), lastError: FieldValue.delete() }, { merge: true });
     return "sent";
   } catch (error) {
-    await deliveryRef.set({ status: "failed", updatedAt: Timestamp.now() }, { merge: true });
+    await deliveryRef.set({
+      status: "failed", updatedAt: Timestamp.now(),
+      lastError: String(error?.message || "delivery failed").slice(0, 200)
+    }, { merge: true });
     console.error("Approval email delivery failed.");
     return "failed";
   }
 }
+
+app.get("/api/admin/approval-email-deliveries", requireAdmin, async (req, res) => {
+  try {
+    const snapshot = await adminDb.collection("approval_email_deliveries")
+      .orderBy("updatedAt", "desc").limit(200).get();
+    res.json({ ok: true, deliveries: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+  } catch (error) {
+    console.error("Approval email delivery list failed:", error.message);
+    res.status(500).json({ error: "Could not load approval email deliveries." });
+  }
+});
+
+app.post("/api/admin/approval-email-deliveries/:uid/retry", requireAdmin, async (req, res) => {
+  try {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(req.params.uid)) return res.status(404).json({ error: "Delivery record not found." });
+    const status = await sendApprovalEmail(req.params.uid, { retry: true });
+    await writeLog(req.admin, "APPROVAL_EMAIL_RETRY", "user", req.params.uid, `Result: ${status}`);
+    res.json({ ok: true, status });
+  } catch (error) {
+    console.error("Approval email retry failed:", error.message);
+    res.status(500).json({ error: "Could not retry the approval email." });
+  }
+});
 
 async function notifyPostMatches(postId, post) {
   const matches = await findCandidateMatches(post);
