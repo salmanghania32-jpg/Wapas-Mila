@@ -722,6 +722,7 @@ register("GET", "/api/public/posts", "public", async ({ db }) => {
     return json({
       ok: true,
       posts: documents.map(document => publicPost(uidFromDocument(document), document.fields))
+        .sort((left, right) => toMillis(right.publishedAt) - toMillis(left.publishedAt))
     });
   } catch (error) {
     cleanError(error, "Public post listing");

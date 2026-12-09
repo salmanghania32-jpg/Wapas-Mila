@@ -7,6 +7,14 @@ service firebase.storage {
       return signedIn() && request.auth.token.email_verified == true
         && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status == 'APPROVED';
     }
+    match /profile-photos/{uid}/avatar.jpg {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && uid == request.auth.uid
+        && request.resource.size < 512 * 1024
+        && request.resource.contentType == 'image/jpeg';
+      allow delete: if signedIn() && uid == request.auth.uid;
+    }
     match /lost-found/{uid}/{postId}/{fileName} {
       allow create: if approvedUser()
         && uid == request.auth.uid

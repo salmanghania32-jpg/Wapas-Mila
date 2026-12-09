@@ -20,3 +20,7 @@ export const configured = !firebaseConfig.apiKey.startsWith("PASTE");
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+export const getFirebaseStorage = async () => {
+  const { getStorage } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js");
+  return getStorage(app);
+};

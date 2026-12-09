@@ -4,12 +4,14 @@ import {
   doc, collection, query, where, onSnapshot, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getProfile, canAccess } from "./auth.js";
+import { readProfilePhoto } from "./profile-photos.js";
 import "./pwa.js";
 import "./i18n.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null, profile = null, activeChat = null;
 let chatsUnsubscribe = null, threadUnsubscribe = null, messagesUnsubscribe = null;
+let profilePhotoUrl = null, profileLoadToken = 0;
 
 function notice(msg, type = "info") {
   const el = $("#chatMsg"); el.hidden = false; el.className = "alert alert-" + type; el.textContent = msg;
@@ -34,6 +36,10 @@ onAuthStateChanged(auth, async user => {
   threadUnsubscribe?.();
   chatsUnsubscribe = messagesUnsubscribe = threadUnsubscribe = null;
   activeChat = null;
+  profileLoadToken++;
+  if (profilePhotoUrl) URL.revokeObjectURL(profilePhotoUrl);
+  profilePhotoUrl = null;
+  $("#chatPartner").hidden = true;
   currentUser = user;
   profile = null;
 
@@ -119,6 +125,7 @@ async function openChat(chatId, knownChat = null) {
     $("#chatThread").hidden = false;
     $("#chatTitle").textContent = chat.postTitle || "Lost & Found conversation";
     $("#chatSubtitle").textContent = chat.status === "OPEN" ? "Private conversation" : "This conversation is under review.";
+      void loadChatPartner(chat);
     $("#confirmReturn").hidden = chat.status !== "OPEN";
     $("#messages").replaceChildren();
     $("#attachmentList").replaceChildren();
@@ -168,6 +175,41 @@ async function openChat(chatId, knownChat = null) {
     history.replaceState(null, "", "chat.html?chat=" + encodeURIComponent(chatId));
   } catch (error) {
     notice(error.message || "Could not open this conversation.", "error");
+  }
+}
+
+async function loadChatPartner(chat) {
+  const token = ++profileLoadToken;
+  const partnerUid = chat.participantIds.find(uid => uid !== currentUser.uid);
+  const container = $("#chatPartner");
+  const image = $("#chatPartnerPhoto");
+  const name = $("#chatPartnerName");
+  if (!partnerUid) {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  image.hidden = true;
+  name.textContent = "Wapas Mila member";
+  if (profilePhotoUrl) URL.revokeObjectURL(profilePhotoUrl);
+  profilePhotoUrl = null;
+  try {
+    const snapshot = await getDoc(doc(db, "profile_cards", partnerUid));
+    if (token !== profileLoadToken || !snapshot.exists()) return;
+    const card = snapshot.data();
+    name.textContent = card.displayName || "Wapas Mila member";
+    if (!card.photoPath) return;
+    const blob = await readProfilePhoto(card.photoPath);
+    if (token !== profileLoadToken) return;
+    profilePhotoUrl = URL.createObjectURL(blob);
+    image.src = profilePhotoUrl;
+    image.alt = `${name.textContent}'s profile photo`;
+    image.hidden = false;
+  } catch (error) {
+    if (token === profileLoadToken) {
+      console.warn("[Wapas Mila] Chat participant profile could not be loaded.", error?.code || "unknown");
+    }
   }
 }
 

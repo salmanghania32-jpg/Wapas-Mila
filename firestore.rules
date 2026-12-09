@@ -23,10 +23,11 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['uid','fullName','email','mobile','country','province','cityId','cityName','role','status','provider','createdAt'])
+        && request.resource.data.keys().hasOnly(['uid','fullName','email','mobile','country','province','cityId','cityName','role','status','provider','profilePhotoPath','createdAt'])
         && request.resource.data.uid == uid
         && request.resource.data.status == 'PENDING'
         && request.resource.data.role == 'user'
+        && request.resource.data.profilePhotoPath == 'profile-photos/' + uid + '/avatar.jpg'
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.createdAt == request.time
         && request.resource.data.fullName is string && request.resource.data.fullName.size() >= 3
@@ -56,6 +57,22 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid','createdAt'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /profile_cards/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid','displayName','photoPath','createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 3
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.photoPath == 'profile-photos/' + uid + '/avatar.jpg'
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(uid))
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.fullName == request.resource.data.displayName
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.profilePhotoPath == request.resource.data.photoPath;
       allow update, delete: if false;
     }
 

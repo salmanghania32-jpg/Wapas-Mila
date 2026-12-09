@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2E7D32">
 <title>Sign up - Wapas Mila</title>
@@ -25,6 +25,7 @@
       <div class="field"><label for="fullName">Full Name <small>(Poora naam)</small></label><input id="fullName" autocomplete="name" maxlength="80" placeholder="e.g. Ali Ahmed"></div>
       <div class="field"><label for="mobile">Mobile Number <small>(Mobile number)</small></label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567"><div class="hint">Pakistani mobile number only.</div></div>
       <div class="field"><label for="email">Email Address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com"></div>
+      <div class="field"><label for="profilePhoto">Profile photo (required)</label><input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profilePhotoHint"><div class="hint" id="profilePhotoHint">Visible to signed-in members only. JPG, PNG or WebP; up to 10 MB. The image is resized before upload.</div><img id="profilePhotoPreview" class="profile-photo-preview" alt="Profile photo preview" hidden></div>
       <div class="field pw-only"><label for="password">Password</label><input id="password" type="password" autocomplete="new-password"><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">Use 8+ characters with upper, lower, number and symbol.</div></div>
       <div class="field pw-only"><label for="confirm">Confirm Password</label><input id="confirm" type="password" autocomplete="new-password"></div>
       <div class="field"><label for="country">Country</label><select id="country"></select></div>

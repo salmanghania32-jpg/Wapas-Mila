@@ -106,7 +106,7 @@ function renderPosts() {
     const memberCanAct = canAccess(currentUser, profile);
     card.innerHTML = `<div class="post-type">${p.postType}</div><h3></h3><p></p>
       <small></small><div class="acts"><a class="btn btn-sm btn-outline details" href="post.html?id=${encodeURIComponent(p.id)}">Details</a>
-      ${memberCanAct ? '<button class="btn btn-sm btn-outline report">Report</button><button class="btn btn-sm chat">Private chat</button>' : ""}</div>`;
+      ${memberCanAct ? '<button class="btn btn-sm btn-outline report">Report</button><button class="btn btn-sm chat">Chat with owner</button>' : ""}</div>`;
     card.querySelector("h3").textContent = p.title;
     card.querySelector("p").textContent = p.description;
     const matchedScore = photoResults?.find(result => result.post.id === p.id)?.score;
