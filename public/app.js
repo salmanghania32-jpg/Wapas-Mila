@@ -36,6 +36,12 @@ function buildNav(user) {
   link("Heroes", "heroes.html");
   if (user) {
     link("My Account", "profile.html");
+    A.getProfile(user.uid).then(p => {
+      if (p && ADMIN_ROLES.has(String(p.role || "").toLowerCase()) && !nav.querySelector('a[href="admin.html"]')) {
+        const a = document.createElement("a"); a.textContent = "Admin Panel"; a.href = "admin.html";
+        const first = nav.querySelector(".btn"); nav.insertBefore(a, first || null);
+      }
+    }).catch(() => {});
     const b = document.createElement("button");
     b.className = "btn btn-outline btn-sm"; b.textContent = "Logout";
     b.onclick = async () => { await A.logout(); location.href = "index.html"; };
@@ -57,8 +63,26 @@ onAuthStateChanged(auth, user => {
 });
 
 // ---------- shared login flow ----------
+const ADMIN_ROLES = new Set(["admin", "super_admin", "superadmin", "owner"]);
+async function isAdminAccount(user, profile) {
+  if (profile && ADMIN_ROLES.has(String(profile.role || "").toLowerCase())) return true;
+  try {
+    const token = await user.getIdTokenResult();
+    if (token.claims.superAdmin === true || token.claims.admin === true) return true;
+  } catch { /* fall through */ }
+  // Owner/admin accounts are created in Firebase Auth directly and have no member profile.
+  // A password account without a profile is sent to the Admin Panel, which still asks for
+  // the private access code and checks everything on the server.
+  const viaPassword = user.providerData?.some(p => p.providerId === "password");
+  return !profile && viaPassword;
+}
 async function afterLogin(user, msgEl) {
   const profile = await A.getProfile(user.uid);
+  if (await isAdminAccount(user, profile)) {
+    notice(msgEl, "Admin account detected. Opening the Admin Panel...", "info");
+    setTimeout(() => (location.href = "admin.html"), 500);
+    return;
+  }
   if (!profile) { location.href = "signup.html?complete=1"; return; }
   if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
     notice(msgEl, A.STATUS_MESSAGES[profile.status], "error");
@@ -281,6 +305,11 @@ function initLogin() {
   const q = new URLSearchParams(location.search);
   if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
   if (q.get("logout")) notice(msg, "You have been logged out.", "info");
+  if (q.get("admin") === "1") {
+    const kicker = document.querySelector(".auth-kicker"), title = document.querySelector(".auth-card-heading h2");
+    if (kicker) kicker.textContent = "ADMINISTRATOR";
+    if (title) title.textContent = "Admin sign in";
+  }
 
   form.addEventListener("submit", async e => {
     e.preventDefault(); msg.hidden = true;

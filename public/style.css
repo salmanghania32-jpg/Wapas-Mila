@@ -458,3 +458,80 @@ html[lang=ur] .toolbar,html[lang=ur] .acts{direction:rtl}
   #certificate,#certificate *{visibility:visible}
   #certificate{position:absolute;inset:0;width:100%;max-width:none;margin:0;border-color:#c49a36;box-shadow:none}
 }
+
+/* =========================================================
+   v14 — auth layout fix, corner actions, install button
+   ========================================================= */
+
+/* --- FIX: .page-wrap{display:block} was overriding .auth-layout grid, so the sticky
+       photo panel stayed pinned and the form scrolled OVER it. --- */
+.page-wrap.auth-layout{display:grid;grid-template-columns:minmax(0,1fr);width:min(100% - 24px,1120px);max-width:1120px;gap:20px;align-items:start}
+.auth-layout>*{min-width:0}
+.auth-aside{position:static;overflow:hidden}
+.auth-card{position:relative;overflow:hidden;box-shadow:var(--shadow-lg);border-color:var(--line)}
+.auth-card::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:linear-gradient(90deg,var(--dark),var(--green),#66bb6a)}
+.auth-aside-photo{width:100%;box-shadow:var(--shadow)}
+.auth-aside-photo .photo{position:absolute;inset:0;width:100%;height:100%}
+.auth-card .btn-google{min-height:50px}
+.auth-card .divider{margin:18px 0}
+.auth-submit{margin-top:6px;min-height:52px;font-size:1.05rem;box-shadow:0 8px 20px rgba(46,125,50,.25)}
+.auth-card input:focus,.auth-card select:focus{border-color:var(--green);box-shadow:0 0 0 4px rgba(46,125,50,.14);outline:0}
+.admin-note{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;padding:11px 14px;border-radius:12px;background:var(--mist);border:1px solid var(--line);color:var(--muted);font-size:.86rem}
+.admin-note svg{flex:none;width:18px;height:18px;margin-top:2px;color:var(--green)}
+@media(min-width:900px){
+  .page-wrap.auth-layout{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:28px}
+  .page-wrap.auth-layout.signup-layout{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+  .auth-aside{position:sticky;top:92px}
+}
+@media(max-width:899px){
+  /* phone/tablet: form first-class, photo panel becomes a compact intro */
+  .auth-aside{padding:18px;gap:10px}
+  .auth-aside-photo,.auth-aside-foot{display:none}
+  .auth-aside h1{font-size:1.7rem;margin:8px 0 6px}
+}
+
+/* --- header corner: Install / Login / Sign up --- */
+.nav-actions{display:flex;align-items:center;gap:8px;flex:none;order:3}
+.nav-actions .btn{white-space:nowrap}
+.btn-install{gap:7px;background:var(--light);border-color:#b9dcbc;color:var(--dark)}
+.btn-install:hover{background:var(--green);border-color:var(--green);color:#fff}
+.btn-install svg{width:17px;height:17px}
+.install-top{order:0}
+.language-toggle{order:2}
+.nav-toggle{order:4}
+.nav-extras{display:none}
+@media(min-width:900px){
+  .nav-links{order:1;margin-left:auto}
+  .brand{margin-right:0}
+  .language-toggle{order:2;margin-left:8px}
+  .nav-actions{order:3;margin-left:4px;padding-left:12px;border-left:1px solid var(--line)}
+  .nav-actions .btn{min-height:40px}
+}
+@media(max-width:899px){
+  .nav-actions{margin-left:auto}
+  .brand{margin-right:0}
+  .nav-actions .btn-sm{padding:6px 14px;min-height:40px}
+}
+@media(max-width:640px){
+  .nav{gap:8px}
+  .language-toggle,.nav-actions .btn-install{display:none!important}
+  .nav-extras{display:grid;gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+  .nav-extras .btn{width:100%}
+  .nav-actions .btn-sm{padding:5px 12px;font-size:.85rem;min-height:38px}
+  .brand{font-size:1.05rem}
+}
+@media(max-width:380px){.brand span{font-size:.95rem}.brand img{width:32px;height:32px}.nav-actions .btn-sm{padding:5px 10px}}
+html.is-standalone [data-install-app]{display:none!important}
+html[lang=ur] .nav-actions{border-left:0;border-right:1px solid var(--line);padding-left:0;padding-right:12px}
+
+/* --- install dialog --- */
+.install-overlay{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:16px;background:rgba(10,40,16,.55);backdrop-filter:blur(3px)}
+.install-dialog{position:relative;width:min(100%,430px);padding:26px 24px 22px;border-radius:var(--radius-lg);background:#fff;box-shadow:var(--shadow-lg);text-align:center}
+.install-dialog img{width:68px;height:68px;border-radius:18px;box-shadow:var(--shadow)}
+.install-dialog h2{margin:14px 0 4px;font-family:var(--serif);color:var(--deep);font-size:1.45rem}
+.install-dialog p{margin:0 0 14px;color:var(--muted);font-size:.95rem}
+.install-steps{margin:0 0 18px;padding:0;list-style:none;text-align:left;display:grid;gap:8px;counter-reset:s}
+.install-steps li{counter-increment:s;display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--mist);font-size:.93rem}
+.install-steps li::before{content:counter(s);flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--green);color:#fff;font-size:.8rem;font-weight:800}
+.install-close{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:50%;background:var(--light);color:var(--dark);font-size:1.2rem;cursor:pointer}
+.auth-card .auth-bottom{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:16px}
