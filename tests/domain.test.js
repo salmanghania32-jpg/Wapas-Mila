@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch } from "../server/domain.js";
+import { isPubliclyVisiblePost, matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch } from "../server/domain.js";
 
 test("return participants are derived from the post and open chat, not a client finder id", () => {
   const post = { ownerId: "finder-account", postType: "FOUND" };
@@ -40,4 +40,16 @@ test("notification ownership is exact and matching ranks plausible opposite-type
   assert.ok(scoreMatch(lost, found) >= 38);
   assert.equal(scoreMatch(lost, { ...found, postType: "LOST" }), 0);
   assert.equal(matchesSavedSearch({ postType: "FOUND", category: "Wallet", cityName: "Shorkot" }, found), true);
+});
+
+
+test("public visibility excludes verified returns while preserving the original post record", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const post = { status: "APPROVED", expiryDate: new Date("2026-12-20T00:00:00Z") };
+  assert.equal(isPubliclyVisiblePost(post, null, now), true);
+  assert.equal(isPubliclyVisiblePost(post, { status: "AWAITING_ADMIN" }, now), true);
+  assert.equal(isPubliclyVisiblePost(post, { status: "VERIFIED" }, now), false);
+  assert.equal(isPubliclyVisiblePost({ ...post, status: "PENDING" }, null, now), false);
+  assert.equal(isPubliclyVisiblePost({ ...post, expiryDate: new Date("2026-12-01T00:00:00Z") }, null, now), false);
+  assert.equal(isPubliclyVisiblePost({ ...post, expiryDate: null }, null, now), false);
 });

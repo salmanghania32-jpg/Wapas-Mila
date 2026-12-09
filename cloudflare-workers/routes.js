@@ -1,6 +1,7 @@
 import scryptModule from "scrypt-js";
 import { cityId, PROVINCES } from "../public/cities.js";
 import {
+  isPubliclyVisiblePost,
   matchesSavedSearch,
   ownsNotification,
   resolveReturnParties,
@@ -101,6 +102,7 @@ function routeParams(pathname, route) {
 
 function contentViolation(value) {
   const normalized = String(value || "").toLowerCase()
+    .replace(/[٠-٩۰-۹]/g, digit => String("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(digit) % 10))
     .replace(/[^a-z0-9]/g, "")
     .replace(/zero/g, "0").replace(/one/g, "1").replace(/two/g, "2").replace(/three/g, "3")
     .replace(/four/g, "4").replace(/five/g, "5").replace(/six/g, "6").replace(/seven/g, "7")
@@ -145,8 +147,21 @@ function publicPost(id, data) {
   };
 }
 
-function isPublicPost(post, now = Date.now()) {
-  return post?.status === "APPROVED" && toMillis(post.expiryDate) > now;
+async function isPublicPost(db, postId, post, now = Date.now()) {
+  if (!post || post.status !== "APPROVED" || toMillis(post.expiryDate) <= now) return false;
+  const returnRecord = await readDocument(db, `returns/${postId}`);
+  return isPubliclyVisiblePost(post, returnRecord, now);
+}
+
+async function filterPublicPosts(db, documents, now = Date.now()) {
+  const candidates = documents.map(document => ({
+    id: uidFromDocument(document),
+    data: document.fields
+  }));
+  const visibility = await Promise.all(candidates.map(candidate =>
+    isPublicPost(db, candidate.id, candidate.data, now)
+  ));
+  return candidates.filter((candidate, index) => visibility[index]);
 }
 
 function validPushToken(token) {
@@ -371,9 +386,9 @@ async function findCandidateMatches(db, post) {
     ],
     limit: 200
   });
-  return candidates
-    .map(document => ({ id: uidFromDocument(document), data: document.fields }))
-    .filter(candidate => candidate.data.ownerId !== post.ownerId && isPublicPost(candidate.data))
+  const visibleCandidates = await filterPublicPosts(db, candidates);
+  return visibleCandidates
+    .filter(candidate => candidate.data.ownerId !== post.ownerId)
     .map(candidate => ({ ...candidate, score: scoreMatch(post, candidate.data) }))
     .filter(match => match.score >= 38)
     .sort((left, right) => right.score - left.score)
@@ -496,8 +511,9 @@ register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, admi
     }
     await db.updateDocument(path, update);
     if (params.action === "block") await db.revokeRefreshTokens(params.uid);
-    await writeLog(db, admin, transition.log, "user", params.uid, `${user.fullName} <${user.email}>: ${user.status} -> ${update.status}`);
-    return json({ ok: true, status: update.status });
+    const approvalEmail = params.action === "approve" ? "unavailable-worker" : undefined;
+    await writeLog(db, admin, transition.log, "user", params.uid, `${user.fullName} <${user.email}>: ${user.status} -> ${update.status}; approval email: ${approvalEmail || "not-applicable"}`);
+    return json({ ok: true, status: update.status, approvalEmail });
   } catch (error) {
     cleanError(error, "Admin user status update");
     return apiError("Could not update the user.");
@@ -646,7 +662,7 @@ register("POST", "/api/posts/:id/report", "member", async ({ params, body, membe
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const post = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!post || !isPublicPost(post)) return apiError("Post not found.", 404);
+    if (!post || !(await isPublicPost(db, params.id, post))) return apiError("Post not found.", 404);
     const reason = text(body.reason, 5, 500);
     if (!reason) return apiError("Please explain the report.", 400);
     await db.addDocument("reports", {
@@ -688,7 +704,7 @@ register("GET", "/api/public/posts/:id", "public", async ({ params, db }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const data = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!data || !isPublicPost(data)) return apiError("Post not found.", 404);
+    if (!data || !(await isPublicPost(db, params.id, data))) return apiError("Post not found.", 404);
     const post = publicPost(params.id, data);
     post.photos = [];
     if (post.photoCount > 0) {
@@ -719,9 +735,10 @@ register("GET", "/api/public/posts", "public", async ({ db }) => {
       orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
       limit: 100
     });
+    const visiblePosts = await filterPublicPosts(db, documents);
     return json({
       ok: true,
-      posts: documents.map(document => publicPost(uidFromDocument(document), document.fields))
+      posts: visiblePosts.map(document => publicPost(document.id, document.data))
         .sort((left, right) => toMillis(right.publishedAt) - toMillis(left.publishedAt))
     });
   } catch (error) {
@@ -734,7 +751,7 @@ register("GET", "/api/public/posts/:id/photos/:index", "public", async ({ params
   try {
     if (!POST_ID.test(params.id) || !/^\d$/.test(params.index)) return apiError("Photo not found.", 404);
     const post = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!post || !isPublicPost(post)) return apiError("Photo not found.", 404);
+    if (!post || !(await isPublicPost(db, params.id, post))) return apiError("Photo not found.", 404);
     const index = Number(params.index);
     if (index >= Math.min(5, Number(post.photoCount) || 0)) return apiError("Photo not found.", 404);
     const files = await db.listStorageFiles(`lost-found/${post.ownerId}/${params.id}/`);
@@ -897,7 +914,7 @@ register("GET", "/api/posts/:id/matches", "member", async ({ params, member, db 
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const post = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!post || post.ownerId !== member.uid || !isPublicPost(post)) return apiError("Post not found.", 404);
+    if (!post || post.ownerId !== member.uid || !(await isPublicPost(db, params.id, post))) return apiError("Post not found.", 404);
     const matches = await findCandidateMatches(db, post);
     return json({
       ok: true,
@@ -1014,6 +1031,82 @@ register("POST", "/api/chats/:chatId/report", "member", async ({ params, body, m
   } catch (error) {
     cleanError(error, "Chat report");
     return apiError("Could not submit the chat report.");
+  }
+});
+
+register("POST", "/api/account/review-request", "auth", async ({ request, body, db }) => {
+  let decoded;
+  try { decoded = await db.verifyIdToken(getBearer(request), { checkRevoked: true }); }
+  catch { return apiError("Please sign in again.", 401); }
+  try {
+    const profile = await readDocument(db, `users/${decoded.uid}`);
+    if (!profile || profile.status !== "PENDING") return apiError("Only pending accounts can request an approval review.", 403);
+    const reason = text(body.reason, 10, 1000);
+    if (!reason) return apiError("Please explain why your account should be reviewed.", 400);
+    const existing = await db.queryCollection("pending_review_requests", {
+      filters: [fieldFilter("uid", decoded.uid), fieldFilter("status", "OPEN")], limit: 1
+    });
+    if (existing.length) return apiError("You already have a review request waiting for Admin.", 409);
+    const id = await db.addDocument("pending_review_requests", {
+      uid: decoded.uid, name: String(profile.fullName || "").slice(0, 100),
+      email: String(decoded.email || "").slice(0, 254), reason, status: "OPEN",
+      createdAt: FirestoreTimestamp.now(), updatedAt: FirestoreTimestamp.now()
+    });
+    return json({ ok: true, id, status: "OPEN" }, 201);
+  } catch (error) {
+    cleanError(error, "Pending account review request");
+    return apiError("Could not submit your review request.");
+  }
+});
+
+register("GET", "/api/account/review-request", "auth", async ({ request, db }) => {
+  let decoded;
+  try { decoded = await db.verifyIdToken(getBearer(request), { checkRevoked: true }); }
+  catch { return apiError("Please sign in again.", 401); }
+  try {
+    const records = await db.queryCollection("pending_review_requests", {
+      filters: [fieldFilter("uid", decoded.uid)],
+      orderBy: [{ field: "createdAt", direction: "desc" }], limit: 5
+    });
+    return json({ ok: true, requests: records.map(document => ({ id: uidFromDocument(document), ...document.fields })) });
+  } catch (error) {
+    cleanError(error, "Pending account review lookup");
+    return apiError("Could not load your review requests.");
+  }
+});
+
+register("GET", "/api/admin/pending-review-requests", "admin", async ({ db }) => {
+  try {
+    const records = await db.queryCollection("pending_review_requests", {
+      orderBy: [{ field: "createdAt", direction: "desc" }], limit: 200
+    });
+    return json({ ok: true, requests: records.map(document => ({ id: uidFromDocument(document), ...document.fields })) });
+  } catch (error) {
+    cleanError(error, "Admin review request list");
+    return apiError("Could not load pending review requests.");
+  }
+});
+
+register("POST", "/api/admin/pending-review-requests/:id/reply", "admin", async ({ params, body, admin, db }) => {
+  try {
+    const reply = text(body.reply, 2, 1000);
+    if (!reply) return apiError("Write a reply before sending.", 400);
+    const path = `pending_review_requests/${params.id}`;
+    const request = await readDocument(db, path);
+    if (!request) return apiError("Review request not found.", 404);
+    if (request.status !== "OPEN") return apiError("This request has already been answered.", 409);
+    const now = FirestoreTimestamp.now();
+    await db.updateDocument(path, { status: "ANSWERED", adminReply: reply, repliedBy: admin.uid, repliedAt: now, updatedAt: now });
+    const notificationId = `review_${params.id}`;
+    await db.setDocument(`notifications/${notificationId}`, {
+      uid: request.uid, type: "ACCOUNT_REVIEW_REPLY", title: "Admin replied to your approval review",
+      message: reply.slice(0, 300), read: false, createdAt: now
+    });
+    await writeLog(db, admin, "PENDING_REVIEW_REPLIED", "user", request.uid, params.id);
+    return json({ ok: true });
+  } catch (error) {
+    cleanError(error, "Admin review request reply");
+    return apiError("Could not send the reply.");
   }
 });
 

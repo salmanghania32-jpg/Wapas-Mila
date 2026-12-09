@@ -13,7 +13,7 @@ import { fileURLToPath } from "url";
 import { adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp } from "./firebaseAdmin.js";
 import { verifyCode } from "./codeHash.js";
 import { cityId, PROVINCES } from "../public/cities.js";
-import { matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch } from "./domain.js";
+import { isPubliclyVisiblePost, matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch } from "./domain.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -244,8 +244,9 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
     }
     await ref.update(update);
     if (req.params.action === "block") await adminAuth.revokeRefreshTokens(req.params.uid);
-    await writeLog(req.admin, t.log, "user", req.params.uid, `${u.fullName} <${u.email}>: ${u.status} -> ${update.status}`);
-    res.json({ ok: true, status: update.status });
+    const approvalEmail = req.params.action === "approve" ? await sendApprovalEmail(req.params.uid) : undefined;
+    await writeLog(req.admin, t.log, "user", req.params.uid, `${u.fullName} <${u.email}>: ${u.status} -> ${update.status}; approval email: ${approvalEmail || "not-applicable"}`);
+    res.json({ ok: true, status: update.status, approvalEmail });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not update the user." });
@@ -319,6 +320,81 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not save settings." }); }
 });
 
+// ---------- pending-account review requests ----------
+app.post("/api/account/review-request", async (req, res) => {
+  let decoded;
+  try { decoded = await adminAuth.verifyIdToken(bearer(req), true); }
+  catch { return res.status(401).json({ error: "Please sign in again." }); }
+  try {
+    const profileSnap = await adminDb.doc("users/" + decoded.uid).get();
+    if (!profileSnap.exists || profileSnap.data().status !== "PENDING") {
+      return res.status(403).json({ error: "Only pending accounts can request an approval review." });
+    }
+    const reason = cleanText(req.body?.reason, 10, 1000);
+    if (!reason) return res.status(400).json({ error: "Please explain why your account should be reviewed." });
+    const requests = await adminDb.collection("pending_review_requests")
+      .where("uid", "==", decoded.uid).where("status", "==", "OPEN").limit(1).get();
+    if (!requests.empty) return res.status(409).json({ error: "You already have a review request waiting for Admin." });
+    const ref = await adminDb.collection("pending_review_requests").add({
+      uid: decoded.uid, name: String(profileSnap.data().fullName || "").slice(0, 100),
+      email: String(decoded.email || "").slice(0, 254), reason, status: "OPEN",
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+    });
+    res.status(201).json({ ok: true, id: ref.id, status: "OPEN" });
+  } catch (error) {
+    console.error("Pending account review request failed:", error.message);
+    res.status(500).json({ error: "Could not submit your review request." });
+  }
+});
+
+app.get("/api/account/review-request", async (req, res) => {
+  let decoded;
+  try { decoded = await adminAuth.verifyIdToken(bearer(req), true); }
+  catch { return res.status(401).json({ error: "Please sign in again." }); }
+  try {
+    const snapshot = await adminDb.collection("pending_review_requests")
+      .where("uid", "==", decoded.uid).orderBy("createdAt", "desc").limit(5).get();
+    res.json({ ok: true, requests: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+  } catch (error) {
+    console.error("Pending account review lookup failed:", error.message);
+    res.status(500).json({ error: "Could not load your review requests." });
+  }
+});
+
+app.get("/api/admin/pending-review-requests", requireAdmin, async (_req, res) => {
+  try {
+    const snapshot = await adminDb.collection("pending_review_requests")
+      .orderBy("createdAt", "desc").limit(200).get();
+    res.json({ ok: true, requests: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) });
+  } catch (error) {
+    console.error("Admin review request list failed:", error.message);
+    res.status(500).json({ error: "Could not load pending review requests." });
+  }
+});
+
+app.post("/api/admin/pending-review-requests/:id/reply", requireAdmin, async (req, res) => {
+  try {
+    const reply = cleanText(req.body?.reply, 2, 1000);
+    if (!reply) return res.status(400).json({ error: "Write a reply before sending." });
+    const ref = adminDb.doc("pending_review_requests/" + req.params.id);
+    const snapshot = await ref.get();
+    if (!snapshot.exists) return res.status(404).json({ error: "Review request not found." });
+    const request = snapshot.data();
+    if (request.status !== "OPEN") return res.status(409).json({ error: "This request has already been answered." });
+    await ref.update({ status: "ANSWERED", adminReply: reply, repliedBy: req.admin.uid,
+      repliedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    await createNotificationOnce("review_" + req.params.id, {
+      uid: request.uid, type: "ACCOUNT_REVIEW_REPLY", title: "Admin replied to your approval review",
+      message: reply.slice(0, 300), read: false, createdAt: FieldValue.serverTimestamp()
+    });
+    await writeLog(req.admin, "PENDING_REVIEW_REPLIED", "user", request.uid, req.params.id);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("Admin review request reply failed:", error.message);
+    res.status(500).json({ error: "Could not send the reply." });
+  }
+});
+
 // ---------- shared member verification ----------
 async function requireApproved(req, res, next) {
   try {
@@ -346,8 +422,21 @@ const CATEGORIES = ["Mobile","Wallet","ID Card","Keys","Bag","Laptop","Watch","J
 const POST_STATUSES = new Set(["PENDING","APPROVED","REJECTED","REMOVED","EXPIRED"]);
 const postIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 
-function isPublicPost(post) {
-  return post?.status === "APPROVED" && post.expiryDate?.toMillis?.() > Date.now();
+async function isPublicPost(postId, post) {
+  if (!post || post.status !== "APPROVED" || post.expiryDate?.toMillis?.() <= Date.now()) return false;
+  const returnSnapshot = await adminDb.doc("returns/" + postId).get();
+  return isPubliclyVisiblePost(post, returnSnapshot.exists ? returnSnapshot.data() : null);
+}
+
+async function filterPublicPosts(documents) {
+  if (!documents.length) return [];
+  const returnSnapshots = await adminDb.getAll(
+    ...documents.map(document => adminDb.doc("returns/" + document.id))
+  );
+  const returnById = new Map(returnSnapshots.map(snapshot => [snapshot.id, snapshot.exists ? snapshot.data() : null]));
+  return documents.filter(document =>
+    isPubliclyVisiblePost(document.data(), returnById.get(document.id))
+  );
 }
 
 function publicPost(postId, data) {
@@ -398,8 +487,9 @@ async function findCandidateMatches(post) {
     .where("postType", "==", oppositeType)
     .limit(200)
     .get();
-  return snapshot.docs
-    .filter(doc => doc.data().ownerId !== post.ownerId && isPublicPost(doc.data()))
+  const visibleDocuments = await filterPublicPosts(snapshot.docs);
+  return visibleDocuments
+    .filter(doc => doc.data().ownerId !== post.ownerId)
     .map(doc => ({ id: doc.id, data: doc.data(), score: scoreMatch(post, doc.data()) }))
     .filter(match => match.score >= 38)
     .sort((a, b) => b.score - a.score)
@@ -506,6 +596,42 @@ async function sendSavedSearchEmail(uid, post) {
   }
 }
 
+async function sendApprovalEmail(uid) {
+  const deliveryRef = adminDb.doc("approval_email_deliveries/" + uid);
+  const now = Timestamp.now();
+  if (!mailTransport || !emailAlertsEnabled) {
+    await deliveryRef.set({ status: "skipped", reason: "SMTP_NOT_CONFIGURED", updatedAt: now }, { merge: true });
+    return "skipped";
+  }
+  try {
+    const account = await adminAuth.getUser(uid);
+    if (!account.email || !account.emailVerified) {
+      await deliveryRef.set({ status: "skipped", reason: "EMAIL_NOT_VERIFIED", updatedAt: now }, { merge: true });
+      return "skipped";
+    }
+    await deliveryRef.set({ status: "sending", updatedAt: now }, { merge: true });
+    const profileUrl = new URL("/profile.html", PUBLIC_SITE_URL).href;
+    await mailTransport.sendMail({
+      from: EMAIL_FROM,
+      to: account.email,
+      subject: "Your Wapas Mila account is approved",
+      text: [
+        "Good news! Your Wapas Mila account has been approved.",
+        "You can now sign in and use your member workspace to report lost or found items, chat securely and follow return updates.",
+        `Open your account: ${profileUrl}`,
+        "",
+        "Thank you for helping make Wapas Mila a trusted community."
+      ].join("\n")
+    });
+    await deliveryRef.set({ status: "sent", updatedAt: Timestamp.now() }, { merge: true });
+    return "sent";
+  } catch (error) {
+    await deliveryRef.set({ status: "failed", updatedAt: Timestamp.now() }, { merge: true });
+    console.error("Approval email delivery failed.");
+    return "failed";
+  }
+}
+
 async function notifyPostMatches(postId, post) {
   const matches = await findCandidateMatches(post);
   for (const match of matches) {
@@ -546,6 +672,7 @@ async function notifyPostMatches(postId, post) {
 
 function contactViolation(text) {
   const normalized = String(text || "").toLowerCase()
+    .replace(/[٠-٩۰-۹]/g, digit => String("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(digit) % 10))
     .replace(/[^a-z0-9]/g, "")
     .replace(/zero/g,"0").replace(/one/g,"1").replace(/two/g,"2").replace(/three/g,"3")
     .replace(/four/g,"4").replace(/five/g,"5").replace(/six/g,"6").replace(/seven/g,"7")
@@ -634,7 +761,7 @@ app.post("/api/posts/:id/report", requireApproved, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const post = await adminDb.doc("lost_found_posts/" + req.params.id).get();
-    if (!post.exists || !isPublicPost(post.data())) return res.status(404).json({ error: "Post not found." });
+    if (!post.exists || !(await isPublicPost(post.id, post.data()))) return res.status(404).json({ error: "Post not found." });
     const reason = cleanText(req.body?.reason, 5, 500);
     if (!reason) return res.status(400).json({ error: "Please explain the report." });
     await adminDb.collection("reports").add({
@@ -669,7 +796,7 @@ app.get("/api/public/posts/:id", async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const snap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
-    if (!snap.exists || !isPublicPost(snap.data())) return res.status(404).json({ error: "Post not found." });
+    if (!snap.exists || !(await isPublicPost(snap.id, snap.data()))) return res.status(404).json({ error: "Post not found." });
     const post = publicPost(snap.id, snap.data());
     post.photos = [];
     if (post.photoCount > 0) {
@@ -699,9 +826,10 @@ app.get("/api/public/posts", async (req, res) => {
       .orderBy("createdAt", "desc")
       .limit(100)
       .get();
+    const visibleDocuments = await filterPublicPosts(snapshot.docs);
     res.json({
       ok: true,
-      posts: snapshot.docs.map(document => publicPost(document.id, document.data()))
+      posts: visibleDocuments.map(document => publicPost(document.id, document.data()))
     });
   } catch (e) {
     console.error(e);
@@ -715,7 +843,7 @@ app.get("/api/public/posts/:id/photos/:index", async (req, res) => {
       return res.status(404).json({ error: "Photo not found." });
     }
     const postSnap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
-    if (!postSnap.exists || !isPublicPost(postSnap.data())) return res.status(404).json({ error: "Photo not found." });
+    if (!postSnap.exists || !(await isPublicPost(postSnap.id, postSnap.data()))) return res.status(404).json({ error: "Photo not found." });
     const index = Number(req.params.index);
     if (index >= Math.min(5, Number(postSnap.data().photoCount) || 0)) {
       return res.status(404).json({ error: "Photo not found." });
@@ -891,7 +1019,7 @@ app.get("/api/posts/:id/matches", requireApproved, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const snapshot = await adminDb.doc("lost_found_posts/" + req.params.id).get();
-    if (!snapshot.exists || snapshot.data().ownerId !== req.member.uid || !isPublicPost(snapshot.data())) {
+    if (!snapshot.exists || snapshot.data().ownerId !== req.member.uid || !(await isPublicPost(snapshot.id, snapshot.data()))) {
       return res.status(404).json({ error: "Post not found." });
     }
     const matches = await findCandidateMatches(snapshot.data());

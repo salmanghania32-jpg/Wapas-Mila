@@ -1,5 +1,5 @@
 // Page controllers for: index, signup, login, profile
-import { auth, configured } from "./firebase-config.js";
+import { auth, configured, API_BASE } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import * as A from "./auth.js";
@@ -355,6 +355,49 @@ async function initProfile() {
     dJoined: profile.createdAt?.toDate ? profile.createdAt.toDate().toLocaleDateString() : "-"
   };
   for (const [id, v] of Object.entries(fields)) $("#" + id).textContent = v;
+
+  if (profile.status === "PENDING") {
+    const pendingBox = $("#pendingReviewBox");
+    pendingBox.hidden = false;
+    const pendingMessage = $("#pendingReviewMessage");
+    const loadReviewRequests = async () => {
+      const token = await user.getIdToken();
+      const response = await fetch(`${API_BASE}/api/account/review-request`, { headers: { Authorization: "Bearer " + token } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Could not load review requests.");
+      const history = $("#pendingReviewHistory"); history.replaceChildren();
+      (result.requests || []).forEach(request => {
+        const card = document.createElement("article"); card.className = "member-card";
+        const heading = document.createElement("strong"); heading.textContent = request.status === "ANSWERED" ? "Admin response" : "Review request submitted";
+        const detail = document.createElement("p"); detail.textContent = request.adminReply || request.reason || "Waiting for Admin review.";
+        card.append(heading, detail); history.append(card);
+      });
+      const hasOpen = (result.requests || []).some(request => request.status === "OPEN");
+      $("#pendingReviewSubmit").disabled = hasOpen;
+      if (hasOpen) notice(pendingMessage, "Your review request is waiting for Admin. You can submit another request after it has been answered.", "info");
+    };
+    $("#pendingReviewForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = $("#pendingReviewSubmit");
+      const reason = $("#pendingReviewReason").value.trim();
+      if (reason.length < 10) return notice(pendingMessage, "Please write at least 10 characters.", "error");
+      busy(button, true, "Sending request...");
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch(`${API_BASE}/api/account/review-request`, {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify({ reason })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Could not submit your request.");
+        notice(pendingMessage, "Your review request has been sent securely to the Admin team.", "success");
+        $("#pendingReviewReason").value = "";
+        await loadReviewRequests();
+      } catch (error) { notice(pendingMessage, error.message, "error"); }
+      finally { busy(button, false); }
+    });
+    loadReviewRequests().catch(error => notice(pendingMessage, error.message, "error"));
+  }
 
   if (!user.emailVerified) {
     const warn = $("#verifyBox"); warn.hidden = false;

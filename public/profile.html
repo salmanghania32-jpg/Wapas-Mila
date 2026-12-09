@@ -19,6 +19,16 @@
       <h1 id="pName"></h1>
       <p class="sub">Account status: <span id="pStatus" class="badge"></span></p>
       <div id="msg" class="alert" hidden></div>
+      <section id="pendingReviewBox" class="dashboard-section" hidden aria-labelledby="pendingReviewTitle">
+        <h2 id="pendingReviewTitle">Your account is waiting for Admin approval</h2>
+        <p class="sub">You can use this secure form to ask the Admin team to review your pending registration. Sending a request does not automatically approve the account.</p>
+        <form id="pendingReviewForm">
+          <div class="field"><label for="pendingReviewReason">Why should we review your account?</label><textarea id="pendingReviewReason" name="reason" minlength="10" maxlength="1000" rows="4" required placeholder="Please explain your request..."></textarea></div>
+          <button class="btn btn-sm" id="pendingReviewSubmit" type="submit">Request Admin review</button>
+        </form>
+        <div id="pendingReviewMessage" class="alert" hidden></div>
+        <div id="pendingReviewHistory" class="member-card-grid"></div>
+      </section>
       <div id="verifyBox" class="alert alert-warn" hidden>
         <strong>Please verify your email.</strong> Open the link we emailed you (check Spam too).
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
@@ -44,24 +54,29 @@
         <a class="btn btn-outline" href="heroes.html">Hero Wall</a>
       </div>
       <section id="memberDashboard" class="member-dashboard" hidden>
+        <div class="member-workspace-nav" aria-label="Member workspace navigation">
+          <a href="#memberPosts">My reports</a><a href="#memberNotifications">Notifications</a>
+          <a href="#memberReturns">Return history</a><a href="#savedSearches">Saved searches</a>
+          <a href="chat.html">Private messages</a><a href="heroes.html">Hero profile</a>
+        </div>
         <div id="memberDashboardMessage" class="alert" hidden></div>
         <div class="member-stats">
           <div class="stat"><b id="heroPoints">0</b><span>Verified returns</span></div>
           <div class="stat"><b id="heroStars">0</b><span>Monthly Hero stars</span></div>
         </div>
-        <section class="dashboard-section">
+        <section id="memberPostsSection" class="dashboard-section">
           <h2>My reports</h2>
           <div id="memberPosts" class="member-card-grid"></div>
         </section>
-        <section class="dashboard-section">
+        <section id="memberNotificationsSection" class="dashboard-section">
           <h2>Notifications</h2>
           <div id="memberNotifications" class="member-card-grid"></div>
         </section>
-        <section class="dashboard-section">
+        <section id="memberReturnsSection" class="dashboard-section">
           <h2>Return history and certificates</h2>
           <div id="memberReturns" class="member-card-grid"></div>
         </section>
-        <section class="dashboard-section">
+        <section id="memberSavedSearchesSection" class="dashboard-section">
           <h2>Saved searches and in-app alerts</h2>
           <div id="savedSearchMessage" class="alert" hidden></div>
           <div class="push-alert-controls">

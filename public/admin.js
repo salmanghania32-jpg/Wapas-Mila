@@ -190,7 +190,12 @@ $("#exportOverview").addEventListener("click", () => {
 async function userAction(u, action) {
   const label = { approve: "Approve", reject: "Reject", block: "Block", unblock: "Unblock" }[action];
   if (!confirm(`${label} ${u.fullName} (${u.email})?`)) return;
-  try { await api(`/users/${u.uid}/${action}`, "POST"); toast(`${label}d: ${u.fullName}`); await Promise.all([loadStats(), loadPending(), loadUsers(), loadLogs()]); }
+  try {
+    const result = await api(`/users/${u.uid}/${action}`, "POST");
+    const emailNote = action === "approve" ? (result.approvalEmail === "sent" ? " Approval email sent." : result.approvalEmail === "skipped" ? " Approval email skipped (SMTP/email verification not configured)." : result.approvalEmail === "unavailable-worker" ? " Worker runtime cannot send SMTP mail; use the Render API runtime with SMTP configured." : "") : "";
+    toast(`${label}d: ${u.fullName}.${emailNote}`);
+    await Promise.all([loadStats(), loadPending(), loadUsers(), loadLogs()]);
+  }
   catch (e) { toast(e.message, true); }
 }
 function actionButtons(u) {
@@ -420,6 +425,28 @@ async function loadSafety() {
       h("td", {}, r.targetType), h("td", {}, r.targetId), h("td", {}, r.reason), h("td", {}, fmtDate(r.createdAt)), h("td", {}, review)));
   });
 
+  const reviewBody = $("#pendingReviewRequestsBody");
+  reviewBody.replaceChildren();
+  try {
+    const reviewResult = await api("/pending-review-requests");
+    const requests = reviewResult.requests || [];
+    if (!requests.length) reviewBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No account review requests.")));
+    requests.forEach(request => {
+      const replyButton = request.status === "OPEN"
+        ? h("button", { class: "btn btn-sm", type: "button", onclick: async () => {
+            const reply = prompt(`Reply to ${request.name || request.email || request.uid}:`);
+            if (!reply || !reply.trim()) return;
+            try { await api(`/pending-review-requests/${encodeURIComponent(request.id)}/reply`, "POST", { reply: reply.trim() }); toast("Reply sent to member."); await loadSafety(); }
+            catch (error) { toast(error.message, true); }
+          } }, "Reply")
+        : h("span", { class: "hint" }, request.adminReply || "Answered");
+      reviewBody.append(h("tr", {}, h("td", {}, request.name || request.uid), h("td", {}, request.email || "-"),
+        h("td", {}, request.reason || "-"), h("td", {}, badge(request.status || "OPEN")), h("td", {}, replyButton)));
+    });
+  } catch (error) {
+    reviewBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, error.message || "Could not load review requests.")));
+  }
+
   const appeals = await getDocs(query(collection(db, "appeals"), orderBy("createdAt", "desc"), limit(200)));
   const appealsBody = $("#appealsBody"); appealsBody.innerHTML = "";
   if (appeals.empty) appealsBody.append(h("tr", {}, h("td", { colspan: "4", class: "empty" }, "No appeals.")));
@@ -454,12 +481,26 @@ async function reviewChat(chatId) {
 $("#chatReviewClose").addEventListener("click", () => $("#chatReviewDialog").close());
 
 async function loadAdminHeroes() {
+  const returnsBody = $("#adminReturnsBody");
+  if (returnsBody) {
+    returnsBody.replaceChildren();
+    try {
+      const verified = await getDocs(query(collection(db, "returns"), where("status", "==", "VERIFIED"), orderBy("verifiedAt", "desc"), limit(200)));
+      if (verified.empty) returnsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No verified return records yet.")));
+      verified.docs.forEach(document => {
+        const record = document.data();
+        returnsBody.append(h("tr", {}, h("td", {}, record.postTitle || record.title || document.id),
+          h("td", {}, record.ownerId || "-"), h("td", {}, record.finderId || "-"),
+          h("td", {}, fmtDate(record.verifiedAt)), h("td", {}, badge(record.status || "VERIFIED"))));
+      });
+    } catch (error) { returnsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, error.message || "Could not load return history."))); }
+  }
   const snap = await getDocs(query(collection(db, "heroes"), orderBy("verifiedReturns", "desc"), limit(200)));
   const body = $("#adminHeroesBody"); body.innerHTML = "";
   if (snap.empty) return body.append(h("tr", {}, h("td", { colspan: "4", class: "empty" }, "No verified Heroes yet.")));
-  snap.docs.forEach(d => { const h = d.data(); body.append(h("tr", {},
-    h("td", {}, h.displayName || h.uid), h("td", {}, h.verifiedReturns || 0),
-    h("td", {}, h.monthlyStars || 0), h("td", {}, h.reputationScore || 100))); });
+  snap.docs.forEach(d => { const hero = d.data(); body.append(h("tr", {},
+    h("td", {}, hero.displayName || hero.uid), h("td", {}, hero.verifiedReturns || 0),
+    h("td", {}, hero.monthlyStars || 0), h("td", {}, hero.reputationScore || 100))); });
 }
 $("#approveReward").addEventListener("click", async () => {
   const uid = $("#heroUid").value.trim();

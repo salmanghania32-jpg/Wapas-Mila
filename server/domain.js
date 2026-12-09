@@ -69,6 +69,28 @@ export function resolveReturnParties(postId, post, chat, callerUid) {
     : { ownerId: post.ownerId, finderId: otherId, participantIds: ids };
 }
 
+/**
+ * Returns whether a post may be exposed through public listings and search.
+ * A verified return is authoritative even while the original post remains
+ * APPROVED in lost_found_posts. `now` is injectable to keep the rule testable.
+ */
+export function isPubliclyVisiblePost(post, returnRecord, now = Date.now()) {
+  if (!post || post.status !== "APPROVED") return false;
+
+  const expiry = post.expiryDate;
+  const expiryMillis = typeof expiry?.toMillis === "function"
+    ? expiry.toMillis()
+    : expiry instanceof Date
+      ? expiry.getTime()
+      : typeof expiry === "number"
+        ? expiry
+        : NaN;
+
+  return Number.isFinite(expiryMillis)
+    && expiryMillis > now
+    && returnRecord?.status !== "VERIFIED";
+}
+
 export function ownsNotification(notification, uid) {
   return !!notification && !!uid && notification.uid === uid;
 }

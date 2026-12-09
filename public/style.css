@@ -535,3 +535,13 @@ html[lang=ur] .nav-actions{border-left:0;border-right:1px solid var(--line);padd
 .install-steps li::before{content:counter(s);flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--green);color:#fff;font-size:.8rem;font-weight:800}
 .install-close{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:50%;background:var(--light);color:var(--dark);font-size:1.2rem;cursor:pointer}
 .auth-card .auth-bottom{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:16px}
+
+
+/* Member workspace navigation and pending-account review panel */
+.member-workspace-nav{display:flex;gap:8px;flex-wrap:wrap;padding:12px;margin:16px 0;border:1px solid var(--border,#dce7df);border-radius:14px;background:var(--surface-soft,#f5faf6)}
+.member-workspace-nav a{display:inline-flex;align-items:center;padding:8px 12px;border-radius:999px;color:var(--text,#183b28);font-weight:600;text-decoration:none;background:#fff;border:1px solid var(--border,#dce7df)}
+.member-workspace-nav a:hover,.member-workspace-nav a:focus-visible{background:#e8f5ec;border-color:#72ad84;outline-offset:2px}
+#pendingReviewBox{margin:18px 0;padding:18px;border:1px solid #d6e7d9;border-radius:16px;background:#f7fbf7}
+#pendingReviewBox textarea{width:100%;min-height:110px;resize:vertical}
+#pendingReviewHistory .member-card{border-left:3px solid #36824e}
+@media(min-width:900px){.member-workspace-nav{position:sticky;top:12px;z-index:2;box-shadow:0 4px 14px rgba(22,55,35,.06)}}

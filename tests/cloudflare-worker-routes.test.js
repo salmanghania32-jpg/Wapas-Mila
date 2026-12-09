@@ -72,6 +72,7 @@ class MemoryAdapter {
         confirmations: { "member-1": FirestoreTimestamp.now(), "other-1": FirestoreTimestamp.now() }
       });
     }
+    if (path === "returns/returned-post") return document(path, { status: "VERIFIED" });
     if (path === "pending_attachments/attachment-1") {
       return document(path, {
         chatId: "member-1_other-1_published-post",
@@ -236,7 +237,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
     .map(route => `${route.method} ${route.path}`)
     .sort();
   assert.deepEqual(workerRoutes, expressRoutes, "Worker route inventory must match Express exactly");
-  assert.equal(apiRouteInventory.length, 38);
+  assert.equal(apiRouteInventory.length, 42);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -289,4 +290,14 @@ test("member APIs reject requests outside approved and verified accounts", async
     { adapter, rateLimit: false }
   );
   assert.equal(response.status, 403);
+});
+
+
+test("Cloudflare public item detail and photo routes hide verified returned posts", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60", ADMIN_CODE_HASH: "invalid-hash" };
+  const adapter = new MemoryAdapter(env);
+  const detail = await handleRequest(new Request("https://worker.local/api/public/posts/returned-post"), env, { adapter, rateLimit: false });
+  assert.equal(detail.status, 404);
+  const photo = await handleRequest(new Request("https://worker.local/api/public/posts/returned-post/photos/0"), env, { adapter, rateLimit: false });
+  assert.equal(photo.status, 404);
 });
