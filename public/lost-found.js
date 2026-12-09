@@ -43,7 +43,7 @@ onAuthStateChanged(auth, async user => {
       notice("Could not verify your account. Refresh and try again.", "error");
     }
   } else {
-    nav.insertAdjacentHTML("beforeend", '<a class="btn btn-outline btn-sm" href="login.html">Login</a>');
+    nav.insertAdjacentHTML("beforeend", '<a class="btn btn-outline btn-sm" href="login.html">Login</a><a class="btn btn-sm" href="signup.html">Sign up</a>');
   }
   $("#submitPostCard").hidden = !canAccess(user, profile);
   if (new URLSearchParams(location.search).get("create") === "1") {
@@ -60,6 +60,18 @@ onAuthStateChanged(auth, async user => {
 
 async function loadPosts() {
   if (!configured) return notice("Firebase is not configured yet.", "warn");
+  // Browsing/searching member posts requires an approved, email-verified account.
+  // The API must enforce the same rule server-side; this is the matching UI gate.
+  if (!canAccess(currentUser, profile)) {
+    const box = $("#postList");
+    if (box) box.innerHTML = `<section class="search-auth-gate">
+      <span class="gate-mark" aria-hidden="true">⌕</span>
+      <h2>Sign in to search posts</h2>
+      <p>Wapas Mila search is available to approved, email-verified members. Create an account or log in to continue.</p>
+      <div class="gate-actions"><a class="btn" href="login.html">Log in</a><a class="btn btn-outline" href="signup.html">Create account</a></div>
+    </section>`;
+    return;
+  }
   try {
     const result = await api("/public/posts");
     posts = result.posts;

@@ -91,6 +91,18 @@ async function initHome() {
     box.textContent = configured ? "Could not load cities. Check Firestore rules and seed step (README)." : "Waiting for Firebase setup.";
   }
   $("#googleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#googleBtn")));
+  $("#homeSearchForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const user = await authReady;
+    const profile = user ? await A.getProfile(user.uid).catch(() => null) : null;
+    if (!A.canAccess(user, profile)) {
+      notice($("#msg"), "Please log in with an approved, email-verified account to search posts.", "warn");
+      location.href = "login.html";
+      return;
+    }
+    const term = $("#homeSearch")?.value.trim() || "";
+    location.href = "lost-found.html" + (term ? "?search=" + encodeURIComponent(term) : "");
+  });
 }
 
 // =====================================================================
