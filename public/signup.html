@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#168447">
+<meta name="theme-color" content="#2E7D32">
 <title>Create Account — Wapas Mila</title>
 <meta name="description" content="Create your Wapas Mila account and join the lost-and-found community.">
 </head>
@@ -21,7 +21,7 @@
   <aside class="auth-aside">
     <a href="index.html" class="auth-back">← Back to home</a>
     <div class="auth-aside-content"><span class="eyebrow"><span class="eyebrow-dot"></span> Join the community</span><h1>Make a little<br><em>good happen.</em></h1><p>Create your account to report lost items, share found belongings and help someone find their way home.</p></div>
-    <div class="auth-aside-photo"><img src="https://images.unsplash.com/photo-1622560480654-d96214fdc887?auto=format&amp;fit=crop&amp;w=1000&amp;q=85" alt="Travel bag and personal essentials" loading="lazy"><div class="auth-photo-label"><strong>Every return matters.</strong><span>People helping people.</span></div></div>
+    <div class="auth-aside-photo"><img class="photo" src="assets/photos/community-help.webp" srcset="assets/photos/community-help-640.webp 640w, assets/photos/community-help.webp 1248w" sizes="(min-width:900px) 480px, 100vw" width="1248" height="832" alt="Two people smiling as one returns a tote bag to the other" loading="lazy" decoding="async"><div class="auth-photo-label"><strong>Every return matters.</strong><span>People helping people.</span></div></div>
     <div class="auth-aside-foot">New accounts are reviewed by the Admin before use.</div>
   </aside>
   <section class="card auth-card signup-card">
@@ -50,7 +50,15 @@
     <p class="auth-legal">Your information is handled under the Wapas Mila account and privacy rules.</p>
   </section>
 </main>
-<footer class="footer">&copy; <span id="yr"></span> Wapas Mila &middot; Khoi hui cheez, wapas mil jayegi!</footer>
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted community that helps people recover lost belongings and recognizes honest helpers.</p></div>
+    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a></div>
+    <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="profile.html">My account</a><a href="chat.html">Private chat</a></div>
+    <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
+  </div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
+</footer>
 <script src="site.js?v=2" defer></script>
 <script type="module" src="app.js"></script>
 </body>

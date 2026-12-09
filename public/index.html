@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="preload" as="image" href="assets/photos/hero-wallet.webp" imagesrcset="assets/photos/hero-wallet-640.webp 640w, assets/photos/hero-wallet.webp 1248w" imagesizes="(min-width:900px) 560px, 100vw">
+<link rel="stylesheet" href="style.css?v=13">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#168447">
+<meta name="theme-color" content="#2E7D32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
@@ -15,77 +16,135 @@
 </head>
 <body data-page="home">
 <div id="configBanner" class="config-banner" hidden></div>
-<header class="nav">
-  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="42" height="42"><span>Wapas Mila</span></a>
-  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
-  <nav id="navLinks" class="nav-links" aria-label="Main navigation"></nav>
-</header>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button><nav id="navLinks" class="nav-links" aria-label="Main navigation"></nav></header>
 <main>
-  <section class="home-hero">
-    <div class="home-hero-inner">
+  <section class="home-hero" aria-labelledby="heroTitle">
+    <div class="section-shell hero-grid">
       <div class="hero-copy">
-        <span class="eyebrow"><span class="eyebrow-dot"></span> A community that brings things back</span>
-        <h1>Lost something?<br><em>Let’s bring it home.</em></h1>
-        <p class="hero-tagline">Wapas Mila — Khoi hui cheez, wapas mil jayegi!</p>
-        <p class="hero-description">A trusted place to report lost belongings, share found items and help neighbours reconnect with the things that matter.</p>
-        <form class="home-search" id="homeSearchForm">
-          <label for="homeSearch">Search by item, colour or city</label>
-          <div class="home-search-row"><input id="homeSearch" name="search" maxlength="80" placeholder="e.g. wallet, keys, Faisalabad"><button class="btn" type="submit">Search Posts <span aria-hidden="true">→</span></button></div>
-        </form>
-        <div id="msg" class="alert" hidden></div>
+        <span class="eyebrow"><span class="eyebrow-dot"></span> Pakistan’s lost &amp; found community</span>
+        <h1 id="heroTitle">Lost something?<br><em>Let’s bring it home.</em></h1>
+        <p class="hero-tagline">Khoi hui cheez, wapas mil jayegi!</p>
+        <p class="hero-description">Report a lost wallet, keys or phone, or share something you have found. Wapas Mila connects honest people with the owners of lost belongings, safely and privately.</p>
         <div class="hero-actions">
-          <a class="btn" href="lost-found.html">Search Posts <span aria-hidden="true">→</span></a>
-          <a class="btn btn-outline" href="lost-found.html?create=1&amp;type=LOST">Post an Item</a>
+          <a class="btn btn-lg" href="lost-found.html?create=1&amp;type=LOST">I Lost an Item <svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <a class="btn btn-outline btn-lg" href="lost-found.html?create=1&amp;type=FOUND">I Found an Item <svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         </div>
-        <div class="hero-proof"><span class="proof-check">✓</span> Community-led · Privacy-conscious · Built for safer returns</div>
+        <ul class="hero-proof">
+          <li><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg> Verified members</li>
+          <li><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Private in-app chat</li>
+          <li><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg> Reviewed before publishing</li>
+        </ul>
       </div>
       <div class="hero-visual">
-        <div class="hero-photo-frame">
-          <img src="https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&amp;fit=crop&amp;w=1200&amp;q=85" alt="A practical everyday backpack ready to travel" fetchpriority="high">
-          <div class="photo-caption"><span class="caption-icon">↗</span><span><strong>Every item has a way home.</strong><small>Small acts. Meaningful returns.</small></span></div>
-        </div>
-        <div class="floating-note"><span class="note-icon">⌕</span><span><strong>Find what matters</strong><small>Search by item or city</small></span></div>
-        <div class="visual-orbit orbit-one"></div><div class="visual-orbit orbit-two"></div>
+        <div class="hero-photo-frame"><img class="photo" src="assets/photos/hero-wallet.webp" srcset="assets/photos/hero-wallet-640.webp 640w, assets/photos/hero-wallet.webp 1248w" sizes="(min-width:900px) 560px, 100vw" width="1248" height="832" alt="A brown leather wallet with banknotes, a set of keys with a leather tag and a smartphone arranged on a white marble table" fetchpriority="high" decoding="async"></div>
+        <div class="floating-note"><span class="ic"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16 9.5"/></svg></span><span><strong>Every item has a way home</strong><small>Small acts. Meaningful returns.</small></span></div>
       </div>
     </div>
-    <div class="hero-bottomline"><span>HELP SOMEONE TODAY</span><span>01 — REPORT</span><span>02 — CONNECT</span><span>03 — RETURN</span></div>
   </section>
 
-  <section class="home-intro section-shell">
-    <div class="section-kicker">HOW WAPAS MILA WORKS</div>
-    <div class="intro-grid">
-      <h2>Good people.<br><em>Things reunited.</em></h2>
-      <div><p>Misplacing something can turn an ordinary day upside down. Wapas Mila gives people a simple way to report lost belongings, share items they have found and connect through a community built around returning things safely.</p><p class="intro-urdu ur">کھوئی ہوئی چیز، واپس مل جائے — یہی ہمارا مقصد ہے۔</p></div>
-    </div>
-  </section>
-
-  <section class="features-section">
+  <section class="search-band" aria-label="Search posts">
     <div class="section-shell">
-      <div class="section-heading"><div><div class="section-kicker">A BETTER WAY TO RECONNECT</div><h2>Built around trust.</h2></div><p>Thoughtful tools to make every return clearer, safer and easier.</p></div>
-      <div class="feature-grid">
-        <article class="feature-card"><span class="feature-icon">⌑</span><h3>Safe &amp; Secure</h3><p>Account verification and privacy-conscious details help protect members during the return process.</p></article>
-        <article class="feature-card"><span class="feature-icon">◎</span><h3>Trusted Community</h3><p>Connect with people nearby through a community that values honesty, respect and helpfulness.</p></article>
-        <article class="feature-card"><span class="feature-icon">✧</span><h3>Earn Rewards</h3><p>Recognise the kindness of people who help return belongings to their rightful owners.</p></article>
-        <article class="feature-card"><span class="feature-icon">♡</span><h3>Here to Support</h3><p>Clear reporting and support options help members through each step of a successful return.</p></article>
+      <form class="home-search" id="homeSearchForm">
+        <label for="homeSearch">Search by item, colour or city</label>
+        <div class="home-search-row"><input id="homeSearch" name="search" maxlength="80" placeholder="e.g. wallet, keys, Faisalabad" autocomplete="off"><button class="btn btn-lg" type="submit"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg> Search Posts</button></div>
+        <p class="search-hint">Searching is available to approved, email-verified members.</p>
+        <div id="msg" class="alert" hidden></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="section" id="how-it-works" aria-labelledby="howTitle">
+    <div class="section-shell">
+      <div class="section-head center"><span class="section-kicker">How it works</span><h2 id="howTitle">From lost to found in four steps</h2><p>A simple, safe process designed to protect everyone involved.</p></div>
+      <div class="steps-grid four">
+        <article class="step-card"><span class="step-num">01</span><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4.5 2 4.5 4.5"/></svg></span><h3>Create your account</h3><p>Sign up with email or Google, verify your email and choose an available city.</p></article>
+        <article class="step-card"><span class="step-num">02</span><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg></span><h3>Post lost or found</h3><p>Describe the item honestly and add clear photos. Posts are reviewed before they go public.</p></article>
+        <article class="step-card"><span class="step-num">03</span><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span><h3>Connect privately</h3><p>Use the in-app chat to confirm ownership clues without sharing personal contact details.</p></article>
+        <article class="step-card"><span class="step-num">04</span><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16 9.5"/></svg></span><h3>Return and recognise</h3><p>Meet safely, hand over the item and confirm the return. Honest helpers earn recognition.</p></article>
       </div>
     </div>
   </section>
 
-  <section class="home-steps section-shell">
-    <div class="steps-photo"><img src="https://images.unsplash.com/photo-1622560480654-d96214fdc887?auto=format&amp;fit=crop&amp;w=1000&amp;q=85" alt="A neatly packed travel bag and everyday essentials" loading="lazy"></div>
-    <div class="steps-copy"><div class="section-kicker">SIMPLE BY DESIGN</div><h2>From lost to <em>found.</em></h2>
-      <ol class="steps-list"><li><span>01</span><div><strong>Create your account</strong><p>Sign up and complete the required verification steps.</p></div></li><li><span>02</span><div><strong>Share the details</strong><p>Post a lost or found item with helpful information.</p></div></li><li><span>03</span><div><strong>Connect safely</strong><p>Use the member tools to coordinate a responsible return.</p></div></li></ol>
-      <a class="text-link" href="signup.html">Join the community <span aria-hidden="true">→</span></a>
+  <section class="section section-tint" aria-labelledby="itemsTitle">
+    <div class="section-shell">
+      <div class="section-head"><span class="section-kicker">What people recover</span><h2 id="itemsTitle">The everyday things that matter most</h2><p>Wallets, keys, phones, bags and documents are the belongings members most often report. Browse the community to see current posts.</p></div>
+      <div class="item-grid">
+        <a class="item-card" href="lost-found.html"><div class="ph"><img class="photo" src="assets/photos/hero-wallet.webp" srcset="assets/photos/hero-wallet-640.webp 640w, assets/photos/hero-wallet.webp 1248w" sizes="(min-width:1000px) 280px, (min-width:560px) 50vw, 100vw" width="1248" height="832" alt="A leather wallet with banknotes on a marble table" loading="lazy" decoding="async"></div><div class="body"><span class="tag">Wallets</span><h3>Wallets &amp; cards</h3><p>Cash, ID and bank cards you cannot do without.</p></div></a>
+        <a class="item-card" href="lost-found.html"><div class="ph"><img class="photo" src="assets/photos/lost-keys.webp" srcset="assets/photos/lost-keys-640.webp 640w, assets/photos/lost-keys.webp 1248w" sizes="(min-width:1000px) 280px, (min-width:560px) 50vw, 100vw" width="1248" height="832" alt="A set of silver keys on a green leather key tag resting on a wooden table" loading="lazy" decoding="async"></div><div class="body"><span class="tag">Keys</span><h3>House &amp; vehicle keys</h3><p>The small items that lock you out of your day.</p></div></a>
+        <a class="item-card" href="lost-found.html"><div class="ph"><img class="photo" src="assets/photos/found-smartphone.webp" srcset="assets/photos/found-smartphone-640.webp 640w, assets/photos/found-smartphone.webp 1248w" sizes="(min-width:1000px) 280px, (min-width:560px) 50vw, 100vw" width="1248" height="832" alt="A smartphone left on a wooden park bench in sunlight" loading="lazy" decoding="async"></div><div class="body"><span class="tag">Mobiles</span><h3>Phones &amp; devices</h3><p>Phones left behind on benches, in cafés and on commutes.</p></div></a>
+        <a class="item-card" href="lost-found.html"><div class="ph"><img class="photo" src="assets/photos/personal-bag.webp" srcset="assets/photos/personal-bag-640.webp 640w, assets/photos/personal-bag.webp 1248w" sizes="(min-width:1000px) 280px, (min-width:560px) 50vw, 100vw" width="1248" height="832" alt="A dark green backpack, a wallet, keys and a notebook on a park table" loading="lazy" decoding="async"></div><div class="body"><span class="tag">Bags</span><h3>Bags &amp; belongings</h3><p>Backpacks, notebooks and the things inside them.</p></div></a>
+      </div>
     </div>
   </section>
 
-  <section class="availability-section">
-    <div class="section-shell availability-inner"><div><div class="section-kicker">GROWING TOGETHER</div><h2>Community starts nearby.</h2><p>See the cities currently enabled for Wapas Mila.</p></div><div class="city-card"><h3>Available cities</h3><div id="cityList" class="chips">Loading available cities…</div></div></div>
+  <section class="section" aria-labelledby="trustTitle">
+    <div class="section-shell split">
+      <div class="split-photo"><img class="photo" src="assets/photos/returning-wallet.webp" srcset="assets/photos/returning-wallet-640.webp 640w, assets/photos/returning-wallet.webp 1248w" sizes="(min-width:900px) 540px, 100vw" width="1248" height="832" alt="One person handing a brown leather wallet to another in a sunny park" loading="lazy" decoding="async"></div>
+      <div class="split-copy">
+        <span class="section-kicker">Trust &amp; safety</span>
+        <h2 id="trustTitle">Built around trust, privacy and honest returns</h2>
+        <p>Returning something lost should feel safe for both sides. Wapas Mila keeps personal details private and puts moderation behind every public post.</p>
+        <ul class="check-list">
+          <li><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><div><b>Verified, approved members</b><span>Accounts are reviewed and email-verified before members can search and post.</span></div></li>
+          <li><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div><b>Private details stay private</b><span>Exact locations and ownership clues are shared only through private chat.</span></div></li>
+          <li><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg><div><b>Posts are reviewed</b><span>Posts go live after approval, and any member can report a suspicious one.</span></div></li>
+          <li><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg><div><b>Safe handovers</b><span>We encourage meeting in public places and confirming the return in the app.</span></div></li>
+        </ul>
+        <p style="margin-top:18px"><a class="text-link" href="about.html#safety">Read our safety guidelines <svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></p>
+      </div>
+    </div>
   </section>
 
-  <section class="final-cta"><div class="section-shell final-cta-inner"><div><div class="section-kicker">A LITTLE HELP GOES A LONG WAY</div><h2>Help something find its way home.</h2><p>Be part of a community where returning what matters is worth celebrating.</p></div><div class="final-cta-actions"><a class="btn btn-light" href="signup.html">Create an account</a><button class="btn btn-google" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Continue with Google</button></div></div></section>
+  <section class="section section-tint" aria-labelledby="featTitle">
+    <div class="section-shell">
+      <div class="section-head center"><span class="section-kicker">Why Wapas Mila</span><h2 id="featTitle">Everything you need to reunite people with their things</h2></div>
+      <div class="feature-grid">
+        <article class="feature-card"><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h3>Search and filters</h3><p>Filter approved posts by type, category, city and date to find a match quickly.</p></article>
+        <article class="feature-card"><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z"/><circle cx="12" cy="13" r="3.5"/></svg></span><h3>Photo-supported posts</h3><p>Add up to five photos so owners can recognise an item at a glance.</p></article>
+        <article class="feature-card"><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span><h3>Private chat</h3><p>Talk through details inside the app, with reporting and moderation controls.</p></article>
+        <article class="feature-card"><span class="icon-badge"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="9" r="5"/><path d="m8.5 13.5-1.5 7 5-2.5 5 2.5-1.5-7"/></svg></span><h3>Hero Wall</h3><p>Verified returns earn recognition for the people who help others get things back.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="about" aria-labelledby="aboutTitle">
+    <div class="section-shell split reverse">
+      <div class="split-photo"><img class="photo" src="assets/photos/community-help.webp" srcset="assets/photos/community-help-640.webp 640w, assets/photos/community-help.webp 1248w" sizes="(min-width:900px) 540px, 100vw" width="1248" height="832" alt="Two people smiling as one hands a black tote bag back to the other in a park" loading="lazy" decoding="async"></div>
+      <div class="split-copy">
+        <span class="section-kicker">About Wapas Mila</span>
+        <h2 id="aboutTitle">A community that believes lost things can find their way home</h2>
+        <p>Wapas Mila — “returned” in Urdu — is a community platform that helps people recover lost belongings and recognises the honest members who return them.</p>
+        <p>Losing a wallet, phone or set of keys is stressful, and most people who find an item want to return it but have no trusted way to reach the owner. Wapas Mila provides that trusted place: verified members, reviewed posts, private chat and a clear return process.</p>
+        <p>We start city by city, so every community is built carefully, beginning with the cities currently enabled below.</p>
+        <p class="about-quote">Help people. Return lost items. Earn recognition.</p>
+        <p style="margin-top:18px"><a class="text-link" href="about.html">Learn more about Wapas Mila <svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-tint availability-section" aria-labelledby="cityTitle">
+    <div class="section-shell availability-inner">
+      <div class="section-head" style="margin:0"><span class="section-kicker">Growing together</span><h2 id="cityTitle">Community starts nearby</h2><p>See the cities currently enabled for Wapas Mila.</p></div>
+      <div class="city-card"><h3>Available cities</h3><div id="cityList" class="chips">Loading available cities…</div></div>
+    </div>
+  </section>
+
+  <section class="final-cta" aria-labelledby="ctaTitle">
+    <div class="section-shell final-cta-inner">
+      <div><span class="section-kicker">A little help goes a long way</span><h2 id="ctaTitle">Help something find its way home.</h2><p>Join a community where returning what matters is worth celebrating.</p></div>
+      <div class="final-cta-actions"><a class="btn btn-light btn-lg" href="signup.html">Create an account</a><button class="btn btn-google btn-lg" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Continue with Google</button></div>
+    </div>
+  </section>
 </main>
-<footer class="site-footer"><div class="footer-main section-shell"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><p>Khoi hui cheez, wapas mil jayegi!</p><div class="footer-links"><a href="about.html">About</a><a href="signup.html">Join the community</a><a href="login.html">Login</a></div></div><div class="footer-bottom"><span>© <span id="yr"></span> Wapas Mila</span><span>Made for meaningful returns.</span></div></footer>
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted community that helps people recover lost belongings and recognizes honest helpers.</p></div>
+    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a></div>
+    <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="profile.html">My account</a><a href="chat.html">Private chat</a></div>
+    <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
+  </div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
+</footer>
 <script src="site.js?v=2" defer></script>
 <script type="module" src="app.js"></script>
 </body>

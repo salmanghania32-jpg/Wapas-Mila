@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="View a public Wapas Mila lost or found item report.">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2E7D32">
 <title>Item details - Wapas Mila</title>
 </head>
 <body data-page="post">
 <div id="configBanner" class="config-banner" hidden></div>
-<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Menu" aria-expanded="false">&#9776;</button><nav id="navLinks" class="nav-links"></nav></header>
+<header class="nav"><a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a><button class="btn btn-outline btn-sm install-top" data-install-app type="button">Install App</button><button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button><nav id="navLinks" class="nav-links"></nav></header>
 <main class="page-wrap wide">
   <a href="lost-found.html">&larr; Back to Lost &amp; Found</a>
   <div id="postMessage" class="alert" hidden></div>
@@ -38,10 +38,18 @@
     </div>
   </article>
 </main>
-<footer class="footer">&copy; <span id="yr"></span> Wapas Mila &middot; Khoi hui cheez, wapas mil jayegi!</footer>
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted community that helps people recover lost belongings and recognizes honest helpers.</p></div>
+    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a></div>
+    <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="profile.html">My account</a><a href="chat.html">Private chat</a></div>
+    <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
+  </div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
+</footer>
 <script type="module" src="app.js"></script>
 <script type="module" src="post.js"></script>
-<script src="site.js?v=1" defer></script>
+<script src="site.js?v=2" defer></script>
 <script type="module" src="pwa.js"></script>
 </body>
 </html>

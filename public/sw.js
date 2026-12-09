@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v15";
+const CACHE = "wapas-mila-v16";
 const CORE = [
   "/",
   "/index.html",
@@ -20,7 +20,9 @@ const CORE = [
   "/manifest.webmanifest",
   "/assets/logo.svg",
   "/assets/icon-192.png",
-  "/assets/icon-512.png"
+  "/assets/icon-512.png",
+  "/assets/photos/hero-wallet.webp",
+  "/assets/photos/hero-wallet-640.webp"
 ];
 
 self.addEventListener("install", event => {
