@@ -54,12 +54,44 @@ function renderRequests(requests) {
   }
 }
 
+function showAccountStatus(profile) {
+  const rejected = profile.status === "REJECTED";
+  const label = rejected ? "Registration not approved" : "Account suspended";
+  const badge = $("#statusBadge");
+  badge.textContent = label;
+  badge.className = "pending-badge";
+  $("#pendingBox h1").textContent = rejected ? "Your Registration Was Not Approved" : "Your Account Is Suspended";
+  $("#pendingBox .pending-lead").textContent = rejected
+    ? "Your registration was not approved. If you believe this is a mistake, contact the Wapas Mila support team."
+    : "Your account is currently suspended and member features are unavailable. Contact the Wapas Mila support team if you believe this is a mistake.";
+  $("#factStatus").textContent = label;
+  $("#factDate").textContent = dateText(profile.createdAt?.toMillis?.() || 0);
+  $("#factEmail").textContent = currentUser.email || profile.email || "-";
+  $("#verifyNote").hidden = true;
+  $("#reviewBtn").hidden = true;
+  $("#reviewForm").hidden = true;
+  $("#requestHistory").hidden = true;
+  const actions = document.querySelector(".pending-actions");
+  if (actions && !$("#supportLink")) {
+    const support = document.createElement("a");
+    support.id = "supportLink";
+    support.className = "btn btn-outline";
+    support.href = "about.html";
+    support.textContent = "Help & Support";
+    actions.insertBefore(support, $("#logoutBtn"));
+  }
+  $("#loading").hidden = true;
+  $("#pendingBox").hidden = false;
+  say(rejected
+    ? "Your registration was not approved. Please contact support if you need help."
+    : "Your account is suspended. Please contact support if you believe this is a mistake.", "error");
+}
+
 async function load() {
   const profile = await A.getProfile(currentUser.uid);
   if (!profile) { location.href = "signup.html?complete=1"; return; }
   if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
-    await A.logout();
-    location.href = `login.html?${profile.status === "BLOCKED" ? "blocked=1" : ""}`;
+    showAccountStatus(profile);
     return;
   }
   if (profile.status === "APPROVED") {
@@ -69,6 +101,7 @@ async function load() {
   const data = await api("/account/status");
   $("#loading").hidden = true;
   $("#pendingBox").hidden = false;
+  $("#factStatus").textContent = "Pending Approval";
   $("#factDate").textContent = dateText(data.account.submittedAt);
   $("#factEmail").textContent = data.account.email;
   $("#verifyNote").hidden = currentUser.emailVerified;
