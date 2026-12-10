@@ -7,50 +7,57 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import nodemailer from "nodemailer";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import path from "path";
 import { fileURLToPath } from "url";
-import { adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp } from "./firebaseAdmin.js";
+import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp } from "./firebaseAdmin.js";
 import { verifyCode } from "./codeHash.js";
 import { cityId, PROVINCES } from "../public/cities.js";
 import { isPubliclyVisiblePost, matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch } from "./domain.js";
+import {
+  REVIEW_LIMITS, REVIEW_OPEN_STATUSES, REVIEW_ADMIN_STATUSES, EMAIL_MAX_ATTEMPTS,
+  evaluateReviewEligibility, emailDeliveryId, approvalEmail, retryDelayMs, shouldAttempt,
+  itemSnapshotFrom, isReturnedPost, canMarkReturned, buildMemberReturnedItem, heroSummary
+} from "../cloudflare-workers/workspace-logic.js";
+import { toMs, unreadCount } from "../public/chat-receipts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-const PORT = process.env.PORT || 3000;
-const requiredEnvironment = [
-  "OWNER_EMAIL",
-  "OWNER_NAME",
-  "ADMIN_CODE_HASH",
-  "ADMIN_SESSION_MINUTES",
-  "RATE_LIMIT_HMAC_KEY"
-];
-const missingEnvironment = requiredEnvironment.filter(name => !String(process.env[name] || "").trim());
-if (missingEnvironment.length) {
-  throw new Error(`Missing required environment variables: ${missingEnvironment.join(", ")}`);
+const PORT = Number(process.env.PORT) || 3000;
+
+const rawSessionMinutes = Number(process.env.ADMIN_SESSION_MINUTES);
+const sessionMinutes = Number.isFinite(rawSessionMinutes) && rawSessionMinutes >= 5 ? rawSessionMinutes : 120;
+if (!process.env.ADMIN_SESSION_MINUTES) {
+  console.warn("INFO: ADMIN_SESSION_MINUTES not set; defaulting to 120 minutes.");
 }
 
-const sessionMinutes = Number(process.env.ADMIN_SESSION_MINUTES);
-if (!Number.isFinite(sessionMinutes) || sessionMinutes < 5) {
-  throw new Error("ADMIN_SESSION_MINUTES must be a number of at least 5.");
-}
-if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.OWNER_EMAIL.trim())) {
-  throw new Error("OWNER_EMAIL must be a valid email address.");
-}
-if (!/^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/i.test(process.env.ADMIN_CODE_HASH)) {
-  throw new Error("ADMIN_CODE_HASH must be a valid scrypt hash. Run npm run hash-code and configure it privately.");
-}
-if (process.env.RATE_LIMIT_HMAC_KEY.length < 32) {
-  throw new Error("RATE_LIMIT_HMAC_KEY must contain at least 32 characters.");
+const rawOwnerEmail = String(process.env.OWNER_EMAIL || "").trim().toLowerCase();
+const OWNER_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawOwnerEmail) ? rawOwnerEmail : "";
+const rawAdminHash = String(process.env.ADMIN_CODE_HASH || "");
+const ADMIN_HASH_VALID = /^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/i.test(rawAdminHash);
+const adminUnlockReady = adminConfigured && Boolean(OWNER_EMAIL) && ADMIN_HASH_VALID;
+if (!adminUnlockReady) {
+  console.warn("INFO: Admin panel unlock is disabled until OWNER_EMAIL, ADMIN_CODE_HASH, and Firebase Admin credentials are configured.");
 }
 
 const SESSION_MS = sessionMinutes * 60 * 1000;
-const OWNER_EMAIL = String(process.env.OWNER_EMAIL || "").trim().toLowerCase();
-const RATE_LIMIT_HMAC_KEY = String(process.env.RATE_LIMIT_HMAC_KEY || "");
+const RATE_LIMIT_HMAC_KEY = String(process.env.RATE_LIMIT_HMAC_KEY || "").length >= 32
+  ? String(process.env.RATE_LIMIT_HMAC_KEY)
+  : randomBytes(32).toString("hex");
+if (String(process.env.RATE_LIMIT_HMAC_KEY || "").length < 32) {
+  console.warn("INFO: RATE_LIMIT_HMAC_KEY not configured (min 32 chars); using ephemeral in-memory rate-limit key.");
+}
 const EMAIL_FROM = String(process.env.EMAIL_FROM || "");
 const PUBLIC_SITE_URL = String(process.env.PUBLIC_SITE_URL || "").replace(/\/+$/, "");
-const emailAlertsEnabled = !!(process.env.EMAIL_SMTP_URL && EMAIL_FROM && PUBLIC_SITE_URL);
-const mailTransport = emailAlertsEnabled ? nodemailer.createTransport(process.env.EMAIL_SMTP_URL) : null;
+let mailTransport = null;
+if (process.env.EMAIL_SMTP_URL && EMAIL_FROM && PUBLIC_SITE_URL) {
+  try {
+    mailTransport = nodemailer.createTransport(process.env.EMAIL_SMTP_URL);
+  } catch (error) {
+    console.warn("INFO: Invalid EMAIL_SMTP_URL; email alerts disabled:", error.message);
+  }
+}
+const emailAlertsEnabled = Boolean(mailTransport && EMAIL_FROM && PUBLIC_SITE_URL);
 
 if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL, EMAIL_FROM and PUBLIC_SITE_URL are configured.");
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
@@ -61,7 +68,6 @@ const origins = (process.env.CORS_ORIGINS || "").split(",").map(s => s.trim()).f
 if (origins.length) app.use("/api", cors({ origin: origins }));
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
@@ -69,7 +75,6 @@ app.use((req, res, next) => {
     "default-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",
-    "frame-ancestors 'none'",
     "form-action 'self'",
     "script-src 'self' https://www.gstatic.com https://apis.google.com",
     "style-src 'self' 'unsafe-inline'",
@@ -86,13 +91,11 @@ app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
 });
-app.get("/api/health", (req, res) => res.json({ ok: true, provinces: PROVINCES.length }));
+app.get("/api/health", (req, res) => res.json({ ok: true, provinces: PROVINCES.length, adminConfigured }));
 
+const memoryRateLimits = new Map();
 function rateLimit(maxRequests, windowMs, scope) {
   return async (req, res, next) => {
-    if (RATE_LIMIT_HMAC_KEY.length < 32) {
-      return res.status(503).json({ error: "API rate limiting is not configured on this server." });
-    }
     const now = Date.now();
     const windowStart = Math.floor(now / windowMs) * windowMs;
     const resetAt = windowStart + windowMs;
@@ -100,6 +103,27 @@ function rateLimit(maxRequests, windowMs, scope) {
     const id = createHmac("sha256", RATE_LIMIT_HMAC_KEY)
       .update(`${scope}|${identity}|${windowStart}`)
       .digest("hex");
+
+    const checkMemoryRateLimit = () => {
+      const entry = memoryRateLimits.get(id);
+      const count = entry && entry.resetAt > now ? entry.count : 0;
+      if (count >= maxRequests) {
+        res.setHeader("Retry-After", String(Math.max(1, Math.ceil((resetAt - now) / 1000))));
+        return res.status(429).json({ error: "Too many requests. Please wait and try again." });
+      }
+      memoryRateLimits.set(id, { count: count + 1, resetAt });
+      if (memoryRateLimits.size > 5000) {
+        for (const [key, val] of memoryRateLimits) {
+          if (val.resetAt <= now) memoryRateLimits.delete(key);
+        }
+      }
+      return next();
+    };
+
+    if (!adminConfigured) {
+      return checkMemoryRateLimit();
+    }
+
     const ref = adminDb.doc("api_rate_limits/" + id);
     try {
       const allowed = await adminDb.runTransaction(async transaction => {
@@ -118,8 +142,8 @@ function rateLimit(maxRequests, windowMs, scope) {
       }
       next();
     } catch (error) {
-      console.error("Shared API rate limiter failed:", error.message);
-      return res.status(503).json({ error: "API rate limiting is temporarily unavailable." });
+      console.warn("Shared API rate limiter unavailable, using in-memory fallback:", error.message);
+      return checkMemoryRateLimit();
     }
   };
 }
@@ -192,6 +216,9 @@ app.post("/api/admin/unlock", async (req, res) => {
   if (limited(key)) return res.status(429).json({ error: "Too many wrong attempts. Try again in 15 minutes." });
 
   try {
+    if (!adminUnlockReady) {
+      return res.status(503).json({ error: "Admin panel is not configured on this server yet." });
+    }
     const owner = await getOwner();
     if (!owner) return res.status(403).json({ error: "Admin is not set up yet. Run: npm run setup-admin" });
 
@@ -220,7 +247,8 @@ const TRANSITIONS = {
   approve: { from: ["PENDING", "REJECTED"], to: "APPROVED", log: "USER_APPROVED" },
   reject:  { from: ["PENDING"], to: "REJECTED", log: "USER_REJECTED" },
   block:   { from: ["PENDING", "APPROVED", "REJECTED"], to: "BLOCKED", log: "USER_BLOCKED" },
-  unblock: { from: ["BLOCKED"], to: null, log: "USER_UNBLOCKED" }
+  unblock: { from: ["BLOCKED"], to: null, log: "USER_UNBLOCKED" },
+  "request-info": { from: ["PENDING", "REJECTED"], to: "PENDING", log: "USER_INFO_REQUESTED" }
 };
 
 app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
@@ -228,7 +256,7 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
     const t = TRANSITIONS[req.params.action];
     if (!t) return res.status(400).json({ error: "Unknown action." });
     const owner = await getOwner();
-    if (req.params.uid === owner.uid) return res.status(400).json({ error: "The Super Admin account cannot be changed." });
+    if (req.params.uid === owner?.uid) return res.status(400).json({ error: "The Super Admin account cannot be changed." });
 
     const ref = adminDb.doc("users/" + req.params.uid);
     const snap = await ref.get();
@@ -236,17 +264,49 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
     const u = snap.data();
     if (!t.from.includes(u.status)) return res.status(409).json({ error: `Cannot ${req.params.action} a user who is ${u.status}.` });
 
+    const reason = cleanText(req.body?.reason, 0, 500) || "";
     const update = { status: t.to, statusUpdatedAt: FieldValue.serverTimestamp(), statusUpdatedBy: req.admin.uid };
-    if (req.params.action === "block") update.statusBeforeBlock = u.status;
+    if (req.params.action === "approve") {
+      update.infoRequested = false;
+      update.infoRequestedReason = FieldValue.delete();
+      update.rejectionReason = FieldValue.delete();
+    }
+    if (req.params.action === "reject" && reason) update.rejectionReason = reason;
+    if (req.params.action === "block") {
+      update.statusBeforeBlock = u.status;
+      if (reason) update.blockReason = reason;
+    }
     if (req.params.action === "unblock") {
       update.status = u.statusBeforeBlock === "APPROVED" ? "APPROVED" : "PENDING";
       update.statusBeforeBlock = FieldValue.delete();
+      update.blockReason = FieldValue.delete();
+    }
+    if (req.params.action === "request-info") {
+      if (!reason) return res.status(400).json({ error: "Please enter what additional information is needed." });
+      update.infoRequested = true;
+      update.infoRequestedReason = reason;
+      update.infoRequestedAt = FieldValue.serverTimestamp();
     }
     await ref.update(update);
     if (req.params.action === "block") await adminAuth.revokeRefreshTokens(req.params.uid);
-    const approvalEmail = req.params.action === "approve" ? await sendApprovalEmail(req.params.uid) : undefined;
-    await writeLog(req.admin, t.log, "user", req.params.uid, `${u.fullName} <${u.email}>: ${u.status} -> ${update.status}; approval email: ${approvalEmail || "not-applicable"}`);
-    res.json({ ok: true, status: update.status, approvalEmail });
+    await writeLog(req.admin, t.log, "user", req.params.uid, `${u.fullName} <${u.email}>: ${u.status} -> ${update.status}${reason ? ` (${reason.slice(0, 120)})` : ""}`);
+
+    let email;
+    if (req.params.action === "approve") {
+      email = await afterApprovalExpress(req.params.uid, u);
+    } else if (req.params.action === "reject") {
+      await createNotificationOnce(`rejected_${req.params.uid}_${Date.now()}`, {
+        uid: req.params.uid, type: "ACCOUNT_REJECTED", title: "Account application update",
+        message: reason ? `Your registration was not approved: ${reason}` : "Your registration was not approved.",
+        read: false, createdAt: Timestamp.now()
+      }).catch(() => {});
+    } else if (req.params.action === "request-info") {
+      await createNotificationOnce(`info_${req.params.uid}_${Date.now()}`, {
+        uid: req.params.uid, type: "INFO_REQUESTED", title: "Additional information requested",
+        message: reason, read: false, createdAt: Timestamp.now()
+      }).catch(() => {});
+    }
+    res.json({ ok: true, status: update.status, ...(email ? { email } : {}) });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not update the user." });
@@ -792,7 +852,7 @@ app.post("/api/posts/:id/upload-url", requireApproved, async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not create a secure upload link." }); }
 });
 
-app.get("/api/public/posts/:id", async (req, res) => {
+app.get("/api/public/posts/:id", requireApproved, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const snap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
@@ -817,7 +877,7 @@ app.get("/api/public/posts/:id", async (req, res) => {
   }
 });
 
-app.get("/api/public/posts", async (req, res) => {
+app.get("/api/public/posts", requireApproved, async (req, res) => {
   try {
     const snapshot = await adminDb.collection("lost_found_posts")
       .where("status", "==", "APPROVED")
@@ -837,7 +897,7 @@ app.get("/api/public/posts", async (req, res) => {
   }
 });
 
-app.get("/api/public/posts/:id/photos/:index", async (req, res) => {
+app.get("/api/public/posts/:id/photos/:index", requireApproved, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id) || !/^\d$/.test(req.params.index)) {
       return res.status(404).json({ error: "Photo not found." });
@@ -1036,6 +1096,15 @@ app.get("/api/posts/:id/matches", requireApproved, async (req, res) => {
   }
 });
 
+async function isBlockedBetween(firstUid, secondUid) {
+  if (!firstUid || !secondUid) return false;
+  const [forward, backward] = await Promise.all([
+    adminDb.doc(`user_blocks/${firstUid}__${secondUid}`).get(),
+    adminDb.doc(`user_blocks/${secondUid}__${firstUid}`).get()
+  ]);
+  return forward.exists || backward.exists;
+}
+
 // ---------- private chat and moderation ----------
 app.post("/api/chats/:chatId/messages", requireApproved, async (req, res) => {
   try {
@@ -1047,6 +1116,10 @@ app.post("/api/chats/:chatId/messages", requireApproved, async (req, res) => {
     const chat = chatSnap.data();
     if (!chat.participantIds?.includes(req.member.uid)) return res.status(403).json({ error: "You are not a participant in this chat." });
     if (chat.status !== "OPEN") return res.status(403).json({ error: "This chat is closed or under review." });
+    const recipientId = chat.participantIds.find(id => id !== req.member.uid) || "";
+    if (recipientId && await isBlockedBetween(req.member.uid, recipientId)) {
+      return res.status(403).json({ error: "This conversation is unavailable." });
+    }
     if (contactViolation(text)) {
       await adminDb.collection("warnings").add({
         uid: req.member.uid, chatId: req.params.chatId, type: "CONTACT_SHARING",
@@ -1058,6 +1131,13 @@ app.post("/api/chats/:chatId/messages", requireApproved, async (req, res) => {
       const updates = { warningCount: warnings, updatedAt: Timestamp.now() };
       if (warnings >= 3) updates.accountRestrictedUntil = Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
       await userRef.update(updates);
+      if (warnings === 3) {
+        await adminDb.collection("reports").add({
+          targetType: "user", targetId: req.member.uid, reporterId: "SYSTEM",
+          reason: "Three contact-sharing warnings reached; account restricted for 30 days. Admin review needed.",
+          status: "OPEN", createdAt: Timestamp.now()
+        });
+      }
       await adminDb.collection("admin_logs").add({
         action: "CHAT_VIOLATION", targetType: "user", targetId: req.member.uid,
         details: `Contact-sharing violation; warning count ${warnings}`, actorUid: "SYSTEM", createdAt: Timestamp.now()
@@ -1071,10 +1151,26 @@ app.post("/api/chats/:chatId/messages", requireApproved, async (req, res) => {
       createdAt: Timestamp.now()
     });
     const now = Timestamp.now();
-    await chatRef.update({
-      lastMessageAt: now, updatedAt: now,
-      lastMessagePreview: suspicious ? "Message held for Admin review" : text.slice(0, 120)
+    const preview = suspicious ? "Message held for Admin review" : text.slice(0, 120);
+    await adminDb.runTransaction(async tx => {
+      const snapshot = await tx.get(chatRef);
+      const current = snapshot.exists ? snapshot.data() : chat;
+      const unread = { ...(current.unread || {}) };
+      if (recipientId) unread[recipientId] = Number(unread[recipientId] || 0) + 1;
+      tx.update(chatRef, {
+        lastMessageAt: now, updatedAt: now, lastMessagePreview: preview,
+        unread,
+        lastReadAt: { ...(current.lastReadAt || {}), [req.member.uid]: now },
+        lastDeliveredAt: { ...(current.lastDeliveredAt || {}), [req.member.uid]: now }
+      });
     });
+    if (recipientId) {
+      await adminDb.doc("notifications/msg_" + deterministicId(`${req.params.chatId}|${recipientId}`)).set({
+        uid: recipientId, type: "NEW_MESSAGE", chatId: req.params.chatId,
+        title: "New private message", message: `You have a new message about "${chat.postTitle || "a Lost & Found item"}".`,
+        read: false, createdAt: now
+      }).catch(() => {});
+    }
     res.json({ ok: true, suspicious });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not send the message." }); }
 });
@@ -1096,6 +1192,9 @@ app.post("/api/chats", requireApproved, async (req, res) => {
     const recipientAuth = await adminAuth.getUser(otherUid);
     if (!recipientAuth.emailVerified || recipientAuth.disabled) {
       return res.status(403).json({ error: "The post owner cannot currently use chat." });
+    }
+    if (await isBlockedBetween(req.member.uid, otherUid)) {
+      return res.status(403).json({ error: "This conversation is unavailable." });
     }
     const chatId = [req.member.uid, otherUid].sort().join("_") + "_" + postId;
     const chatRef = adminDb.doc("chats/" + chatId);
@@ -1266,13 +1365,30 @@ app.post("/api/returns/:postId/confirm", requireApproved, async (req, res) => {
   }
 });
 
-app.post("/api/notifications/:id/read", requireApproved, async (req, res) => {
+async function requireAccount(req, res, next) {
+  try {
+    const decoded = await adminAuth.verifyIdToken(bearer(req), true);
+    const snap = await adminDb.doc("users/" + decoded.uid).get();
+    if (!snap.exists) return res.status(403).json({ error: "Please finish creating your account first." });
+    req.account = {
+      uid: decoded.uid,
+      email: decoded.email || snap.data().email || "",
+      emailVerified: decoded.email_verified === true,
+      profile: snap.data()
+    };
+    next();
+  } catch {
+    res.status(401).json({ error: "Please sign in again." });
+  }
+}
+
+app.post("/api/notifications/:id/read", requireAccount, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Notification not found." });
     const ref = adminDb.doc("notifications/" + req.params.id);
     const result = await adminDb.runTransaction(async transaction => {
       const snapshot = await transaction.get(ref);
-      if (!snapshot.exists || !ownsNotification(snapshot.data(), req.member.uid)) return false;
+      if (!snapshot.exists || !ownsNotification(snapshot.data(), req.account.uid)) return false;
       transaction.update(ref, { read: true, readAt: Timestamp.now() });
       return true;
     });
@@ -1312,6 +1428,9 @@ app.post("/api/admin/posts/:id/edit", requireAdmin, async (req, res) => {
     const ref = adminDb.doc("lost_found_posts/" + req.params.id);
     const snapshot = await ref.get();
     if (!snapshot.exists) return res.status(404).json({ error: "Post not found." });
+    if (isReturnedPost(snapshot.data())) {
+      return res.status(409).json({ error: "A returned item's historical record cannot be edited." });
+    }
     await ref.update({
       postType: body.postType, title, description, category, brand, color,
       cityName, province, approximateLocation, eventDate, updatedAt: Timestamp.now()
@@ -1464,11 +1583,12 @@ app.post("/api/admin/returns/:postId/verify", requireAdmin, async (req, res) => 
     const heroRef = adminDb.doc("heroes/" + finderId);
     const rewardRef = adminDb.doc("reward_history/" + req.params.postId);
     const certificateRef = adminDb.doc("certificates/" + req.params.postId);
+    const postRef = adminDb.doc("lost_found_posts/" + req.params.postId);
     const monthKey = new Date().toISOString().slice(0, 7);
     const outcome = await adminDb.runTransaction(async transaction => {
-      const [returnSnapshot, finderSnapshot, heroSnapshot, rewardSnapshot, certificateSnapshot] = await Promise.all([
+      const [returnSnapshot, finderSnapshot, heroSnapshot, rewardSnapshot, certificateSnapshot, postSnapshot] = await Promise.all([
         transaction.get(ref), transaction.get(finderRef), transaction.get(heroRef),
-        transaction.get(rewardRef), transaction.get(certificateRef)
+        transaction.get(rewardRef), transaction.get(certificateRef), transaction.get(postRef)
       ]);
       if (!returnSnapshot.exists) return { statusCode: 404 };
       const current = returnSnapshot.data();
@@ -1481,6 +1601,7 @@ app.post("/api/admin/returns/:postId/verify", requireAdmin, async (req, res) => 
       }
       if (rewardSnapshot.exists || certificateSnapshot.exists) return { statusCode: 409 };
       if (!finderSnapshot.exists || finderSnapshot.data().status !== "APPROVED") return { statusCode: 409 };
+      if (!postSnapshot.exists || !canMarkReturned(postSnapshot.data())) return { statusCode: 409 };
 
       const finder = finderSnapshot.data();
       const now = Timestamp.now();
@@ -1494,7 +1615,14 @@ app.post("/api/admin/returns/:postId/verify", requireAdmin, async (req, res) => 
         uid: finderId, displayName: finder.publicAlias || "Wapas Mila Hero",
         verifiedReturns, monthlyStars, reputationScore, month: monthKey, updatedAt: now
       }, { merge: true });
-      transaction.update(ref, { status: "VERIFIED", verifiedBy: req.admin.uid, verifiedAt: now });
+      transaction.update(ref, {
+        status: "VERIFIED", verifiedBy: req.admin.uid, verifiedAt: now,
+        itemSnapshot: itemSnapshotFrom(postSnapshot.data())
+      });
+      transaction.update(postRef, {
+        status: "RETURNED", statusBeforeReturn: postSnapshot.data().status,
+        returnedAt: now, returnVerifiedBy: req.admin.uid, updatedAt: now
+      });
       transaction.create(rewardRef, {
         uid: finderId, type: "VERIFIED_RETURN_STAR", stars: 1,
         month: monthKey, postId: req.params.postId, createdAt: now
@@ -1619,13 +1747,995 @@ app.get("/api/admin/chats/:chatId", requireAdmin, async (req, res) => {
   });
 });
 
+// =====================================================================================
+// Design 3 + Shared Public/Member/Admin parity routes
+// =====================================================================================
+const REVIEW_COLLECTION = "account_review_requests";
+const REVIEW_STATE = "account_review_state";
+const EMAIL_COLLECTION = "email_deliveries";
+
+function memberReviewView(id, data) {
+  return {
+    id,
+    status: data.status,
+    message: data.message || "",
+    createdAt: toMs(data.createdAt),
+    updatedAt: toMs(data.updatedAt),
+    replies: (Array.isArray(data.replies) ? data.replies : []).map(reply => ({
+      from: reply?.from || "",
+      message: reply?.message || "",
+      status: reply?.status || "",
+      at: toMs(reply?.at)
+    }))
+  };
+}
+
+async function resolveOpenReviewRequestExpress(uid) {
+  await adminDb.runTransaction(async tx => {
+    const stateRef = adminDb.doc(`${REVIEW_STATE}/${uid}`);
+    const stateSnap = await tx.get(stateRef);
+    const openId = stateSnap.exists ? stateSnap.data().openRequestId : "";
+    if (!openId) return;
+    const reqRef = adminDb.doc(`${REVIEW_COLLECTION}/${openId}`);
+    const reqSnap = await tx.get(reqRef);
+    const now = Timestamp.now();
+    if (reqSnap.exists) {
+      const replies = Array.isArray(reqSnap.data().replies) ? reqSnap.data().replies : [];
+      tx.update(reqRef, {
+        status: "RESOLVED", updatedAt: now,
+        replies: [...replies, { message: "Your account has been approved. Welcome to Wapas Mila!", status: "RESOLVED", at: now }]
+      });
+    }
+    tx.set(stateRef, { openRequestId: "", updatedAt: now }, { merge: true });
+  });
+}
+
+async function deliverEmailExpress(deliveryId, { force = false } = {}) {
+  const ref = adminDb.doc(`${EMAIL_COLLECTION}/${deliveryId}`);
+  const startedAt = Date.now();
+  const claim = await adminDb.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { skipped: "MISSING" };
+    const delivery = snap.data();
+    const decision = shouldAttempt({
+      status: delivery.status, attempts: delivery.attempts,
+      nextRetryAtMs: toMs(delivery.nextRetryAt), leaseUntilMs: toMs(delivery.leaseUntil)
+    }, startedAt, { force });
+    if (!decision.attempt) return { skipped: decision.reason, delivery };
+    tx.update(ref, {
+      status: "SENDING", leaseUntil: Timestamp.fromMillis(startedAt + 2 * 60_000),
+      updatedAt: Timestamp.fromMillis(startedAt)
+    });
+    return { delivery };
+  });
+  if (claim.skipped) return { status: claim.delivery?.status || "MISSING", skipped: claim.skipped };
+  const delivery = claim.delivery;
+  if (!mailTransport || !emailAlertsEnabled || !PUBLIC_SITE_URL) {
+    const now = Timestamp.now();
+    await ref.update({
+      status: "NOT_CONFIGURED", lastError: "NOT_CONFIGURED", lastAttemptAt: now,
+      leaseUntil: FieldValue.delete(), nextRetryAt: Timestamp.fromMillis(now.toMillis() + 15 * 60_000), updatedAt: now
+    });
+    return { status: "NOT_CONFIGURED", attempts: Number(delivery.attempts || 0) };
+  }
+  const previousAttempts = Number(delivery.attempts || 0);
+  try {
+    const loginUrl = new URL("/login.html", PUBLIC_SITE_URL).href;
+    const content = approvalEmail({ name: delivery.recipientName, loginUrl });
+    await mailTransport.sendMail({ from: EMAIL_FROM, to: delivery.to, subject: content.subject, text: content.text, html: content.html });
+    const finishedAt = Timestamp.now();
+    await ref.update({
+      status: "SENT", attempts: previousAttempts + 1, sentAt: finishedAt, lastAttemptAt: finishedAt,
+      lastError: FieldValue.delete(), leaseUntil: FieldValue.delete(), nextRetryAt: FieldValue.delete(), updatedAt: finishedAt
+    });
+    return { status: "SENT", attempts: previousAttempts + 1 };
+  } catch (err) {
+    const finishedAt = Timestamp.now();
+    const attemptsCount = previousAttempts + 1;
+    const status = attemptsCount >= EMAIL_MAX_ATTEMPTS ? "FAILED_PERMANENT" : "FAILED";
+    await ref.update({
+      status, attempts: attemptsCount, lastError: String(err?.code || "SMTP_ERROR").slice(0, 40),
+      lastAttemptAt: finishedAt, leaseUntil: FieldValue.delete(),
+      ...(status === "FAILED_PERMANENT" ? { nextRetryAt: FieldValue.delete() } : { nextRetryAt: Timestamp.fromMillis(finishedAt.toMillis() + retryDelayMs(attemptsCount)) }),
+      updatedAt: finishedAt
+    });
+    return { status, attempts: attemptsCount };
+  }
+}
+
+async function afterApprovalExpress(uid, user) {
+  const result = { status: "UNKNOWN" };
+  try {
+    await createNotificationOnce(`approved_${uid}`, {
+      uid, type: "ACCOUNT_APPROVED", title: "Your account is approved",
+      message: "Your full member dashboard is now available.", read: false, createdAt: Timestamp.now()
+    });
+  } catch { /* ignore notification failures */ }
+  try {
+    await resolveOpenReviewRequestExpress(uid);
+  } catch { /* ignore */ }
+  try {
+    const id = emailDeliveryId("approval", uid);
+    const to = String(user.email || "").trim();
+    const now = Timestamp.now();
+    await adminDb.doc(`${EMAIL_COLLECTION}/${id}`).create({
+      kind: "APPROVAL", uid, to, recipientName: String(user.fullName || "").slice(0, 80),
+      status: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) ? "QUEUED" : "FAILED_PERMANENT",
+      attempts: 0, createdAt: now, updatedAt: now
+    }).catch(() => {});
+    const outcome = await deliverEmailExpress(id);
+    result.status = outcome.status;
+    if (outcome.skipped) result.skipped = outcome.skipped;
+  } catch {
+    result.status = "ERROR";
+  }
+  return result;
+}
+
+app.get("/api/account/status", requireAccount, async (req, res) => {
+  try {
+    const [stateSnap, requestsSnap, notifSnap] = await Promise.all([
+      adminDb.doc(`${REVIEW_STATE}/${req.account.uid}`).get(),
+      adminDb.collection(REVIEW_COLLECTION).where("uid", "==", req.account.uid).limit(20).get(),
+      adminDb.collection("notifications").where("uid", "==", req.account.uid).orderBy("createdAt", "desc").limit(20).get()
+    ]);
+    const state = stateSnap.exists ? stateSnap.data() : {};
+    const eligibility = evaluateReviewEligibility({
+      status: req.account.profile.status,
+      state: { openRequestId: state.openRequestId, lastRequestAtMs: state.lastRequestAtMs, total: state.total }
+    });
+    const requests = requestsSnap.docs
+      .map(d => memberReviewView(d.id, d.data()))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 5);
+    res.json({
+      ok: true,
+      account: {
+        status: req.account.profile.status,
+        fullName: req.account.profile.fullName || "",
+        email: req.account.email,
+        mobile: req.account.profile.mobile || "",
+        cityName: req.account.profile.cityName || "",
+        province: req.account.profile.province || "",
+        country: req.account.profile.country || "",
+        provider: req.account.profile.provider || "",
+        rejectionReason: req.account.profile.rejectionReason || "",
+        blockReason: req.account.profile.blockReason || "",
+        infoRequested: req.account.profile.infoRequested === true,
+        infoRequestedReason: req.account.profile.infoRequestedReason || "",
+        emailVerified: req.account.emailVerified,
+        submittedAt: toMs(req.account.profile.createdAt)
+      },
+      notifications: notifSnap.docs.map(d => ({
+        id: d.id, title: d.data().title || "Update", message: d.data().message || "",
+        type: d.data().type || "", read: d.data().read === true, createdAt: toMs(d.data().createdAt)
+      })),
+      review: {
+        canRequest: eligibility.allowed,
+        reason: eligibility.allowed ? "" : eligibility.message,
+        code: eligibility.code,
+        nextAllowedAt: eligibility.nextAllowedAt || 0,
+        maxMessageLength: REVIEW_LIMITS.maxMessageLength,
+        requests
+      }
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not load your account status." });
+  }
+});
+
+app.post("/api/account/review-requests", requireAccount, async (req, res) => {
+  try {
+    const rawMsg = req.body?.message;
+    const message = rawMsg === undefined || rawMsg === null || rawMsg === "" ? "" : cleanText(rawMsg, 0, REVIEW_LIMITS.maxMessageLength);
+    if (message === null) return res.status(400).json({ error: `Please keep your message under ${REVIEW_LIMITS.maxMessageLength} characters.` });
+    if (message && suspiciousContent(message)) return res.status(400).json({ error: "Please keep your message polite and without links." });
+    const id = randomUUID();
+    const result = await adminDb.runTransaction(async tx => {
+      const stateRef = adminDb.doc(`${REVIEW_STATE}/${req.account.uid}`);
+      const userRef = adminDb.doc(`users/${req.account.uid}`);
+      const [stateSnap, userSnap] = await Promise.all([tx.get(stateRef), tx.get(userRef)]);
+      const state = stateSnap.exists ? stateSnap.data() : {};
+      const nowMs = Date.now();
+      const eligibility = evaluateReviewEligibility({
+        status: userSnap.exists ? userSnap.data().status : "",
+        state: { openRequestId: state.openRequestId, lastRequestAtMs: state.lastRequestAtMs, total: state.total },
+        now: nowMs
+      });
+      if (!eligibility.allowed) return { eligibility };
+      const now = Timestamp.fromMillis(nowMs);
+      tx.create(adminDb.doc(`${REVIEW_COLLECTION}/${id}`), {
+        uid: req.account.uid, email: req.account.email, fullName: userSnap.data().fullName || "",
+        emailVerified: req.account.emailVerified, message: message || "", status: "OPEN",
+        replies: [], createdAt: now, updatedAt: now
+      });
+      tx.set(stateRef, {
+        openRequestId: id, lastRequestAtMs: nowMs, total: Number(state.total || 0) + 1, updatedAt: now
+      }, { merge: true });
+      return { created: true };
+    });
+    if (!result.created) {
+      const { eligibility } = result;
+      if (eligibility.retryAfterSeconds) res.setHeader("Retry-After", String(eligibility.retryAfterSeconds));
+      return res.status(eligibility.httpStatus).json({ error: eligibility.message, code: eligibility.code, nextAllowedAt: eligibility.nextAllowedAt || 0 });
+    }
+    res.status(201).json({ ok: true, id, status: "OPEN" });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not send your review request." });
+  }
+});
+
+app.post("/api/account/review-requests/:id/followup", requireAccount, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Review request not found." });
+    const message = cleanText(req.body?.message, 5, REVIEW_LIMITS.maxMessageLength);
+    if (!message) return res.status(400).json({ error: `Write a clear message between 5 and ${REVIEW_LIMITS.maxMessageLength} characters.` });
+    if (suspiciousContent(message) || contactViolation(message)) {
+      return res.status(400).json({ error: "Please keep your follow-up polite without links or contact details." });
+    }
+    const ref = adminDb.doc(`${REVIEW_COLLECTION}/${req.params.id}`);
+    const outcome = await adminDb.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.data().uid !== req.account.uid) return { statusCode: 404 };
+      const reqDoc = snap.data();
+      if (!REVIEW_OPEN_STATUSES.includes(reqDoc.status)) {
+        return { statusCode: 409, error: "This review request has already been resolved." };
+      }
+      const replies = Array.isArray(reqDoc.replies) ? reqDoc.replies : [];
+      if (replies.filter(r => r?.from === "MEMBER").length >= 3) {
+        return { statusCode: 429, error: "You have already added the maximum follow-ups for this request." };
+      }
+      const now = Timestamp.now();
+      tx.update(ref, { updatedAt: now, replies: [...replies, { from: "MEMBER", message, status: reqDoc.status, at: now }] });
+      return { statusCode: 200 };
+    });
+    if (outcome.statusCode !== 200) return res.status(outcome.statusCode).json({ error: outcome.error || "Review request not found." });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not send follow-up message." });
+  }
+});
+
+app.post("/api/account/profile", requireAccount, async (req, res) => {
+  try {
+    const fullName = cleanText(req.body?.fullName, 3, 80);
+    const publicAlias = req.body?.publicAlias !== undefined ? cleanText(req.body.publicAlias, 0, 50) : "";
+    if (!fullName) return res.status(400).json({ error: "Full name must be 3-80 characters." });
+    if (publicAlias === null) return res.status(400).json({ error: "Display alias must be 50 characters or fewer." });
+    const updates = { fullName, updatedAt: FieldValue.serverTimestamp() };
+    if (req.body?.publicAlias !== undefined) updates.publicAlias = publicAlias;
+    if (req.body?.cityId) {
+      const citySnap = await adminDb.doc(`cities/${req.body.cityId}`).get();
+      if (!citySnap.exists || !citySnap.data().enabled) return res.status(400).json({ error: "Selected city is not currently available." });
+      const c = citySnap.data();
+      updates.cityId = req.body.cityId;
+      updates.cityName = c.name;
+      updates.province = c.province;
+      updates.country = c.country || "Pakistan";
+    }
+    await adminDb.doc(`users/${req.account.uid}`).update(updates);
+    await adminDb.doc(`profile_cards/${req.account.uid}`).set({
+      uid: req.account.uid, displayName: fullName, updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    res.json({ ok: true, fullName });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not update your profile." });
+  }
+});
+
+app.get("/api/admin/review-requests", requireAdmin, async (req, res) => {
+  try {
+    const wanted = req.query.status;
+    let q = adminDb.collection(REVIEW_COLLECTION);
+    if (["OPEN", "IN_REVIEW", "RESOLVED"].includes(wanted)) q = q.where("status", "==", wanted);
+    const snap = await q.limit(200).get();
+    const requests = snap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt))
+      .map(r => ({
+        ...memberReviewView(r.id, r),
+        uid: r.uid, fullName: r.fullName || "", email: r.email || "",
+        emailVerified: r.emailVerified === true
+      }));
+    res.json({ ok: true, requests });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load review requests." }); }
+});
+
+app.post("/api/admin/review-requests/:id/reply", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Review request not found." });
+    const status = REVIEW_ADMIN_STATUSES.includes(req.body?.status) ? req.body.status : null;
+    const reply = req.body?.message === undefined || req.body?.message === "" ? "" : cleanText(req.body.message, 0, 1000);
+    if (reply === null) return res.status(400).json({ error: "Reply must be 1000 characters or fewer." });
+    if (!status) return res.status(400).json({ error: "Choose a review status: IN_REVIEW or RESOLVED." });
+    if (!reply && status !== "RESOLVED") return res.status(400).json({ error: "Write a short reply for the member." });
+    const ref = adminDb.doc(`${REVIEW_COLLECTION}/${req.params.id}`);
+    const outcome = await adminDb.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return { statusCode: 404 };
+      const request = snap.data();
+      const stateRef = adminDb.doc(`${REVIEW_STATE}/${request.uid}`);
+      const stateSnap = await tx.get(stateRef);
+      const now = Timestamp.now();
+      const replies = Array.isArray(request.replies) ? request.replies : [];
+      const entry = { message: reply || "Your review request has been marked as resolved.", status, at: now };
+      tx.update(ref, { status, updatedAt: now, repliedBy: req.admin.uid, replies: [...replies, entry] });
+      if (status === "RESOLVED" && stateSnap.exists && stateSnap.data().openRequestId === req.params.id) {
+        tx.set(stateRef, { openRequestId: "", updatedAt: now }, { merge: true });
+      }
+      return { request, count: replies.length + 1, now };
+    });
+    if (outcome.statusCode === 404) return res.status(404).json({ error: "Review request not found." });
+    await writeLog(req.admin, "REVIEW_REQUEST_REPLY", "review_request", req.params.id, `status ${status}`);
+    await createNotificationOnce(`review_${req.params.id}_${outcome.count}`, {
+      uid: outcome.request.uid, type: "REVIEW_REPLY",
+      title: "The Admin team replied to your review request",
+      message: status === "RESOLVED" ? "Your review request was marked resolved." : "Your review request is being looked at.",
+      read: false, createdAt: outcome.now
+    }).catch(() => {});
+    res.json({ ok: true, status });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not save the reply." }); }
+});
+
+app.get("/api/admin/email-deliveries", requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb.collection(EMAIL_COLLECTION).limit(200).get();
+    const deliveries = snap.docs.map(d => {
+      const x = d.data();
+      return {
+        id: d.id, kind: x.kind, uid: x.uid, to: x.to, recipientName: x.recipientName || "",
+        status: x.status, attempts: Number(x.attempts || 0), lastError: x.lastError || "",
+        createdAt: toMs(x.createdAt), sentAt: toMs(x.sentAt), lastAttemptAt: toMs(x.lastAttemptAt), nextRetryAt: toMs(x.nextRetryAt)
+      };
+    }).sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ ok: true, deliveries });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load e-mail deliveries." }); }
+});
+
+app.post("/api/admin/email-deliveries/:id/retry", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Delivery not found." });
+    const outcome = await deliverEmailExpress(req.params.id, { force: true });
+    if (outcome.skipped === "MISSING") return res.status(404).json({ error: "Delivery not found." });
+    await writeLog(req.admin, "EMAIL_RETRY", "email_delivery", req.params.id, `result ${outcome.status}`);
+    res.json({ ok: true, ...outcome });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not retry this e-mail." }); }
+});
+
+app.get("/api/admin/warnings", requireAdmin, async (req, res) => {
+  try {
+    const uid = req.query.uid;
+    let q = adminDb.collection("warnings");
+    if (uid && postIdPattern.test(uid)) q = q.where("uid", "==", uid);
+    const snap = await q.limit(200).get();
+    const names = new Map();
+    const warnings = [];
+    for (const docSnap of snap.docs.sort((a, b) => toMs(b.data().createdAt) - toMs(a.data().createdAt))) {
+      const data = docSnap.data();
+      if (!names.has(data.uid)) {
+        const uSnap = await adminDb.doc(`users/${data.uid}`).get();
+        const u = uSnap.exists ? uSnap.data() : {};
+        names.set(data.uid, { fullName: u.fullName || "", warningCount: Number(u.warningCount || 0), restrictedUntil: toMs(u.accountRestrictedUntil) });
+      }
+      warnings.push({ id: docSnap.id, uid: data.uid, chatId: data.chatId || "", type: data.type || "", text: data.text || "", createdAt: toMs(data.createdAt), ...names.get(data.uid) });
+    }
+    res.json({ ok: true, warnings });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load warning history." }); }
+});
+
+async function displayNameForExpress(uid) {
+  if (!uid) return "";
+  const snap = await adminDb.doc(`profile_cards/${uid}`).get();
+  return snap.exists ? snap.data().displayName || "" : "";
+}
+
+async function verifiedReturnsForExpress(uid) {
+  const [asOwner, asFinder] = await Promise.all([
+    adminDb.collection("returns").where("ownerId", "==", uid).where("status", "==", "VERIFIED").limit(100).get(),
+    adminDb.collection("returns").where("finderId", "==", uid).where("status", "==", "VERIFIED").limit(100).get()
+  ]);
+  const seen = new Set();
+  return [...asOwner.docs, ...asFinder.docs].filter(d => !seen.has(d.id) && seen.add(d.id));
+}
+
+app.get("/api/me/returned-items", requireApproved, async (req, res) => {
+  try {
+    const records = await verifiedReturnsForExpress(req.member.uid);
+    const items = [];
+    for (const d of records) {
+      const record = d.data();
+      const post = record.itemSnapshot ? null : (await adminDb.doc(`lost_found_posts/${d.id}`).get()).data();
+      const counterpartId = record.ownerId === req.member.uid ? record.finderId : record.ownerId;
+      items.push(buildMemberReturnedItem({
+        postId: d.id, record, post, viewerUid: req.member.uid,
+        counterpartName: await displayNameForExpress(counterpartId), toMillis: toMs
+      }));
+    }
+    items.sort((a, b) => b.returnedAt - a.returnedAt);
+    res.json({ ok: true, items });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load your returned items." }); }
+});
+
+async function servePostPhotoFromStorage(res, post, postId, indexStr, cacheControl) {
+  if (!/^\d$/.test(indexStr)) return res.status(404).json({ error: "Photo not found." });
+  const index = Number(indexStr);
+  if (index >= Math.min(5, Number(post.photoCount) || 0)) return res.status(404).json({ error: "Photo not found." });
+  const [files] = await adminStorage.bucket().getFiles({ prefix: `lost-found/${post.ownerId}/${postId}/` });
+  const file = files.find(item => /^(0|1|2|3|4)\.(jpg|png|webp)$/i.test(path.basename(item.name)) && Number.parseInt(path.basename(item.name), 10) === index);
+  if (!file) return res.status(404).json({ error: "Photo not found." });
+  const [metadata] = await file.getMetadata();
+  if (!["image/jpeg", "image/png", "image/webp"].includes(metadata.contentType) || Number(metadata.size) > 5 * 1024 * 1024) {
+    return res.status(415).json({ error: "This photo cannot be displayed." });
+  }
+  if (!await hasValidImageSignature(file, metadata.contentType)) {
+    return res.status(415).json({ error: "This photo cannot be displayed." });
+  }
+  res.setHeader("Content-Type", metadata.contentType);
+  res.setHeader("Cache-Control", cacheControl);
+  res.setHeader("Content-Disposition", "inline");
+  await new Promise((resolve, reject) => {
+    const stream = file.createReadStream();
+    stream.on("error", reject);
+    res.on("finish", resolve);
+    stream.pipe(res);
+  });
+}
+
+app.get("/api/me/returned-items/:id/photos/:index", requireApproved, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Photo not found." });
+    const recSnap = await adminDb.doc(`returns/${req.params.id}`).get();
+    if (!recSnap.exists || recSnap.data().status !== "VERIFIED" || ![recSnap.data().ownerId, recSnap.data().finderId].includes(req.member.uid)) {
+      return res.status(404).json({ error: "Photo not found." });
+    }
+    const postSnap = await adminDb.doc(`lost_found_posts/${req.params.id}`).get();
+    if (!postSnap.exists) return res.status(404).json({ error: "Photo not found." });
+    await servePostPhotoFromStorage(res, postSnap.data(), req.params.id, req.params.index, "private, no-store");
+  } catch (e) { console.error(e); if (!res.headersSent) res.status(500).json({ error: "Could not load this photo." }); }
+});
+
+app.get("/api/admin/returned-items", requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb.collection("returns").where("status", "==", "VERIFIED").limit(300).get();
+    const items = [];
+    for (const d of snap.docs) {
+      const record = d.data();
+      const [postSnap, ownerSnap, finderSnap] = await Promise.all([
+        adminDb.doc(`lost_found_posts/${d.id}`).get(),
+        adminDb.doc(`users/${record.ownerId}`).get(),
+        adminDb.doc(`users/${record.finderId}`).get()
+      ]);
+      const post = postSnap.exists ? postSnap.data() : null;
+      const owner = ownerSnap.exists ? ownerSnap.data() : {};
+      const finder = finderSnap.exists ? finderSnap.data() : {};
+      const snapshot = record.itemSnapshot || (post ? itemSnapshotFrom(post) : {});
+      items.push({
+        id: d.id, badge: "Returned", postStatus: post?.status || "MISSING",
+        title: snapshot.title || "", description: snapshot.description || "", category: snapshot.category || "",
+        postType: snapshot.postType || "", cityName: snapshot.cityName || "", province: snapshot.province || "",
+        eventDate: snapshot.eventDate || "", photoCount: Number(snapshot.photoCount || 0),
+        ownerId: record.ownerId, ownerName: owner.fullName || "", ownerEmail: owner.email || "",
+        finderId: record.finderId, finderName: finder.fullName || "", finderEmail: finder.email || "",
+        chatId: record.chatId || "", verifiedBy: record.verifiedBy || "",
+        returnedAt: toMs(record.verifiedAt), snapshotPreserved: Boolean(record.itemSnapshot),
+        stillPublic: post ? isPubliclyVisiblePost(post, record) : false
+      });
+    }
+    items.sort((a, b) => b.returnedAt - a.returnedAt);
+    res.json({ ok: true, items });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load returned items." }); }
+});
+
+app.get("/api/admin/returned-items/:id/photos/:index", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Photo not found." });
+    const recSnap = await adminDb.doc(`returns/${req.params.id}`).get();
+    const postSnap = recSnap.exists ? await adminDb.doc(`lost_found_posts/${req.params.id}`).get() : null;
+    if (!recSnap.exists || recSnap.data().status !== "VERIFIED" || !postSnap?.exists) return res.status(404).json({ error: "Photo not found." });
+    await servePostPhotoFromStorage(res, postSnap.data(), req.params.id, req.params.index, "private, no-store");
+  } catch (e) { console.error(e); if (!res.headersSent) res.status(500).json({ error: "Could not load this photo." }); }
+});
+
+app.get("/api/admin/posts/:id/photos/:index", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Photo not found." });
+    const postSnap = await adminDb.doc(`lost_found_posts/${req.params.id}`).get();
+    if (!postSnap.exists) return res.status(404).json({ error: "Photo not found." });
+    await servePostPhotoFromStorage(res, postSnap.data(), req.params.id, req.params.index, "private, no-store");
+  } catch (e) { console.error(e); if (!res.headersSent) res.status(500).json({ error: "Could not load this photo." }); }
+});
+
+app.post("/api/admin/returns/reconcile", requireAdmin, async (req, res) => {
+  try {
+    const snap = await adminDb.collection("returns").where("status", "==", "VERIFIED").limit(500).get();
+    const summary = { checked: snap.size, closed: 0, alreadyReturned: 0, missingPost: 0 };
+    for (const d of snap.docs) {
+      const outcome = await adminDb.runTransaction(async tx => {
+        const postRef = adminDb.doc(`lost_found_posts/${d.id}`);
+        const returnRef = adminDb.doc(`returns/${d.id}`);
+        const [postSnap, returnSnap] = await Promise.all([tx.get(postRef), tx.get(returnRef)]);
+        if (!postSnap.exists) return "missing";
+        const post = postSnap.data();
+        const record = returnSnap.data();
+        const now = Timestamp.now();
+        if (!record.itemSnapshot) tx.update(returnRef, { itemSnapshot: itemSnapshotFrom(post) });
+        if (!canMarkReturned(post)) return "already";
+        tx.update(postRef, {
+          status: "RETURNED", statusBeforeReturn: post.status,
+          returnedAt: record.verifiedAt || now, returnVerifiedBy: record.verifiedBy || req.admin.uid, updatedAt: now
+        });
+        return "closed";
+      });
+      if (outcome === "closed") summary.closed++;
+      else if (outcome === "already") summary.alreadyReturned++;
+      else summary.missingPost++;
+    }
+    await writeLog(req.admin, "RETURNS_RECONCILED", "return", "all", JSON.stringify(summary));
+    res.json({ ok: true, ...summary });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not reconcile returned items." }); }
+});
+
+async function buildChatSummariesExpress(uid, limitCount = 30) {
+  const chats = await adminDb.collection("chats").where("participantIds", "array-contains", uid).limit(limitCount).get();
+  const summaries = [];
+  for (const d of chats.docs) {
+    const chat = d.data();
+    const otherUid = (chat.participantIds || []).find(id => id !== uid) || "";
+    const [cardSnap, blockSnap] = await Promise.all([
+      otherUid ? adminDb.doc(`profile_cards/${otherUid}`).get() : Promise.resolve({ exists: false }),
+      otherUid ? adminDb.doc(`user_blocks/${uid}__${otherUid}`).get() : Promise.resolve({ exists: false })
+    ]);
+    summaries.push({
+      chatId: d.id, postId: chat.postId || "", postTitle: chat.postTitle || "Lost & Found conversation",
+      status: chat.status || "OPEN", otherUid,
+      displayName: cardSnap.exists ? (cardSnap.data().displayName || "Wapas Mila member") : "Wapas Mila member",
+      photoPath: cardSnap.exists ? (cardSnap.data().photoPath || "") : "",
+      unread: unreadCount(chat, uid), blockedByMe: blockSnap.exists,
+      lastMessagePreview: chat.lastMessagePreview || "Conversation started",
+      lastMessageAt: toMs(chat.lastMessageAt) || toMs(chat.updatedAt) || toMs(chat.createdAt)
+    });
+  }
+  return summaries.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+}
+
+async function recordChatReceiptsExpress(chatId, uid, { read }) {
+  const ref = adminDb.doc(`chats/${chatId}`);
+  await adminDb.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || !snap.data().participantIds?.includes(uid)) return;
+    const chat = snap.data();
+    const now = Timestamp.now();
+    const update = { lastDeliveredAt: { ...(chat.lastDeliveredAt || {}), [uid]: now } };
+    if (read) {
+      update.lastReadAt = { ...(chat.lastReadAt || {}), [uid]: now };
+      update.unread = { ...(chat.unread || {}), [uid]: 0 };
+    }
+    tx.update(ref, update);
+  });
+}
+
+app.get("/api/me/chats", requireApproved, async (req, res) => {
+  try {
+    const conversations = await buildChatSummariesExpress(req.member.uid);
+    for (const c of conversations.filter(item => item.unread > 0)) {
+      await recordChatReceiptsExpress(c.chatId, req.member.uid, { read: false }).catch(() => {});
+    }
+    res.json({ ok: true, conversations });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load your conversations." }); }
+});
+
+app.post("/api/chats/:chatId/read", requireApproved, async (req, res) => {
+  try {
+    const chat = await adminDb.doc(`chats/${req.params.chatId}`).get();
+    if (!chat.exists || !chat.data().participantIds?.includes(req.member.uid)) {
+      return res.status(403).json({ error: "You are not a participant in this chat." });
+    }
+    await recordChatReceiptsExpress(req.params.chatId, req.member.uid, { read: true });
+    res.json({ ok: true });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not update this conversation." }); }
+});
+
+app.post("/api/chats/:chatId/block", requireApproved, async (req, res) => {
+  try {
+    const chat = await adminDb.doc(`chats/${req.params.chatId}`).get();
+    if (!chat.exists || !chat.data().participantIds?.includes(req.member.uid)) {
+      return res.status(403).json({ error: "You are not a participant in this chat." });
+    }
+    const otherUid = chat.data().participantIds.find(id => id !== req.member.uid);
+    if (!otherUid) return res.status(400).json({ error: "Nobody to block in this conversation." });
+    const ref = adminDb.doc(`user_blocks/${req.member.uid}__${otherUid}`);
+    if (req.body?.blocked === false) {
+      await ref.delete();
+      return res.json({ ok: true, blocked: false });
+    }
+    await ref.set({ blockerId: req.member.uid, blockedId: otherUid, chatId: req.params.chatId, createdAt: Timestamp.now() });
+    res.json({ ok: true, blocked: true });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not update the block setting." }); }
+});
+
+app.get("/api/me/dashboard", requireApproved, async (req, res) => {
+  try {
+    const uid = req.member.uid;
+    const now = Timestamp.now();
+    const [postsSnap, notifSnap, returns, conversations, gallerySnap] = await Promise.all([
+      adminDb.collection("lost_found_posts").where("ownerId", "==", uid).limit(100).get(),
+      adminDb.collection("notifications").where("uid", "==", uid).orderBy("createdAt", "desc").limit(10).get(),
+      verifiedReturnsForExpress(uid),
+      buildChatSummariesExpress(uid),
+      adminDb.collection("lost_found_posts").where("status", "==", "APPROVED").where("expiryDate", ">", now).orderBy("expiryDate", "desc").orderBy("createdAt", "desc").limit(12).get()
+    ]);
+    const ownPosts = postsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const activePosts = ownPosts.filter(p => p.status === "PENDING" || isPubliclyVisiblePost(p, null)).length;
+    const totalLostPosts = ownPosts.filter(p => p.postType === "LOST" && p.status !== "REMOVED").length;
+    const totalFoundPosts = ownPosts.filter(p => p.postType === "FOUND" && p.status !== "REMOVED").length;
+    const pendingPosts = ownPosts.filter(p => p.status === "PENDING").length;
+    const profile = req.member.profile;
+    const activity = [
+      ...notifSnap.docs.map(d => ({ type: "NOTIFICATION", title: d.data().title || "Update", detail: d.data().message || "", at: toMs(d.data().createdAt) })),
+      ...ownPosts.map(p => ({ type: "POST", title: `${p.postType === "FOUND" ? "Found" : "Lost"} report: ${p.title || "Untitled"}`, detail: `Status ${p.status}`, at: toMs(p.updatedAt) || toMs(p.createdAt), href: p.status === "APPROVED" ? `post.html?id=${encodeURIComponent(p.id)}` : "" })),
+      ...returns.map(d => ({ type: "RETURN", title: `Return verified: ${d.data().itemSnapshot?.title || "item"}`, detail: "Recorded in your return history", at: toMs(d.data().verifiedAt) }))
+    ].sort((a, b) => b.at - a.at).slice(0, 10);
+    const visibleGallery = await filterPublicPosts(gallerySnap.docs);
+    res.json({
+      ok: true,
+      profile: {
+        fullName: profile.fullName || "", cityName: profile.cityName || "", province: profile.province || "",
+        country: profile.country || "Pakistan", cityId: profile.cityId || "",
+        mobile: profile.mobile || "", provider: profile.provider || "",
+        publicAlias: profile.publicAlias || "",
+        status: profile.status, email: req.member.email, photoPath: profile.profilePhotoPath || "",
+        memberSince: toMs(profile.createdAt), approvedAt: toMs(profile.statusUpdatedAt)
+      },
+      stats: {
+        activePosts, totalLostPosts, totalFoundPosts, pendingRequests: pendingPosts,
+        unreadMessages: conversations.reduce((s, c) => s + c.unread, 0),
+        returnedItems: returns.length, stars: Number(profile.monthlyStars || 0),
+        rewardsEarned: Number(profile.monthlyStars || 0), verifiedReturns: Number(profile.verifiedReturns || 0)
+      },
+      activity,
+      conversations: conversations.slice(0, 4),
+      gallery: visibleGallery.map(d => publicPost(d.id, d.data())).map(post => ({
+        id: post.id, postType: post.postType, title: post.title, cityName: post.cityName,
+        category: post.category, photoCount: post.photoCount,
+        photoUrl: post.photoCount > 0 ? `/api/public/posts/${encodeURIComponent(post.id)}/photos/0` : ""
+      }))
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load your dashboard." }); }
+});
+
+app.get("/api/me/rewards", requireApproved, async (req, res) => {
+  try {
+    const [prizesSnap, historySnap] = await Promise.all([
+      adminDb.collection("approved_rewards").where("uid", "==", req.member.uid).limit(100).get(),
+      adminDb.collection("reward_history").where("uid", "==", req.member.uid).limit(200).get()
+    ]);
+    const summary = heroSummary({
+      monthlyStars: req.member.profile.monthlyStars,
+      verifiedReturns: req.member.profile.verifiedReturns,
+      approvedPrizeCount: prizesSnap.size
+    });
+    res.json({
+      ok: true,
+      ...summary,
+      reputationScore: Number(req.member.profile.reputationScore ?? 100),
+      prizes: prizesSnap.docs.map(d => ({ id: d.id, month: d.data().month || "", stars: Number(d.data().stars || 0), approvedAt: toMs(d.data().approvedAt) })).sort((a, b) => b.approvedAt - a.approvedAt),
+      history: historySnap.docs.map(d => ({ id: d.id, stars: Number(d.data().stars || 0), month: d.data().month || "", postId: d.data().postId || "", at: toMs(d.data().createdAt) })).sort((a, b) => b.at - a.at)
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load your rewards." }); }
+});
+
+app.get("/api/home/showcase", async (_req, res) => {
+  if (!adminConfigured) {
+    return res.json({ ok: true, recentItems: [], returnStories: [], cities: [], stats: { activePosts: 0, verifiedReturns: 0, enabledCities: 0 }, unconfigured: true });
+  }
+  try {
+    const now = Timestamp.now();
+    const [postsSnap, returnsSnap, citiesSnap] = await Promise.all([
+      adminDb.collection("lost_found_posts").where("status", "==", "APPROVED").where("expiryDate", ">", now).orderBy("expiryDate", "desc").orderBy("createdAt", "desc").limit(24).get(),
+      adminDb.collection("returns").where("status", "==", "VERIFIED").limit(12).get(),
+      adminDb.collection("cities").where("enabled", "==", true).limit(100).get()
+    ]);
+    const visible = await filterPublicPosts(postsSnap.docs);
+    const recentItems = visible.slice(0, 8).map(d => {
+      const p = d.data();
+      return {
+        id: d.id, postType: p.postType || "LOST", title: p.title || "Item", category: p.category || "Other",
+        cityName: p.cityName || "", province: p.province || "", approximateLocation: p.approximateLocation || "",
+        eventDate: p.eventDate || "", publishedAt: toMs(p.publishedAt) || toMs(p.createdAt)
+      };
+    });
+    const returnStories = returnsSnap.docs.map(d => {
+      const r = d.data(), snap = r.itemSnapshot || {};
+      return { id: d.id, title: snap.title || "Returned item", postType: snap.postType || "FOUND", category: snap.category || "Item", cityName: snap.cityName || "", returnedAt: toMs(r.verifiedAt) };
+    }).sort((a, b) => b.returnedAt - a.returnedAt).slice(0, 6);
+    res.json({
+      ok: true,
+      recentItems,
+      returnStories,
+      cities: citiesSnap.docs.map(d => ({ id: d.id, name: d.data().name || "", province: d.data().province || "", country: d.data().country || "Pakistan" })),
+      stats: { activePosts: recentItems.length, verifiedReturns: returnsSnap.size, enabledCities: citiesSnap.size }
+    });
+  } catch {
+    res.json({ ok: true, recentItems: [], returnStories: [], cities: [], stats: { activePosts: 0, verifiedReturns: 0, enabledCities: 0 } });
+  }
+});
+
+app.put("/api/posts/:id", requireApproved, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
+    const ref = adminDb.doc(`lost_found_posts/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.member.uid) return res.status(404).json({ error: "Post not found." });
+    if (isReturnedPost(snap.data())) return res.status(409).json({ error: "Returned items cannot be edited." });
+    const body = req.body || {};
+    const title = cleanText(body.title, 5, 100);
+    const description = cleanText(body.description, 10, 1500);
+    const category = CATEGORIES.includes(body.category) ? body.category : null;
+    const cityName = cleanText(body.cityName, 2, 60);
+    const province = cleanText(body.province, 2, 60);
+    const approximateLocation = cleanText(body.approximateLocation, 3, 160);
+    const brand = cleanText(body.brand, 0, 60) || "";
+    const color = cleanText(body.color, 0, 40) || "";
+    const eventDate = String(body.eventDate || "");
+    if (!title || !description || !category || !cityName || !province || !approximateLocation
+        || !["LOST", "FOUND"].includes(body.postType) || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
+        || !Number.isFinite(Date.parse(eventDate)) || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
+      return res.status(400).json({ error: "Complete all required post fields with valid values." });
+    }
+    const publicText = [title, description, brand, color, cityName, province, approximateLocation].join(" ");
+    if (contactViolation(publicText) || suspiciousContent(publicText)) {
+      return res.status(400).json({ error: "Private contact details or suspicious content are not allowed in public posts." });
+    }
+    await ref.update({ postType: body.postType, title, description, category, brand, color, cityName, province, approximateLocation, eventDate, updatedAt: Timestamp.now() });
+    res.json({ ok: true });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not update your post." }); }
+});
+
+app.delete("/api/posts/:id", requireApproved, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
+    const ref = adminDb.doc(`lost_found_posts/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.member.uid) return res.status(404).json({ error: "Post not found." });
+    if (isReturnedPost(snap.data())) return res.status(409).json({ error: "Verified returned items stay in private history." });
+    await ref.update({ status: "REMOVED", removedByOwner: true, updatedAt: Timestamp.now() });
+    res.json({ ok: true });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not remove your post." }); }
+});
+
+app.post("/api/posts/:id/close", requireApproved, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
+    const ref = adminDb.doc(`lost_found_posts/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().ownerId !== req.member.uid) return res.status(404).json({ error: "Post not found." });
+    if (isReturnedPost(snap.data())) return res.status(409).json({ error: "This post is already marked returned." });
+    await ref.update({ status: "REMOVED", removedByOwner: true, closedReason: cleanText(req.body?.reason, 0, 120) || "OWNER_CLOSED", updatedAt: Timestamp.now() });
+    res.json({ ok: true });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not close your post." }); }
+});
+
+app.get("/api/admin/members", requireAdmin, async (req, res) => {
+  try {
+    const status = req.query.status;
+    let q = adminDb.collection("users");
+    if (["PENDING", "APPROVED", "REJECTED", "BLOCKED"].includes(status)) q = q.where("status", "==", status);
+    const snap = await q.limit(300).get();
+    const members = snap.docs.map(d => {
+      const u = d.data();
+      return {
+        uid: d.id, fullName: u.fullName || "", email: u.email || "", mobile: u.mobile || "",
+        cityName: u.cityName || "", province: u.province || "", country: u.country || "Pakistan",
+        status: u.status || "PENDING", role: u.role || "user", provider: u.provider || "",
+        verifiedReturns: Number(u.verifiedReturns || 0), monthlyStars: Number(u.monthlyStars || 0),
+        warningCount: Number(u.warningCount || 0), reputationScore: Number(u.reputationScore ?? 100),
+        rejectionReason: u.rejectionReason || "", infoRequested: u.infoRequested === true, infoRequestedReason: u.infoRequestedReason || "",
+        createdAt: toMs(u.createdAt), statusUpdatedAt: toMs(u.statusUpdatedAt)
+      };
+    }).sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ ok: true, members });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load members." }); }
+});
+
+app.get("/api/admin/members/:uid", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.uid)) return res.status(404).json({ error: "Member not found." });
+    const uSnap = await adminDb.doc(`users/${req.params.uid}`).get();
+    if (!uSnap.exists) return res.status(404).json({ error: "Member not found." });
+    const u = uSnap.data();
+    const [postsSnap, warningsSnap, reviewsSnap] = await Promise.all([
+      adminDb.collection("lost_found_posts").where("ownerId", "==", req.params.uid).limit(50).get(),
+      adminDb.collection("warnings").where("uid", "==", req.params.uid).limit(20).get(),
+      adminDb.collection(REVIEW_COLLECTION).where("uid", "==", req.params.uid).limit(10).get()
+    ]);
+    res.json({
+      ok: true,
+      member: {
+        uid: req.params.uid, fullName: u.fullName || "", email: u.email || "", mobile: u.mobile || "",
+        cityName: u.cityName || "", province: u.province || "", country: u.country || "",
+        status: u.status || "", role: u.role || "user", provider: u.provider || "",
+        verifiedReturns: Number(u.verifiedReturns || 0), monthlyStars: Number(u.monthlyStars || 0),
+        warningCount: Number(u.warningCount || 0), reputationScore: Number(u.reputationScore ?? 100),
+        rejectionReason: u.rejectionReason || "", infoRequested: u.infoRequested === true, infoRequestedReason: u.infoRequestedReason || "",
+        createdAt: toMs(u.createdAt), statusUpdatedAt: toMs(u.statusUpdatedAt)
+      },
+      posts: postsSnap.docs.map(p => ({ id: p.id, title: p.data().title, postType: p.data().postType, status: p.data().status, cityName: p.data().cityName, createdAt: toMs(p.data().createdAt) })),
+      warnings: warningsSnap.docs.map(w => ({ id: w.id, type: w.data().type, text: w.data().text, createdAt: toMs(w.data().createdAt) })),
+      reviews: reviewsSnap.docs.map(r => memberReviewView(r.id, r.data()))
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load member details." }); }
+});
+
+app.post("/api/admin/notifications", requireAdmin, async (req, res) => {
+  try {
+    const title = cleanText(req.body?.title, 3, 100);
+    const message = cleanText(req.body?.message, 5, 500);
+    const uid = cleanText(req.body?.uid, 0, 128) || "";
+    if (!title || !message) return res.status(400).json({ error: "Title and message are required." });
+    const now = Timestamp.now();
+    if (uid) {
+      await adminDb.collection("notifications").add({ uid, type: "ADMIN_NOTICE", title, message, read: false, createdAt: now });
+      await writeLog(req.admin, "ADMIN_NOTIFICATION_SENT", "user", uid, title);
+      return res.json({ ok: true, sent: 1 });
+    }
+    const targetStatus = ["APPROVED", "PENDING"].includes(req.body?.targetStatus) ? req.body.targetStatus : "APPROVED";
+    const usersSnap = await adminDb.collection("users").where("status", "==", targetStatus).limit(200).get();
+    await Promise.all(usersSnap.docs.map(d => adminDb.collection("notifications").add({
+      uid: d.id, type: "ADMIN_BROADCAST", title, message, read: false, createdAt: now
+    })));
+    await writeLog(req.admin, "ADMIN_BROADCAST_SENT", "users", targetStatus, `${title} (${usersSnap.size})`);
+    res.json({ ok: true, sent: usersSnap.size });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not send notification." }); }
+});
+
+// ---------- Contact Us (Salman Ghani: Admin Dashboard + Gmail) ----------
+const CONTACT_COLLECTION = "contact_messages";
+const DEFAULT_CONTACT_EMAIL = "salmanghania32@gmail.com";
+const escapeHtmlText = value => String(value ?? "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;")
+  .replace(/'/g, "&#39;");
+
+async function requireSignedIn(req, res, next) {
+  try {
+    const decoded = await adminAuth.verifyIdToken(bearer(req), true);
+    const snap = await adminDb.doc("users/" + decoded.uid).get().catch(() => null);
+    const profile = snap && snap.exists ? snap.data() : null;
+    req.authUser = {
+      uid: decoded.uid,
+      email: decoded.email || profile?.email || "",
+      displayName: profile?.fullName || decoded.name || decoded.email || "Wapas Mila Member",
+      profile
+    };
+    next();
+  } catch {
+    res.status(401).json({ error: "Please sign in first." });
+  }
+}
+
+app.post("/api/contact", requireSignedIn, async (req, res) => {
+  try {
+    const subject = cleanText(req.body?.subject, 3, 120);
+    const message = cleanText(req.body?.message, 10, 2000);
+    const category = cleanText(req.body?.category, 2, 60) || "General Inquiry";
+    if (!subject || !message) {
+      return res.status(400).json({ error: "Please enter a subject (3+ chars) and message (10+ chars)." });
+    }
+    const recipientEmail = OWNER_EMAIL || DEFAULT_CONTACT_EMAIL;
+    const now = Timestamp.now();
+    const record = {
+      uid: req.authUser.uid,
+      senderName: String(req.authUser.displayName || "").slice(0, 100),
+      senderEmail: String(req.authUser.email || "").slice(0, 254),
+      accountStatus: String(req.authUser.profile?.status || "USER").slice(0, 30),
+      category,
+      subject,
+      message,
+      recipientName: "Salman Ghani",
+      recipientEmail,
+      status: "NEW",
+      emailStatus: "ADMIN_DASHBOARD_ONLY",
+      createdAt: now,
+      updatedAt: now
+    };
+    const docRef = await adminDb.collection(CONTACT_COLLECTION).add(record);
+    let emailSent = false;
+    if (mailTransport && EMAIL_FROM) {
+      try {
+        await mailTransport.sendMail({
+          from: EMAIL_FROM,
+          to: recipientEmail,
+          replyTo: record.senderEmail || undefined,
+          subject: `[Wapas Mila Contact] ${subject}`,
+          text: `From: ${record.senderName} (${record.senderEmail})\nStatus: ${record.accountStatus}\nTopic: ${category}\n\n${message}`,
+          html: `<p><strong>From:</strong> ${escapeHtmlText(record.senderName)} (${escapeHtmlText(record.senderEmail)})</p>` +
+            `<p><strong>Account Status:</strong> ${escapeHtmlText(record.accountStatus)}<br><strong>Topic:</strong> ${escapeHtmlText(category)}</p>` +
+            `<p>${escapeHtmlText(message).replace(/\n/g, "<br>")}</p>`
+        });
+        emailSent = true;
+        await docRef.update({ emailStatus: "SENT", updatedAt: Timestamp.now() });
+      } catch (mailError) {
+        console.warn("Contact Us email failed, saved to Admin Dashboard:", mailError.message);
+        await docRef.update({ emailStatus: "FAILED", updatedAt: Timestamp.now() }).catch(() => {});
+      }
+    }
+    res.status(201).json({ ok: true, id: docRef.id, emailSent, recipientEmail });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not submit your message." }); }
+});
+
+app.get("/api/admin/contact-messages", requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb.collection(CONTACT_COLLECTION).orderBy("createdAt", "desc").limit(100).get();
+    res.json({
+      ok: true,
+      messages: snap.docs.map(d => {
+        const m = d.data();
+        return {
+          id: d.id,
+          uid: m.uid || "",
+          senderName: m.senderName || "",
+          senderEmail: m.senderEmail || "",
+          accountStatus: m.accountStatus || "USER",
+          category: m.category || "General",
+          subject: m.subject || "",
+          message: m.message || "",
+          recipientEmail: m.recipientEmail || DEFAULT_CONTACT_EMAIL,
+          status: m.status || "NEW",
+          emailStatus: m.emailStatus || "ADMIN_DASHBOARD_ONLY",
+          adminReply: m.adminReply || "",
+          createdAt: toMs(m.createdAt),
+          repliedAt: toMs(m.repliedAt)
+        };
+      })
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load contact messages." }); }
+});
+
+app.post("/api/admin/contact-messages/:id/reply", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return res.status(400).json({ error: "Invalid message id." });
+    const reply = cleanText(req.body?.reply, 3, 1000);
+    const status = req.body?.status === "RESOLVED" ? "RESOLVED" : "REPLIED";
+    if (!reply) return res.status(400).json({ error: "Please write a reply message." });
+    const ref = adminDb.doc(`${CONTACT_COLLECTION}/${id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Message not found." });
+    const msg = snap.data();
+    const now = Timestamp.now();
+    await ref.update({ adminReply: reply, status, repliedBy: req.admin.uid, repliedAt: now, updatedAt: now });
+    if (msg.uid) {
+      await adminDb.collection("notifications").add({
+        uid: msg.uid, type: "CONTACT_REPLY", title: `Reply from Salman Ghani: ${msg.subject || "Support"}`,
+        message: reply, read: false, createdAt: now
+      });
+    }
+    if (mailTransport && EMAIL_FROM && msg.senderEmail) {
+      mailTransport.sendMail({
+        from: EMAIL_FROM,
+        to: msg.senderEmail,
+        subject: `Re: ${msg.subject || "Wapas Mila Support"}`,
+        text: `Salman Ghani (Wapas Mila Admin) replied to your message:\n\n${reply}`
+      }).catch(() => {});
+    }
+    await writeLog(req.admin, "CONTACT_MESSAGE_REPLIED", "contact_message", id, `${status}: ${msg.senderEmail || msg.uid}`);
+    res.json({ ok: true, status });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not save reply." }); }
+});
+
 // ---------- website files ----------
 app.use(express.static(path.join(__dirname, "..", "public")));
 
 if (!process.env.VERCEL) {
-  app.listen(PORT, () => {
-    console.log(`\nWapas Mila is running:  http://localhost:${PORT}`);
-    console.log(`Admin panel:            http://localhost:${PORT}/admin.html\n`);
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`\nWapas Mila is running:  http://0.0.0.0:${PORT}`);
+    console.log(`Admin panel:            http://0.0.0.0:${PORT}/admin.html\n`);
   });
 }
 

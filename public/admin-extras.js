@@ -1,10 +1,11 @@
-// Admin additions: account review requests, returned-item records, e-mail delivery tracking,
-// and member warning history. All data comes from Admin-only Worker routes.
-export function createAdminExtras({ api, h, toast, apiBase, getToken }) {
+// Admin additions: account review requests (with inline approve/reject/info actions),
+// returned-item records, e-mail delivery tracking, and member warning history.
+export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDecision }) {
   const $ = selector => document.querySelector(selector);
   const when = ms => (ms ? new Date(ms).toLocaleString() : "-");
   const cell = (...kids) => h("td", {}, ...kids);
   const rows = (body, items, build, emptyText, cols) => {
+    if (!body) return;
     body.replaceChildren(...(items.length ? items.map(build)
       : [h("tr", {}, h("td", { colspan: String(cols), class: "hint" }, emptyText))]));
   };
@@ -14,7 +15,8 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken }) {
     const { requests } = await api("/review-requests");
     rows($("#reviewBody"), requests, request => {
       const thread = h("div", {}, h("div", {}, request.message || "(no message)"),
-        ...request.replies.map(reply => h("div", { class: "hint" }, `Admin: ${reply.message}`)));
+        ...request.replies.map(reply => h("div", { class: "hint" },
+          `${reply.from === "MEMBER" ? "Member" : "Admin"}: ${reply.message}`)));
       const reply = h("textarea", { rows: "2", maxlength: "1000", placeholder: "Reply to the member" });
       const send = status => async () => {
         try {
@@ -23,13 +25,21 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken }) {
           await loadReviews();
         } catch (error) { toast(error.message, true); }
       };
+      const accountBtns = h("div", { class: "acts", style: "margin-top:6px" },
+        h("button", { class: "btn btn-sm", type: "button", onclick: () => onUserDecision?.({ uid: request.uid, fullName: request.fullName, email: request.email }, "approve") }, "Approve account"),
+        h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => onUserDecision?.({ uid: request.uid, fullName: request.fullName, email: request.email }, "request-info") }, "Request info"),
+        h("button", { class: "btn btn-sm btn-warn", type: "button", onclick: () => onUserDecision?.({ uid: request.uid, fullName: request.fullName, email: request.email }, "reject") }, "Reject account")
+      );
       return h("tr", {}, cell(h("b", {}, request.fullName || "-"), h("div", { class: "hint" }, request.email),
         h("div", { class: "hint" }, request.emailVerified ? "Email verified" : "Email NOT verified")),
         cell(when(request.createdAt)), cell(h("span", { class: "badge" }, request.status)), cell(thread),
-        cell(request.status === "RESOLVED" ? h("span", { class: "hint" }, "Closed") : h("div", {}, reply,
-          h("div", { class: "acts" },
-            h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: send("IN_REVIEW") }, "Reply: in review"),
-            h("button", { class: "btn btn-sm", type: "button", onclick: send("RESOLVED") }, "Reply & resolve")))));
+        cell(request.status === "RESOLVED"
+          ? h("span", { class: "hint" }, "Closed")
+          : h("div", {}, reply,
+            h("div", { class: "acts", style: "margin-top:6px" },
+              h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: send("IN_REVIEW") }, "Reply: in review"),
+              h("button", { class: "btn btn-sm", type: "button", onclick: send("RESOLVED") }, "Reply & resolve")),
+            accountBtns)));
     }, "No account review requests.", 5);
   }
 
@@ -75,6 +85,37 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken }) {
       cell(warning.type || "-"), cell(when(warning.createdAt))), "No warnings recorded.", 5);
   }
 
+  // ----- contact us messages -----
+  async function loadContactMessages() {
+    const { messages } = await api("/contact-messages");
+    rows($("#contactMessagesBody"), messages, msg => {
+      const replyInput = h("textarea", { rows: "2", maxlength: "1000", placeholder: "Reply to sender (notifies user in-app)" });
+      const sendReply = status => async () => {
+        const reply = replyInput.value.trim();
+        if (reply.length < 3) return toast("Write a short reply first (3+ characters).", true);
+        try {
+          await api(`/contact-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { status, reply });
+          toast("Reply saved and member notified.");
+          await loadContactMessages();
+        } catch (error) { toast(error.message, true); }
+      };
+      const mailtoHref = `mailto:${encodeURIComponent(msg.senderEmail || "")}?subject=${encodeURIComponent(`Re: ${msg.subject || "Wapas Mila Support"}`)}`;
+      return h("tr", {},
+        cell(h("b", {}, msg.senderName || "Member"), h("div", { class: "hint" }, msg.senderEmail || "-"),
+          h("span", { class: "badge" }, msg.accountStatus || "USER"), h("div", { class: "hint" }, when(msg.createdAt))),
+        cell(h("b", {}, msg.subject || "-"), h("div", { class: "hint" }, msg.category || "General"),
+          h("div", { class: "hint" }, msg.status || "NEW")),
+        cell(h("div", {}, msg.message || "-"),
+          msg.adminReply ? h("div", { class: "hint", style: "margin-top:6px" }, `Admin reply: ${msg.adminReply}`) : null),
+        cell(h("span", { class: `badge ${msg.emailStatus === "SENT" ? "badge-APPROVED" : ""}` }, msg.emailStatus || "SAVED")),
+        cell(h("div", {}, replyInput,
+          h("div", { class: "acts", style: "margin-top:6px" },
+            h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: sendReply("REPLIED") }, "Reply"),
+            h("button", { class: "btn btn-sm", type: "button", onclick: sendReply("RESOLVED") }, "Reply & Resolve"),
+            msg.senderEmail ? h("a", { class: "btn btn-sm btn-outline", href: mailtoHref }, "Reply via Gmail") : null))));
+    }, "No Contact Us messages yet.", 5);
+  }
+
   async function reconcile() {
     if (!confirm("Close out previously verified returns that are still public? This is safe to repeat.")) return;
     try {
@@ -85,6 +126,8 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken }) {
   }
   $("#reconcileBtn")?.addEventListener("click", reconcile);
 
-  const loadAll = () => Promise.all([loadReviews(), loadReturned(), loadEmails(), loadWarnings()].map(p => p.catch(e => toast(e.message, true))));
-  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings };
+  const loadAll = () => Promise.all([
+    loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages()
+  ].map(p => p.catch(e => toast(e.message, true))));
+  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages };
 }

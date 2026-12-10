@@ -34,16 +34,20 @@ onAuthStateChanged(auth, async user => {
   currentUser = user;
   const nav = $("#navLinks");
   nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a>';
-  if (user) {
-    nav.insertAdjacentHTML("beforeend", '<a href="profile.html">My Account</a><a href="chat.html">Chat</a>');
-    try {
-      profile = await getProfile(user.uid);
-    } catch {
-      profile = null;
-      notice("Could not verify your account. Refresh and try again.", "error");
-    }
-  } else {
-    nav.insertAdjacentHTML("beforeend", '<a class="btn btn-outline btn-sm" href="login.html">Login</a><a class="btn btn-sm" href="signup.html">Sign up</a>');
+  if (!user) {
+    location.href = "login.html?next=" + encodeURIComponent("lost-found.html" + location.search);
+    return;
+  }
+  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">Member Workspace</a><a href="chat.html">Chat</a>');
+  try {
+    profile = await getProfile(user.uid);
+  } catch {
+    profile = null;
+    notice("Could not verify your account. Refresh and try again.", "error");
+  }
+  if (profile?.status === "PENDING") {
+    location.href = "pending.html";
+    return;
   }
   $("#submitPostCard").hidden = !canAccess(user, profile);
   if (new URLSearchParams(location.search).get("create") === "1") {
@@ -60,15 +64,18 @@ onAuthStateChanged(auth, async user => {
 
 async function loadPosts() {
   if (!configured) return notice("Firebase is not configured yet.", "warn");
-  // Browsing/searching member posts requires an approved, email-verified account.
-  // The API must enforce the same rule server-side; this is the matching UI gate.
   if (!canAccess(currentUser, profile)) {
     const box = $("#postList");
+    const isPending = profile?.status === "PENDING";
     if (box) box.innerHTML = `<section class="search-auth-gate">
-      <span class="gate-mark" aria-hidden="true">⌕</span>
-      <h2>Sign in to search posts</h2>
-      <p>Wapas Mila search is available to approved, email-verified members. Create an account or log in to continue.</p>
-      <div class="gate-actions"><a class="btn" href="login.html">Log in</a><a class="btn btn-outline" href="signup.html">Create account</a></div>
+      <span class="gate-mark" aria-hidden="true">${isPending ? "⏳" : "🔒"}</span>
+      <h2>${isPending ? "Account Pending Approval" : "Approved Member Access Required"}</h2>
+      <p>${isPending
+        ? "Your account is currently awaiting Admin approval. Check your approval status or request an Admin review."
+        : "Lost & Found browsing is available to approved, email-verified members."}</p>
+      <div class="gate-actions">${isPending
+        ? '<a class="btn" href="pending.html">Open Approval Status</a>'
+        : '<a class="btn" href="profile.html">Check Account Status</a><a class="btn btn-outline" href="login.html">Log in</a>'}</div>
     </section>`;
     return;
   }

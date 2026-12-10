@@ -72,15 +72,23 @@ async function loadPost() {
 
 onAuthStateChanged(auth, async user => {
   currentUser = user;
+  if (!user) {
+    location.href = "login.html?next=" + encodeURIComponent("post.html" + location.search);
+    return;
+  }
   try {
-    profile = user ? await getProfile(user.uid) : null;
+    profile = await getProfile(user.uid);
   } catch {
     profile = null;
     notice("Could not verify your account. Refresh and try again before starting a chat.", "error");
+    return;
   }
-  const allowed = canAccess(user, profile);
-  $("#startChat").hidden = !allowed || $("#postDetails").hidden;
-  $("#reportPost").hidden = !allowed || $("#postDetails").hidden;
+  if (!profile) { location.href = "signup.html?complete=1"; return; }
+  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+  if (!canAccess(user, profile)) { location.href = "profile.html"; return; }
+  $("#startChat").hidden = false;
+  $("#reportPost").hidden = false;
+  loadPost();
 });
 
 $("#startChat").addEventListener("click", async () => {
@@ -104,5 +112,3 @@ $("#reportPost").addEventListener("click", async () => {
     notice(error.message, "error");
   }
 });
-
-loadPost();

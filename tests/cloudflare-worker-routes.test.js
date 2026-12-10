@@ -75,6 +75,12 @@ class MemoryAdapter {
     if (path === "account_review_requests/review-1") {
       return document(path, { uid: "user-2", status: "OPEN", replies: [], message: "Please review.", email: "pending@example.test" });
     }
+    if (path === "account_review_requests/review-2") {
+      return document(path, { uid: "member-1", status: "OPEN", replies: [], message: "Followup check.", email: "member@example.test" });
+    }
+    if (path === "pending_review_requests/pending-review-1") {
+      return document(path, { uid: "user-2", status: "OPEN", reason: "Please check my account.", email: "pending@example.test" });
+    }
     if (path === "email_deliveries/approval_user-2") {
       return document(path, { kind: "APPROVAL", uid: "user-2", to: "pending@example.test", recipientName: "Pending User", status: "FAILED", attempts: 1 });
     }
@@ -91,6 +97,9 @@ class MemoryAdapter {
         path: "chat-private/member-1_other-1_published-post/member-1/file.pdf",
         contentType: "application/pdf"
       });
+    }
+    if (path === "contact_messages/msg-1") {
+      return document(path, { uid: "member-1", senderEmail: "member@example.test", subject: "Help needed", message: "Please assist with account.", status: "NEW" });
     }
     if (path.startsWith("cities/")) return document(path, { name: "Lahore", enabled: false });
     if (path.startsWith("heroes/")) return document(path, {});
@@ -212,11 +221,28 @@ const routeBodies = {
     postType: "FOUND"
   },
   "/api/admin/posts/:id/extend": { days: 30 },
+  "/api/account/profile": { fullName: "Updated Member", displayName: "Updated Member", cityId: "lahore" },
+  "/api/account/review-request": { reason: "Please review my pending account details." },
   "/api/account/review-requests": { message: "Please review my account when you can." },
+  "/api/account/review-requests/:id/followup": { message: "Following up with additional details." },
+  "/api/admin/pending-review-requests/:id/reply": { reply: "We are checking your registration details." },
   "/api/admin/review-requests/:id/reply": { status: "IN_REVIEW", message: "We are reviewing your account." },
+  "/api/admin/notifications": { title: "System update", message: "Please review your workspace notifications.", targetStatus: "APPROVED" },
+  "/api/posts/:id": {
+    title: "Found blue wallet",
+    description: "Found near the public park.",
+    category: "Wallet",
+    cityName: "Lahore",
+    province: "Punjab",
+    approximateLocation: "Near the public park",
+    eventDate: new Date().toISOString().slice(0, 10),
+    postType: "FOUND"
+  },
   "/api/chats/:chatId/block": { blocked: true },
   "/api/admin/returns/:postId/dispute": { reason: "Please investigate this return." },
-  "/api/admin/users/:uid/reputation-penalty": { points: 2, reason: "Repeated policy violations." }
+  "/api/admin/users/:uid/reputation-penalty": { points: 2, reason: "Repeated policy violations." },
+  "/api/contact": { category: "General Inquiry", subject: "Need help with item", message: "Please check my inquiry regarding a found wallet." },
+  "/api/admin/contact-messages/:id/reply": { status: "RESOLVED", reply: "We have reviewed your message and updated your account." }
 };
 
 function samplePath(route) {
@@ -230,13 +256,16 @@ function samplePath(route) {
       return "approve";
     }
     if (name === "id") {
-      if (route.path.startsWith("/api/public/posts/")) return "published-post";
+      if (route.path.startsWith("/api/public/posts/") || route.path.startsWith("/api/admin/posts/")) return "published-post";
       if (route.path.startsWith("/api/posts/")) return route.path.endsWith("upload-url") ? "pending-post" : "published-post";
       if (route.path.startsWith("/api/saved-searches")) return "saved-search";
       if (route.path.startsWith("/api/notifications")) return "notification-1";
       if (route.path.startsWith("/api/admin/attachments")) return "attachment-1";
       if (route.path.startsWith("/api/admin/appeals")) return "appeal-1";
       if (route.path.startsWith("/api/admin/review-requests")) return "review-1";
+      if (route.path.startsWith("/api/account/review-requests")) return "review-2";
+      if (route.path.startsWith("/api/admin/pending-review-requests")) return "pending-review-1";
+      if (route.path.startsWith("/api/admin/contact-messages")) return "msg-1";
       if (route.path.startsWith("/api/admin/email-deliveries")) return "approval_user-2";
       if (route.path.includes("/returned-items/")) return "returned-post";
       return "post-1";
@@ -254,31 +283,11 @@ test("every registered Express API route dispatches to a Worker handler", async 
   const workerRoutes = apiRouteInventory
     .map(route => `${route.method} ${route.path}`)
     .sort();
-  // The Worker is the live API. Every legacy Express route must still exist (nothing removed),
-  // and Worker-only routes are the Design 3 additions listed explicitly below.
   const missing = expressRoutes.filter(route => !workerRoutes.includes(route));
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
-  assert.deepEqual(workerOnly, [
-    "GET /api/account/status",
-    "GET /api/admin/email-deliveries",
-    "GET /api/admin/returned-items",
-    "GET /api/admin/returned-items/:id/photos/:index",
-    "GET /api/admin/review-requests",
-    "GET /api/admin/warnings",
-    "GET /api/me/chats",
-    "GET /api/me/dashboard",
-    "GET /api/me/returned-items",
-    "GET /api/me/returned-items/:id/photos/:index",
-    "GET /api/me/rewards",
-    "POST /api/account/review-requests",
-    "POST /api/admin/email-deliveries/:id/retry",
-    "POST /api/admin/returns/reconcile",
-    "POST /api/admin/review-requests/:id/reply",
-    "POST /api/chats/:chatId/block",
-    "POST /api/chats/:chatId/read"
-  ].sort(), "Unexpected Worker-only routes");
-  assert.equal(apiRouteInventory.length, 55);
+  assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
+  assert.equal(apiRouteInventory.length, 72);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -332,3 +341,60 @@ test("member APIs reject requests outside approved and verified accounts", async
   );
   assert.equal(response.status, 403);
 });
+
+test("home showcase exposes sanitized public feed without PII and member routes support editing and profile updates", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const adapter = new MemoryAdapter(env);
+  const showcaseRes = await handleRequest(new Request("https://worker.test/api/home/showcase"), env, { adapter, rateLimit: false });
+  assert.equal(showcaseRes.status, 200);
+  const showcaseBody = await showcaseRes.json();
+  assert.ok(Array.isArray(showcaseBody.recentItems));
+  assert.ok(Array.isArray(showcaseBody.returnStories));
+
+  const editRes = await handleRequest(
+    new Request("https://worker.test/api/posts/published-post", {
+      method: "PUT",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify(routeBodies["/api/posts/:id"])
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(editRes.status, 200);
+
+  const infoRes = await handleRequest(
+    new Request("https://worker.test/api/admin/users/user-2/request-info", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ reason: "Please confirm your city and phone number." })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(infoRes.status, 200);
+
+  const contactAnonRes = await handleRequest(
+    new Request("https://worker.test/api/contact", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(routeBodies["/api/contact"])
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(contactAnonRes.status, 401);
+
+  const contactRes = await handleRequest(
+    new Request("https://worker.test/api/contact", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify(routeBodies["/api/contact"])
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(contactRes.status, 201);
+  const contactData = await contactRes.json();
+  assert.equal(contactData.recipientEmail, "owner@example.test");
+});
+

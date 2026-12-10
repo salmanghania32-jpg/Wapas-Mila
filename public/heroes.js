@@ -1,11 +1,30 @@
-import { db, configured } from "./firebase-config.js";
+import { auth, db, configured } from "./firebase-config.js";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getProfile, canAccess } from "./auth.js";
 import "./pwa.js";
 import "./i18n.js";
 
 const $ = s => document.querySelector(s);
 const nav = $("#navLinks");
-nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a><a class="btn btn-outline btn-sm" href="login.html">Login</a>';
+
+onAuthStateChanged(auth, async user => {
+  if (!user) {
+    location.href = "login.html?next=" + encodeURIComponent("heroes.html");
+    return;
+  }
+  const profile = await getProfile(user.uid).catch(() => null);
+  if (profile?.status === "PENDING") {
+    location.href = "pending.html";
+    return;
+  }
+  if (!canAccess(user, profile)) {
+    location.href = "profile.html";
+    return;
+  }
+  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a><a href="workspace.html">Member Workspace</a>';
+  loadHeroes();
+});
 
 async function loadHeroes() {
   if (!configured) return;
@@ -27,4 +46,3 @@ async function loadHeroes() {
     $("#heroMsg").textContent = "Heroes are shown after the first verified return.";
   }
 }
-loadHeroes();

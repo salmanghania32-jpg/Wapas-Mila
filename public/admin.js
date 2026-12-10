@@ -4,22 +4,74 @@
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
 import { createAdminExtras } from "./admin-extras.js";
 import {
-  onAuthStateChanged, signInWithEmailAndPassword, signOut
+  onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider,
+  sendPasswordResetEmail, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   collection, doc, getDoc, getDocs, getCountFromServer, query, where, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { PROVINCES, COUNTRY } from "./cities.js";
+import { uploadProfilePhoto, readProfilePhoto, deleteProfilePhoto } from "./profile-photos.js";
 import "./i18n.js";
 
 const $ = s => document.querySelector(s);
 const views = { signin: $("#viewSignin"), code: $("#viewCode"), dash: $("#viewDash") };
-const showView = n => Object.entries(views).forEach(([k, v]) => (v.hidden = k !== n));
+const showView = n => Object.entries(views).forEach(([k, v]) => { if (v) v.hidden = k !== n; });
 let currentUser = null, lockTimer = null, cities = [], editingCityId = null;
 let overviewExportRows = [];
+let currentUnlockUntil = 0;
+const photoUrlCache = new Map();
+
+function initialsFor(name, email) {
+  const src = String(name || email || "WM").trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  return (parts.length >= 2 ? parts[0][0] + parts[1][0] : src.slice(0, 2)).toUpperCase();
+}
+
+async function resolveStoredPhotoUrl(cacheKey, loader) {
+  if (photoUrlCache.has(cacheKey)) return photoUrlCache.get(cacheKey);
+  const promise = Promise.resolve().then(loader)
+    .then(blob => (blob ? URL.createObjectURL(blob) : null))
+    .catch(() => null);
+  photoUrlCache.set(cacheKey, promise);
+  return promise;
+}
+
+function renderAvatarEl(el, { uid, path, name, email, photoURL } = {}) {
+  if (!el) return;
+  el.replaceChildren(document.createTextNode(initialsFor(name, email)));
+  const storagePath = path || (uid ? `profile-photos/${uid}/avatar.jpg` : "");
+  if (storagePath) {
+    resolveStoredPhotoUrl("avatar:" + storagePath, () => readProfilePhoto(storagePath)).then(url => {
+      if (url) {
+        el.replaceChildren(h("img", { src: url, alt: `${name || "User"} photo` }));
+      } else if (photoURL) {
+        el.replaceChildren(h("img", { src: photoURL, alt: `${name || "User"} photo` }));
+      }
+    });
+  } else if (photoURL) {
+    el.replaceChildren(h("img", { src: photoURL, alt: `${name || "User"} photo` }));
+  }
+}
+
+async function refreshAdminAvatars() {
+  if (!currentUser) return;
+  let adminDoc = null;
+  try { adminDoc = (await getDoc(doc(db, "users", currentUser.uid))).data() || null; } catch { /* ignore */ }
+  const displayName = adminDoc?.fullName || currentUser.displayName || "Salman Ghani";
+  const path = adminDoc?.profilePhotoPath || adminDoc?.photoPath || `profile-photos/${currentUser.uid}/avatar.jpg`;
+  if ($("#adminTopName")) $("#adminTopName").textContent = displayName;
+  if ($("#adminSideName")) $("#adminSideName").textContent = displayName;
+  if ($("#adminTopEmail")) $("#adminTopEmail").textContent = currentUser.email || ADMIN_OWNER_EMAIL;
+  const info = { uid: currentUser.uid, path, name: displayName, email: currentUser.email, photoURL: currentUser.photoURL };
+  renderAvatarEl($("#adminTopAvatar"), info);
+  renderAvatarEl($("#adminSideAvatar"), info);
+  renderAvatarEl($("#adminAccountAvatar"), info);
+}
 
 function renderPagination(containerId, page, total, onChange) {
   const box = $("#" + containerId);
+  if (!box) return;
   box.replaceChildren();
   if (!total) return;
   const pageSize = 25;
@@ -54,15 +106,20 @@ function downloadCsv(filename, rows) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function notice(el, msg, type = "info") { el.className = "alert alert-" + type; el.textContent = msg; el.hidden = false; }
+function notice(el, msg, type = "info") { if (!el) return; el.className = "alert alert-" + type; el.textContent = msg; el.hidden = false; }
 function toast(msg, err = false) {
   const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
   document.body.append(t); setTimeout(() => t.remove(), 3500);
 }
-const fmtDate = ts => (ts?.toDate ? ts.toDate().toLocaleString() : "-");
-const badge = s => h("span", { class: "badge badge-" + s }, s);
+const fmtDate = ts => {
+  if (!ts) return "-";
+  if (typeof ts === "number") return new Date(ts).toLocaleString();
+  return ts.toDate ? ts.toDate().toLocaleString() : "-";
+};
+const badge = s => h("span", { class: "badge badge-" + (s || "PENDING") }, s || "UNKNOWN");
 
 async function api(path, method = "GET", body) {
+  if (!currentUser) throw new Error("Please sign in first.");
   const token = await currentUser.getIdToken();
   const r = await fetch(`${API_BASE}/api/admin${path}`, {
     method, headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
@@ -73,30 +130,92 @@ async function api(path, method = "GET", body) {
   return data;
 }
 
-const extras = createAdminExtras({ api, h, toast, apiBase: API_BASE, getToken: () => currentUser.getIdToken() });
+const extras = createAdminExtras({
+  api, h, toast, apiBase: API_BASE,
+  getToken: () => currentUser.getIdToken(),
+  onUserDecision: (u, action) => userAction(u, action)
+});
 
 function adminError(e) {
   const map = {
     "auth/invalid-credential": "Wrong email or password.", "auth/wrong-password": "Wrong email or password.",
-    "auth/user-not-found": "Wrong email or password.", "auth/too-many-requests": "Too many attempts. Wait a few minutes."
+    "auth/user-not-found": "Wrong email or password.", "auth/too-many-requests": "Too many attempts. Wait a few minutes.",
+    "auth/popup-closed-by-user": "Google sign-in window was closed."
   };
   return map[e?.code] || e?.message || "Something went wrong.";
 }
 
-// ---------- sign-in ----------
+// ---------- sign-in & strict admin identity check ----------
+const ADMIN_OWNER_EMAIL = "salmanghania32@gmail.com";
+
+$("#adminPassToggle")?.addEventListener("click", () => {
+  const input = $("#aPass");
+  const btn = $("#adminPassToggle");
+  if (!input || !btn) return;
+  const reveal = input.type === "password";
+  input.type = reveal ? "text" : "password";
+  btn.textContent = reveal ? "Hide" : "Show";
+  btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+});
+
+$("#adminForgotLink")?.addEventListener("click", () => {
+  const box = $("#adminForgotBox");
+  if (!box) return;
+  box.hidden = !box.hidden;
+  if ($("#adminResetEmail")) $("#adminResetEmail").value = $("#aEmail")?.value.trim() || ADMIN_OWNER_EMAIL;
+});
+
+$("#adminResetBtn")?.addEventListener("click", async () => {
+  const email = $("#adminResetEmail")?.value.trim() || "";
+  const btn = $("#adminResetBtn");
+  if (!email) return notice($("#msgSignin"), "Enter your administrator email address.", "error");
+  btn.disabled = true;
+  try { await sendPasswordResetEmail(auth, email); } catch { /* generic message */ }
+  finally { btn.disabled = false; }
+  notice($("#msgSignin"), "If this email is registered, a password reset link has been sent. Check your inbox and Spam folder.", "success");
+});
+
 $("#adminLoginForm").addEventListener("submit", async e => {
   e.preventDefault();
+  const btn = $("#aLoginBtn");
+  btn.disabled = true; btn.textContent = "Signing in...";
   try { await signInWithEmailAndPassword(auth, $("#aEmail").value.trim(), $("#aPass").value); }
   catch (err) { notice($("#msgSignin"), adminError(err), "error"); }
+  finally { btn.disabled = false; btn.textContent = "Sign in with Gmail & Password"; }
 });
+
+$("#adminGoogleBtn")?.addEventListener("click", async () => {
+  const btn = $("#adminGoogleBtn");
+  btn.disabled = true;
+  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+  catch (err) { notice($("#msgSignin"), adminError(err), "error"); }
+  finally { btn.disabled = false; }
+});
+
 $("#codeSignOut").addEventListener("click", () => signOut(auth));
 $("#lockBtn").addEventListener("click", () => signOut(auth));
+$("#notAdminSignOut")?.addEventListener("click", () => signOut(auth));
+$("#adminAccLogoutBtn")?.addEventListener("click", () => signOut(auth));
+$("#adminSettingsLockBtn")?.addEventListener("click", () => signOut(auth));
 
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   clearTimeout(lockTimer);
+  $("#notAdminActions").hidden = true;
   if (!user) return showView("signin");
   const res = await user.getIdTokenResult();
+  const isClaimedAdmin = res.claims.superAdmin === true || res.claims.admin === true;
+  let profileRole = "";
+  if (!isClaimedAdmin) {
+    try { profileRole = String((await getDoc(doc(db, "users", user.uid))).data()?.role || "").toLowerCase(); } catch { /* ignore */ }
+  }
+  const isOwnerEmail = user.emailVerified && String(user.email || "").toLowerCase() === ADMIN_OWNER_EMAIL;
+  const hasAdminRole = isClaimedAdmin || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole) || isOwnerEmail;
+  if (!hasAdminRole) {
+    notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have Administrator permissions.`, "error");
+    $("#notAdminActions").hidden = false;
+    return showView("signin");
+  }
   const unlocked = res.claims.superAdmin === true && Number(res.claims.unlockUntil) > Date.now();
   if (unlocked) return enterDashboard(Number(res.claims.unlockUntil));
   $("#codeWho").textContent = user.email;
@@ -106,41 +225,174 @@ onAuthStateChanged(auth, async user => {
 // ---------- access code ----------
 $("#codeForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const btn = $("#codeBtn"); btn.disabled = true;
+  const btn = $("#codeBtn"); btn.disabled = true; btn.textContent = "Verifying...";
   try {
     const out = await api("/unlock", "POST", { code: $("#accessCode").value });
     $("#accessCode").value = "";
-    await currentUser.getIdToken(true);               // pick up the new admin claim
+    await currentUser.getIdToken(true);
     enterDashboard(out.unlockUntil);
   } catch (err) { notice($("#msgCode"), err.message, "error"); }
-  finally { btn.disabled = false; }
+  finally { btn.disabled = false; btn.textContent = "Unlock admin panel"; }
 });
 
-// ---------- dashboard ----------
+// ---------- dashboard shell + sidebar ----------
+const adminSidebar = $("#adminSidebar");
+const adminScrim = $("#adminScrim");
+function closeAdminMenu() {
+  adminSidebar?.classList.remove("open");
+  if (adminScrim) adminScrim.hidden = true;
+}
+$("#adminMenuBtn")?.addEventListener("click", () => {
+  const open = adminSidebar?.classList.toggle("open");
+  if (adminScrim) adminScrim.hidden = !open;
+});
+adminScrim?.addEventListener("click", closeAdminMenu);
+
+function openAdminTab(tabName) {
+  const btn = document.querySelector(`.sidebar .tab[data-tab="${tabName}"]`);
+  if (!btn) return;
+  document.querySelectorAll(".sidebar .tab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  const target = "tab-" + tabName;
+  document.querySelectorAll(".admin-main > section").forEach(s => { s.hidden = s.id !== target; });
+  if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = btn.textContent.replace(/^\d+\.\s*/, "");
+  closeAdminMenu();
+}
+
+document.querySelectorAll(".sidebar .tab[data-tab]").forEach(btn => btn.addEventListener("click", () => {
+  openAdminTab(btn.dataset.tab);
+}));
+document.querySelectorAll("[data-jump-tab]").forEach(btn => btn.addEventListener("click", () => {
+  openAdminTab(btn.dataset.jumpTab);
+}));
+
 function enterDashboard(unlockUntil) {
+  currentUnlockUntil = unlockUntil;
   showView("dash");
   $("#dashWho").textContent = currentUser.email;
+  $("#adminAccEmail").textContent = currentUser.email || "-";
+  $("#adminAccUid").textContent = currentUser.uid || "-";
+  $("#adminAccExpiry").textContent = unlockUntil ? new Date(unlockUntil).toLocaleString() : "-";
+  if ($("#adminTodayLabel")) {
+    $("#adminTodayLabel").textContent = `${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" })} · Daily Operations`;
+  }
+  refreshAdminAvatars();
   clearTimeout(lockTimer);
   lockTimer = setTimeout(() => { toast("Admin session expired. Please unlock again.", true); signOut(auth); }, Math.max(1000, unlockUntil - Date.now()));
   refreshAll();
 }
+
 async function refreshAll() {
-  await Promise.all([loadStats(), loadPending(), loadUsers(), loadPosts(), loadExpired(), loadSafety(), loadAdminHeroes(), loadCities(), loadSettings(), loadLogs(), extras.loadAll()].map(p => p.catch(e => toast(e.message, true))));
+  await Promise.all([
+    loadStats(), loadPending(), loadUsers(), loadPosts(), loadExpired(),
+    loadSafety(), loadAdminHeroes(), loadCities(), loadSettings(), loadLogs(), extras.loadAll()
+  ].map(p => p.catch(e => toast(e.message, true))));
 }
 
-document.querySelectorAll(".sidebar .tab[data-tab]").forEach(btn => btn.addEventListener("click", () => {
-  document.querySelectorAll(".sidebar .tab").forEach(b => b.classList.remove("active"));
-  btn.classList.add("active");
-  document.querySelectorAll(".admin-main > section").forEach(s => (s.hidden = s.id !== "tab-" + btn.dataset.tab));
-}));
+// ---------- overview stats & visual charts ----------
+function renderBarChart(container, rows, emptyText) {
+  if (!container) return;
+  container.replaceChildren();
+  if (!rows.length) { container.append(h("p", { class: "empty" }, emptyText)); return; }
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  rows.forEach(([label, count, color]) => {
+    const fill = h("span", { style: `width:${Math.round((count / max) * 100)}%;${color ? `background:${color}` : ""}` });
+    container.append(h("div", { class: "city-analytics-row" },
+      h("span", {}, label),
+      h("span", { class: "city-analytics-track" }, fill),
+      h("strong", {}, String(count))));
+  });
+}
+
+async function safeCount(q) {
+  try { return (await getCountFromServer(q)).data().count; } catch { return 0; }
+}
+const tsMillis = v => !v ? 0 : typeof v === "number" ? v : v.toMillis ? v.toMillis() : v.toDate ? v.toDate().getTime() : 0;
+
+function renderDailyStrategy({ todayUsers, todayPosts, todayReturns, todayMessages, pendingUsers, pendingPosts, openReports, openMessages, openReviews, recentReturns, sevenDayDocs }) {
+  const pulse = $("#dailyPulseStats");
+  if (pulse) {
+    pulse.replaceChildren(
+      h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayUsers)), h("span", {}, "Today's Signups"), h("small", {}, "Registered since midnight")),
+      h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayPosts)), h("span", {}, "Today's Reports"), h("small", {}, "New Lost & Found posts")),
+      h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayReturns)), h("span", {}, "Today's Returns"), h("small", {}, "Verified owner handovers")),
+      h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayMessages)), h("span", {}, "Today's Inquiries"), h("small", {}, "Contact & review requests"))
+    );
+  }
+
+  const totalActionItems = pendingUsers + pendingPosts + openReports + openMessages + openReviews;
+  if ($("#dailyHealthBadge")) {
+    $("#dailyHealthBadge").textContent = totalActionItems > 0 ? `${totalActionItems} Action Item(s) Today` : "All Queues Clear Today";
+    $("#dailyHealthBadge").className = "badge " + (totalActionItems > 0 ? "badge-PENDING" : "badge-APPROVED");
+  }
+
+  const list = $("#dailyStrategyList");
+  if (list) {
+    const plan = [
+      {
+        title: `1. Morning Member Verification (${pendingUsers} pending)`,
+        desc: pendingUsers ? "Review pending registration details and approve verified accounts promptly." : "All member registrations are reviewed.",
+        tab: "approvals", btn: "Open Approvals", high: pendingUsers > 0
+      },
+      {
+        title: `2. Item Photos & Post Moderation (${pendingPosts} pending)`,
+        desc: pendingPosts ? "Inspect item photos and descriptions before publishing to the live board." : "No pending item posts waiting right now.",
+        tab: "lost", btn: "Inspect Items", high: pendingPosts > 0
+      },
+      {
+        title: `3. Safety Reports & Moderation (${openReports} open)`,
+        desc: openReports ? "Investigate flagged posts/chats and apply warnings where needed." : "No open safety reports.",
+        tab: "reports", btn: "Check Reports", high: openReports > 0
+      },
+      {
+        title: `4. Direct Support & Contact Inbox (${openMessages + openReviews} waiting)`,
+        desc: (openMessages + openReviews) ? "Reply to member review requests and Contact Us messages for Salman Ghani." : "All member messages and reviews are answered.",
+        tab: "contact-messages", btn: "Open Inbox", high: (openMessages + openReviews) > 0
+      },
+      {
+        title: `5. Monthly Returns & Community Heroes (${recentReturns} returns in 30d)`,
+        desc: "Verify completed handovers and celebrate members reaching 10+ monthly stars.",
+        tab: "returned", btn: "View Returns", high: false
+      }
+    ];
+    list.replaceChildren(...plan.map(item => h("div", { class: "strategy-item" + (item.high ? " priority-high" : "") },
+      h("div", {}, h("strong", {}, item.title), h("small", {}, item.desc)),
+      h("button", { class: "btn btn-sm " + (item.high ? "" : "btn-outline"), type: "button", onclick: () => openAdminTab(item.tab) }, item.btn)
+    )));
+  }
+
+  const dayBuckets = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const label = i === 0 ? "Today" : i === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+    dayBuckets.push({ key, label, count: 0 });
+  }
+  const bucketMap = new Map(dayBuckets.map(b => [b.key, b]));
+  sevenDayDocs.forEach(ms => {
+    if (!ms) return;
+    const key = new Date(ms).toISOString().slice(0, 10);
+    const bucket = bucketMap.get(key);
+    if (bucket) bucket.count += 1;
+  });
+  renderBarChart($("#dailyTrendChart"), dayBuckets.map(b => [b.label, b.count, "#2E7D32"]), "No recent 7-day activity yet.");
+}
 
 async function count(q) { return (await getCountFromServer(q)).data().count; }
 async function loadStats() {
   const users = collection(db, "users");
   const posts = collection(db, "lost_found_posts");
   const returns = collection(db, "returns");
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  const [total, approved, pending, rejected, blocked, activeCities, activePosts, verifiedReturns, openReports, cityPosts, recentReturns] = await Promise.all([
+  const [
+    total, approved, pending, rejected, blocked, activeCities, activePosts, lostActive, foundActive,
+    verifiedReturns, openReports, cityPosts, recentReturns,
+    pendingPostsCount, todayUsers, todayPosts, todayReturns, recentPostsSnap, contactRes, reviewRes
+  ] = await Promise.all([
     count(users),
     count(query(users, where("status", "==", "APPROVED"))),
     count(query(users, where("status", "==", "PENDING"))),
@@ -148,127 +400,294 @@ async function loadStats() {
     count(query(users, where("status", "==", "BLOCKED"))),
     count(query(collection(db, "cities"), where("enabled", "==", true))),
     count(query(posts, where("status", "==", "APPROVED"))),
+    count(query(posts, where("status", "==", "APPROVED"), where("postType", "==", "LOST"))),
+    count(query(posts, where("status", "==", "APPROVED"), where("postType", "==", "FOUND"))),
     count(query(returns, where("status", "==", "VERIFIED"))),
     count(query(collection(db, "reports"), where("status", "==", "OPEN"))),
     getDocs(query(posts, where("status", "==", "APPROVED"), orderBy("createdAt", "desc"), limit(500))),
-    count(query(returns, where("status", "==", "VERIFIED"), where("verifiedAt", ">=", new Date(thirtyDaysAgo))))
+    count(query(returns, where("status", "==", "VERIFIED"), where("verifiedAt", ">=", new Date(thirtyDaysAgo)))),
+    safeCount(query(posts, where("status", "==", "PENDING"))),
+    safeCount(query(users, where("createdAt", ">=", startOfToday))),
+    safeCount(query(posts, where("createdAt", ">=", startOfToday))),
+    safeCount(query(returns, where("status", "==", "VERIFIED"), where("verifiedAt", ">=", startOfToday))),
+    getDocs(query(posts, where("createdAt", ">=", sevenDaysAgo), orderBy("createdAt", "desc"), limit(250))).catch(() => ({ docs: [] })),
+    api("/contact-messages").catch(() => ({ messages: [] })),
+    api("/review-requests").catch(() => ({ requests: [] }))
   ]);
+
+  const contactMessages = contactRes?.messages || [];
+  const reviewRequests = reviewRes?.requests || [];
+  const todayStartMs = startOfToday.getTime();
+  const todayMessages = contactMessages.filter(m => Number(m.createdAt) >= todayStartMs).length
+    + reviewRequests.filter(r => Number(r.createdAt) >= todayStartMs).length;
+  const openMessages = contactMessages.filter(m => m.status !== "RESOLVED").length;
+  const openReviews = reviewRequests.filter(r => r.status !== "RESOLVED").length;
+
+  renderDailyStrategy({
+    todayUsers,
+    todayPosts,
+    todayReturns,
+    todayMessages,
+    pendingUsers: pending,
+    pendingPosts: pendingPostsCount,
+    openReports,
+    openMessages,
+    openReviews,
+    recentReturns,
+    sevenDayDocs: recentPostsSnap.docs.map(d => tsMillis(d.data().createdAt))
+  });
+
   const box = $("#stats"); box.innerHTML = "";
-  const monthlyActivity = recentReturns;
   const stats = [
     ["Total Users", total], ["Approved Users", approved], ["Pending Users", pending],
     ["Active Posts", activePosts], ["Verified Returns", verifiedReturns],
-    ["Open Reports", openReports], ["Verified Returns (30d)", monthlyActivity],
+    ["Open Reports", openReports], ["Returns (30d)", recentReturns],
     ["Rejected Users", rejected], ["Blocked Users", blocked], ["Active Cities", activeCities]
   ];
   overviewExportRows = stats;
-  stats
-    .forEach(([l, n]) => box.append(h("div", { class: "stat" }, h("b", {}, String(n)), h("span", {}, l))));
+  stats.forEach(([l, n]) => box.append(h("div", { class: "stat" }, h("b", {}, String(n)), h("span", {}, l))));
+
   const byCity = new Map();
   cityPosts.docs.forEach(document => {
     const city = document.data().cityName || "Unspecified";
     byCity.set(city, (byCity.get(city) || 0) + 1);
   });
-  const cityBox = $("#cityAnalytics");
-  cityBox.replaceChildren();
-  const maximum = Math.max(1, ...byCity.values());
-  [...byCity.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([city, value]) => {
-    const row = h("div", { class: "city-analytics-row" },
-      h("span", {}, city),
-      h("span", { class: "city-analytics-track" }, h("span", { style: `width:${Math.round(value / maximum * 100)}%` })),
-      h("strong", {}, String(value)));
-    cityBox.append(row);
-  });
-  if (!byCity.size) cityBox.append(h("p", { class: "empty" }, "No active approved posts yet."));
-  cityBox.append(h("p", { class: "hint" }, "City distribution uses up to the latest 500 approved posts."));
+  renderBarChart($("#cityAnalytics"), [...byCity.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8), "No active approved posts yet.");
+  renderBarChart($("#postTypeChart"), [
+    ["Lost Items (Active)", lostActive, "#c62828"],
+    ["Found Items (Active)", foundActive, "#2E7D32"],
+    ["Verified Returns", verifiedReturns, "#1B5E20"]
+  ], "No posts yet.");
+  renderBarChart($("#userStatusChart"), [
+    ["Approved", approved, "#2E7D32"],
+    ["Pending", pending, "#ef6c00"],
+    ["Rejected", rejected, "#c62828"],
+    ["Suspended", blocked, "#333333"]
+  ], "No users yet.");
 }
 
-$("#overviewReload").addEventListener("click", () => loadStats().catch(e => toast(e.message, true)));
+$("#overviewReload").addEventListener("click", () => refreshAll());
 $("#exportOverview").addEventListener("click", () => {
   if (!overviewExportRows.length) return toast("Refresh the overview before exporting.", true);
   downloadCsv("wapas-mila-overview.csv", [["Metric", "Count"], ...overviewExportRows]);
 });
 
-// ---------- users ----------
-async function userAction(u, action) {
-  const label = { approve: "Approve", reject: "Reject", block: "Suspend", unblock: "Unblock" }[action];
-  if (!confirm(`${label} ${u.fullName} (${u.email})?`)) return;
-  try {
-    const out = await api(`/users/${u.uid}/${action}`, "POST");
-    const mail = action === "approve" && out.email ? ` (approval e-mail: ${out.email.status})` : "";
-    toast(`${label}d: ${u.fullName}${mail}`);
-    await Promise.all([loadStats(), loadPending(), loadUsers(), loadLogs(), extras.loadAll()]);
-  }
-  catch (e) { toast(e.message, true); }
+// ---------- reason dialog helper ----------
+function askReason({ title, hint, required = false, submitText = "Confirm", danger = false }) {
+  return new Promise(resolve => {
+    const dialog = $("#reasonDialog");
+    $("#reasonDialogTitle").textContent = title;
+    $("#reasonDialogHint").textContent = hint;
+    const input = $("#reasonDialogInput");
+    input.value = "";
+    input.required = required;
+    const sub = $("#reasonDialogSubmit");
+    sub.textContent = submitText;
+    sub.className = "btn btn-sm " + (danger ? "btn-danger" : "");
+    const cleanup = () => {
+      $("#reasonDialogCancel").removeEventListener("click", onCancel);
+      $("#reasonDialogForm").removeEventListener("submit", onSubmit);
+      dialog.removeEventListener("cancel", onCancel);
+    };
+    const onCancel = () => { cleanup(); dialog.close(); resolve(null); };
+    const onSubmit = ev => {
+      ev.preventDefault();
+      const val = input.value.trim();
+      if (required && val.length < 5) { toast("Please enter at least 5 characters.", true); return; }
+      cleanup();
+      dialog.close();
+      resolve(val);
+    };
+    $("#reasonDialogCancel").addEventListener("click", onCancel);
+    $("#reasonDialogForm").addEventListener("submit", onSubmit);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+    input.focus();
+  });
 }
+
+// ---------- users + member profile drawer ----------
+async function openMemberProfile(uid) {
+  try {
+    const res = await api(`/members/${encodeURIComponent(uid)}`);
+    const m = res.member;
+    $("#mdTitle").textContent = `${m.fullName || "Member"} (${m.status})`;
+    const body = $("#mdBody");
+    body.replaceChildren();
+    const profileAvatar = h("div", { class: "admin-avatar admin-avatar-lg", style: "margin-bottom:12px" });
+    renderAvatarEl(profileAvatar, { uid: m.uid || uid, path: m.profilePhotoPath || m.photoPath, name: m.fullName, email: m.email });
+    body.append(profileAvatar);
+    const dl = h("dl", { class: "details" });
+    [
+      ["Full name", m.fullName || "-"],
+      ["Email", m.email || "-"],
+      ["Mobile", m.mobile ? "+" + m.mobile : "-"],
+      ["Location", [m.cityName, m.province, m.country].filter(Boolean).join(", ") || "-"],
+      ["Sign-in method", m.provider || "-"],
+      ["Status", m.status],
+      ["Verified returns", String(m.verifiedReturns || 0)],
+      ["Monthly stars", String(m.monthlyStars || 0)],
+      ["Warnings", `${m.warningCount || 0} / 3`],
+      ["Reputation", String(m.reputationScore ?? 100)],
+      ["Registered", fmtDate(m.createdAt)],
+      ...(m.rejectionReason ? [["Rejection reason", m.rejectionReason]] : []),
+      ...(m.infoRequested ? [["Info requested", m.infoRequestedReason || "Yes"]] : [])
+    ].forEach(([k, v]) => dl.append(h("dt", {}, k), h("dd", {}, v)));
+    body.append(dl);
+
+    body.append(h("h4", { style: "margin:14px 0 6px" }, `Posts (${res.posts.length})`));
+    if (!res.posts.length) body.append(h("p", { class: "hint" }, "No posts submitted."));
+    else body.append(h("ul", { style: "margin:0;padding-left:18px" }, res.posts.slice(0, 10).map(p =>
+      h("li", {}, `${p.postType}: ${p.title} (${p.status})`))));
+
+    body.append(h("h4", { style: "margin:14px 0 6px" }, `Warnings (${res.warnings.length})`));
+    if (!res.warnings.length) body.append(h("p", { class: "hint" }, "No moderation warnings."));
+    else body.append(h("ul", { style: "margin:0;padding-left:18px" }, res.warnings.map(w =>
+      h("li", {}, `${w.type}: ${w.text}`))));
+
+    $("#memberDetailDialog").showModal();
+  } catch (e) { toast(e.message, true); }
+}
+$("#mdClose")?.addEventListener("click", () => $("#memberDetailDialog").close());
+
+async function userAction(u, action) {
+  let body = null;
+  if (action === "reject") {
+    const reason = await askReason({
+      title: `Reject ${u.fullName || u.email}`,
+      hint: "Enter a clear reason for rejecting this application (shown to the applicant).",
+      required: false, submitText: "Reject Account", danger: true
+    });
+    if (reason === null) return;
+    if (reason) body = { reason };
+  } else if (action === "request-info") {
+    const reason = await askReason({
+      title: `Request Additional Info from ${u.fullName || u.email}`,
+      hint: "Explain what details or clarification the user should submit.",
+      required: true, submitText: "Send Info Request"
+    });
+    if (reason === null) return;
+    body = { reason };
+  } else if (action === "block") {
+    const reason = await askReason({
+      title: `Suspend ${u.fullName || u.email}`,
+      hint: "Optional suspension reason stored in the account record.",
+      required: false, submitText: "Suspend Account", danger: true
+    });
+    if (reason === null) return;
+    if (reason) body = { reason };
+  } else {
+    const label = { approve: "Approve", unblock: "Unblock" }[action] || action;
+    if (!confirm(`${label} ${u.fullName} (${u.email})?`)) return;
+  }
+
+  try {
+    const out = await api(`/users/${u.uid}/${action}`, "POST", body || undefined);
+    const mail = action === "approve" && out.email ? ` (approval e-mail: ${out.email.status})` : "";
+    const msgMap = {
+      approve: `Approved: ${u.fullName}${mail}`,
+      reject: `Rejected: ${u.fullName}`,
+      block: `Suspended: ${u.fullName}`,
+      unblock: `Unblocked: ${u.fullName}`,
+      "request-info": `Additional info requested from ${u.fullName}`
+    };
+    toast(msgMap[action] || "Updated.");
+    await Promise.all([loadStats(), loadPending(), loadUsers(), loadLogs(), extras.loadAll()]);
+  } catch (e) { toast(e.message, true); }
+}
+
 function actionButtons(u) {
   if (u.role === "super_admin") return h("span", { class: "hint" }, "Super Admin");
   const b = (action, text, cls) => h("button", { class: "btn btn-sm " + cls, type: "button", onclick: () => userAction(u, action) }, text);
   const out = [];
-  if (u.status === "PENDING") out.push(b("approve", "Approve", ""), b("reject", "Reject", "btn-warn"), b("block", "Block", "btn-danger"));
+  if (u.status === "PENDING") {
+    out.push(b("approve", "Approve", ""), b("request-info", "Req. Info", "btn-outline"), b("reject", "Reject", "btn-warn"), b("block", "Suspend", "btn-danger"));
+  }
   if (u.status === "APPROVED") out.push(b("block", "Suspend", "btn-danger"));
-  if (u.status === "REJECTED") out.push(b("approve", "Approve", ""), b("block", "Block", "btn-danger"));
+  if (u.status === "REJECTED") out.push(b("approve", "Approve", ""), b("block", "Suspend", "btn-danger"));
   if (u.status === "BLOCKED") out.push(b("unblock", "Unblock", ""));
   return h("div", { class: "acts" }, out);
 }
-function detailsRow(u, cols) {
-  const rows = [["Full name", u.fullName], ["Email", u.email], ["Mobile", u.mobile ? "+" + u.mobile : "-"],
-    ["Country", u.country], ["Province", u.province], ["City", u.cityName], ["Sign-up method", u.provider],
-    ["Registered", fmtDate(u.createdAt)], ["User ID", u.uid]];
-  const dl = h("dl", { class: "details" });
-  rows.forEach(([k, v]) => dl.append(h("dt", {}, k), h("dd", {}, v)));
-  return h("tr", { class: "detail-row" }, h("td", { colspan: String(cols) }, dl));
-}
-function userRow(u, tbody, cols, withStatus) {
+
+function userRow(u, tbody, withStatus) {
   const tr = h("tr", {});
-  let det = null;
-  const viewBtn = h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => {
-    if (det) { det.remove(); det = null; } else { det = detailsRow(u, cols); tr.after(det); }
-  } }, "View");
-  tr.append(h("td", {}, u.fullName), h("td", {}, u.email), h("td", {}, `${u.cityName || "-"}`));
+  const viewBtn = h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openMemberProfile(u.uid) }, "Profile");
+  const avatarEl = h("div", { class: "admin-avatar admin-avatar-sm" });
+  renderAvatarEl(avatarEl, { uid: u.uid, path: u.profilePhotoPath || u.photoPath, name: u.fullName, email: u.email });
+  const nameWrap = h("div", { class: "admin-member-cell" },
+    avatarEl,
+    h("div", {}, h("strong", {}, u.fullName || "-"),
+      u.infoRequested ? h("div", { class: "hint", style: "color:#b26a00" }, "Info requested") : null));
+  const nameCell = h("td", {}, nameWrap);
+  tr.append(nameCell, h("td", {}, u.email), h("td", {}, `${u.cityName || "-"}`));
   if (withStatus) tr.append(h("td", {}, badge(u.status)));
   else tr.append(h("td", {}, fmtDate(u.createdAt).split(",")[0]));
-  const acts = actionButtons(u);
-  tr.append(h("td", {}, h("div", { class: "acts" }, viewBtn, acts)));
+  tr.append(h("td", {}, h("div", { class: "acts" }, viewBtn, actionButtons(u))));
   tbody.append(tr);
 }
+
 async function loadPending() {
   const snap = await getDocs(query(collection(db, "users"), where("status", "==", "PENDING"), orderBy("createdAt", "desc"), limit(100)));
-  const body = $("#pendingBody"); body.innerHTML = "";
-  if (snap.empty) return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending users.")));
-  snap.docs.forEach(d => userRow(d.data(), body, 5, false));
+  const docs = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+  const renderInto = (body) => {
+    if (!body) return;
+    body.innerHTML = "";
+    if (!docs.length) return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending users.")));
+    docs.forEach(u => userRow(u, body, false));
+  };
+  renderInto($("#pendingBody"));
+  renderInto($("#approvalsBody"));
 }
+
 let allUsers = [];
 let usersPage = 0;
 async function loadUsers() {
   const f = $("#userFilter").value;
-  const base = collection(db, "users");
-  const q = f ? query(base, where("status", "==", f), orderBy("createdAt", "desc"), limit(200))
-              : query(base, orderBy("createdAt", "desc"), limit(200));
-  allUsers = (await getDocs(q)).docs.map(d => d.data());
+  const qs = f ? `?status=${encodeURIComponent(f)}` : "";
+  try {
+    const res = await api(`/members${qs}`);
+    allUsers = res.members || [];
+  } catch {
+    const base = collection(db, "users");
+    const q = f ? query(base, where("status", "==", f), orderBy("createdAt", "desc"), limit(200))
+                : query(base, orderBy("createdAt", "desc"), limit(200));
+    allUsers = (await getDocs(q)).docs.map(d => ({ uid: d.id, ...d.data() }));
+  }
+  const citySel = $("#userCityFilter");
+  if (citySel) {
+    const prev = citySel.value;
+    const uniqueCities = [...new Set(allUsers.map(u => u.cityName).filter(Boolean))].sort();
+    citySel.replaceChildren(h("option", { value: "", textContent: "" }, "All cities"), ...uniqueCities.map(c => h("option", { value: c }, c)));
+    if (uniqueCities.includes(prev)) citySel.value = prev;
+  }
   usersPage = 0;
   renderUsers();
 }
+
 function renderUsers() {
   const term = $("#userSearch").value.trim().toLowerCase();
+  const cityFilter = $("#userCityFilter")?.value || "";
   const body = $("#usersBody"); body.innerHTML = "";
-  const list = allUsers.filter(u => !term || [u.fullName, u.email, u.mobile].some(v => String(v || "").toLowerCase().includes(term)));
+  const list = allUsers.filter(u =>
+    (!cityFilter || u.cityName === cityFilter)
+    && (!term || [u.fullName, u.email, u.mobile].some(v => String(v || "").toLowerCase().includes(term))));
   if (!list.length) {
     $("#usersPagination").replaceChildren();
     return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No users found.")));
   }
   const pageItems = list.slice(usersPage * 25, (usersPage + 1) * 25);
-  pageItems.forEach(u => userRow(u, body, 5, true));
+  pageItems.forEach(u => userRow(u, body, true));
   renderPagination("usersPagination", usersPage, list.length, page => {
     usersPage = page;
     renderUsers();
   });
 }
 $("#userFilter").addEventListener("change", () => loadUsers().catch(e => toast(e.message, true)));
+$("#userCityFilter")?.addEventListener("change", () => { usersPage = 0; renderUsers(); });
 $("#userSearch").addEventListener("input", () => { usersPage = 0; renderUsers(); });
 $("#usersReload").addEventListener("click", () => loadUsers().catch(e => toast(e.message, true)));
 
-// ---------- Lost & Found moderation ----------
+// ---------- Lost & Found moderation (Lost Items & Found Items tabs + shared logic) ----------
 let editingPostId = null;
 function openPostEditor(post) {
   editingPostId = post.id;
@@ -329,58 +748,74 @@ async function extendPost(id) {
   try { await api(`/posts/${id}/extend`, "POST", { days }); toast("Expiry extended"); await Promise.all([loadPosts(), loadExpired(), loadLogs()]); }
   catch (e) { toast(e.message, true); }
 }
+
 let adminPosts = [];
-let postsPage = 0;
-$("#exportPosts").addEventListener("click", () => {
-  const term = $("#postSearch").value.trim().toLowerCase();
-  const visible = adminPosts.filter(post => !term
-    || [post.title, post.category, post.cityName].some(value => String(value || "").toLowerCase().includes(term)));
-  if (!visible.length) return toast("There are no filtered posts to export.", true);
-  downloadCsv("wapas-mila-posts.csv", [
+async function loadPosts() {
+  const snap = await getDocs(query(collection(db, "lost_found_posts"), orderBy("createdAt", "desc"), limit(300)));
+  adminPosts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch"));
+  renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch"));
+}
+
+function buildPostThumb(p) {
+  if (!(Number(p.photoCount) > 0)) return h("div", { class: "admin-item-thumb-empty" }, "No photo");
+  const box = h("div", { class: "admin-item-thumb-empty" }, "Loading...");
+  resolveStoredPhotoUrl("post:" + p.id, async () => {
+    const token = await currentUser.getIdToken();
+    const res = await fetch(`${API_BASE}/api/admin/posts/${encodeURIComponent(p.id)}/photos/0`, {
+      headers: { Authorization: "Bearer " + token }
+    });
+    return res.ok ? await res.blob() : null;
+  }).then(url => {
+    if (url) box.replaceWith(h("img", { class: "admin-item-thumb", src: url, alt: `${p.title || "Item"} photo` }));
+    else box.textContent = "Unavailable";
+  });
+  return box;
+}
+
+function renderTypedPosts(type, body, filterEl, searchEl) {
+  if (!body) return;
+  const statusFilter = filterEl?.value || "";
+  const term = (searchEl?.value || "").trim().toLowerCase();
+  const list = adminPosts.filter(p =>
+    p.postType === type
+    && (!statusFilter || p.status === statusFilter)
+    && (!term || [p.title, p.category, p.cityName].some(v => String(v || "").toLowerCase().includes(term))));
+  body.innerHTML = "";
+  if (!list.length) return body.append(h("tr", {}, h("td", { colspan: "7", class: "empty" }, `No ${type.toLowerCase()} posts found.`)));
+  list.forEach(p => {
+    const id = p.id;
+    const act = (action, text, cls = "") => h("button", { class: "btn btn-sm " + cls, type: "button", onclick: () => postAction(id, action) }, text);
+    const acts = h("div", { class: "acts" });
+    if (p.status !== "RETURNED") acts.append(h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openPostEditor(p) }, "Edit"));
+    if (p.status === "PENDING") acts.append(act("approve", "Approve"), act("reject", "Reject", "btn-warn"));
+    if (p.status === "APPROVED") acts.append(act("remove", "Remove", "btn-danger"), h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => extendPost(id) }, "Extend"));
+    if (p.status === "REMOVED" || p.status === "EXPIRED" || p.status === "REJECTED") acts.append(act("restore", "Restore"));
+    body.append(h("tr", {}, h("td", {}, buildPostThumb(p)), h("td", {}, p.title), h("td", {}, p.postType), h("td", {}, p.category),
+      h("td", {}, p.cityName), h("td", {}, badge(p.status)), h("td", {}, acts)));
+  });
+}
+
+$("#lostFilter")?.addEventListener("change", () => renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch")));
+$("#lostSearch")?.addEventListener("input", () => renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch")));
+$("#lostReload")?.addEventListener("click", () => loadPosts().catch(e => toast(e.message, true)));
+$("#foundFilter")?.addEventListener("change", () => renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch")));
+$("#foundSearch")?.addEventListener("input", () => renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch")));
+$("#foundReload")?.addEventListener("click", () => loadPosts().catch(e => toast(e.message, true)));
+
+function exportFilteredPosts(type = "") {
+  const visible = type ? adminPosts.filter(p => p.postType === type) : adminPosts;
+  if (!visible.length) return toast("There are no posts to export.", true);
+  downloadCsv(`wapas-mila-${(type || "all").toLowerCase()}-posts.csv`, [
     ["Title", "Type", "Category", "City", "Status", "Event Date", "Created"],
     ...visible.map(post => [
       post.title, post.postType, post.category, post.cityName, post.status, post.eventDate, fmtDate(post.createdAt)
     ])
   ]);
-});
-async function loadPosts() {
-  const filter = $("#postFilter").value;
-  const base = collection(db, "lost_found_posts");
-  const q = filter ? query(base, where("status", "==", filter), orderBy("createdAt", "desc"), limit(200))
-                   : query(base, orderBy("createdAt", "desc"), limit(200));
-  const snap = await getDocs(q);
-  adminPosts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  postsPage = 0;
-  renderPosts();
 }
-function renderPosts() {
-  const term = $("#postSearch").value.trim().toLowerCase();
-  const list = adminPosts.filter(post => !term
-    || [post.title, post.category, post.cityName].some(value => String(value || "").toLowerCase().includes(term)));
-  const body = $("#postsBody"); body.innerHTML = "";
-  if (!list.length) {
-    $("#postsPagination").replaceChildren();
-    return body.append(h("tr", {}, h("td", { colspan: "6", class: "empty" }, "No posts found.")));
-  }
-  list.slice(postsPage * 25, (postsPage + 1) * 25).forEach(p => {
-    const id = p.id;
-    const act = (action, text, cls = "") => h("button", { class: "btn btn-sm " + cls, type: "button", onclick: () => postAction(id, action) }, text);
-    const acts = h("div", { class: "acts" },
-      h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openPostEditor(p) }, "Edit"));
-    if (p.status === "PENDING") acts.append(act("approve", "Approve"), act("reject", "Reject", "btn-warn"));
-    if (p.status === "APPROVED") acts.append(act("remove", "Remove", "btn-danger"), h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => extendPost(id) }, "Extend"));
-    if (p.status === "REMOVED" || p.status === "EXPIRED" || p.status === "REJECTED") acts.append(act("restore", "Restore"));
-    body.append(h("tr", {}, h("td", {}, p.title), h("td", {}, p.postType), h("td", {}, p.category),
-      h("td", {}, p.cityName), h("td", {}, badge(p.status)), h("td", {}, acts)));
-  });
-  renderPagination("postsPagination", postsPage, list.length, page => {
-    postsPage = page;
-    renderPosts();
-  });
-}
-$("#postFilter").addEventListener("change", () => loadPosts().catch(e => toast(e.message, true)));
-$("#postSearch").addEventListener("input", () => { postsPage = 0; renderPosts(); });
-$("#postsReload").addEventListener("click", () => loadPosts().catch(e => toast(e.message, true)));
+$("#exportPosts")?.addEventListener("click", () => exportFilteredPosts(""));
+$("#exportLostBtn")?.addEventListener("click", () => exportFilteredPosts("LOST"));
+$("#exportFoundBtn")?.addEventListener("click", () => exportFilteredPosts("FOUND"));
 
 async function loadExpired() {
   const snap = await getDocs(query(collection(db, "expired_posts"), orderBy("expiredTimestamp", "desc"), limit(200)));
@@ -401,10 +836,10 @@ async function loadExpired() {
 async function loadSafety() {
   const attachments = await getDocs(query(collection(db, "pending_attachments"), orderBy("createdAt", "desc"), limit(200)));
   const attachmentsBody = $("#attachmentsBody"); attachmentsBody.innerHTML = "";
-  if (attachments.empty) attachmentsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending attachments.")));
-  attachments.docs.forEach(d => {
+  const pendingAttachments = attachments.docs.filter(d => d.data().status === "PENDING");
+  if (!pendingAttachments.length) attachmentsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending attachments.")));
+  pendingAttachments.forEach(d => {
     const a = d.data();
-    if (a.status !== "PENDING") return;
     const act = async action => {
       try { await api(`/attachments/${d.id}/${action}`, "POST"); toast("Attachment reviewed"); loadSafety(); }
       catch (e) { toast(e.message, true); }
@@ -465,15 +900,42 @@ async function loadAdminHeroes() {
   const snap = await getDocs(query(collection(db, "heroes"), orderBy("verifiedReturns", "desc"), limit(200)));
   const body = $("#adminHeroesBody"); body.innerHTML = "";
   if (snap.empty) return body.append(h("tr", {}, h("td", { colspan: "4", class: "empty" }, "No verified Heroes yet.")));
-  snap.docs.forEach(d => { const h = d.data(); body.append(h("tr", {},
-    h("td", {}, h.displayName || h.uid), h("td", {}, h.verifiedReturns || 0),
-    h("td", {}, h.monthlyStars || 0), h("td", {}, h.reputationScore || 100))); });
+  snap.docs.forEach(d => {
+    const hero = d.data();
+    body.append(h("tr", {},
+      h("td", {}, hero.displayName || hero.uid), h("td", {}, hero.verifiedReturns || 0),
+      h("td", {}, hero.monthlyStars || 0), h("td", {}, hero.reputationScore || 100)));
+  });
 }
 $("#approveReward").addEventListener("click", async () => {
   const uid = $("#heroUid").value.trim();
   if (!uid) return toast("Enter a user UID.", true);
   try { await api(`/rewards/${uid}/approve`, "POST"); toast("Monthly reward approved"); loadLogs(); }
   catch (e) { toast(e.message, true); }
+});
+
+// ---------- notifications broadcaster ----------
+$("#notifTargetMode")?.addEventListener("change", () => {
+  $("#notifUidWrap").hidden = $("#notifTargetMode").value !== "UID";
+});
+$("#adminNotifForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const mode = $("#notifTargetMode").value;
+  const uid = mode === "UID" ? $("#notifUid").value.trim() : "";
+  if (mode === "UID" && !uid) return toast("Enter a member UID.", true);
+  const btn = $("#notifSendBtn"); btn.disabled = true;
+  try {
+    const out = await api("/notifications", "POST", {
+      title: $("#notifTitle").value.trim(),
+      message: $("#notifMessage").value.trim(),
+      ...(mode === "UID" ? { uid } : { targetStatus: mode })
+    });
+    toast(`Notification delivered to ${out.sent || 1} member(s).`);
+    $("#notifTitle").value = "";
+    $("#notifMessage").value = "";
+    loadLogs();
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
 });
 
 // ---------- cities ----------
@@ -555,6 +1017,44 @@ $("#saveSettings").addEventListener("click", async () => {
   try {
     await api("/settings", "PUT", { registrationOpen: $("#setReg").checked, maintenanceMode: $("#setMaintenance").checked, countries: countryMap, announcement: $("#setNote").value });
     toast("Settings saved"); loadLogs();
+  } catch (e) { toast(e.message, true); }
+});
+
+// ---------- my admin account ----------
+$("#adminPhotoSaveBtn")?.addEventListener("click", async () => {
+  const file = $("#adminPhotoInput")?.files?.[0];
+  if (!currentUser) return toast("Sign in first.", true);
+  if (!file) return toast("Select a JPG, PNG, or WebP photo first.", true);
+  const btn = $("#adminPhotoSaveBtn");
+  btn.disabled = true; btn.textContent = "Uploading...";
+  try {
+    const path = await uploadProfilePhoto(currentUser, file);
+    photoUrlCache.delete("avatar:" + path);
+    $("#adminPhotoInput").value = "";
+    await refreshAdminAvatars();
+    toast("Administrator photo updated.");
+  } catch (e) { toast(e.message || "Could not upload photo.", true); }
+  finally { btn.disabled = false; btn.textContent = "Upload Photo"; }
+});
+
+$("#adminPhotoDeleteBtn")?.addEventListener("click", async () => {
+  if (!currentUser) return;
+  const btn = $("#adminPhotoDeleteBtn");
+  btn.disabled = true;
+  try {
+    await deleteProfilePhoto(currentUser.uid);
+    photoUrlCache.delete(`avatar:profile-photos/${currentUser.uid}/avatar.jpg`);
+    await refreshAdminAvatars();
+    toast("Administrator photo removed.");
+  } catch (e) { toast(e.message || "No uploaded photo found to remove.", true); }
+  finally { btn.disabled = false; }
+});
+
+$("#adminResetPwBtn")?.addEventListener("click", async () => {
+  if (!currentUser?.email) return;
+  try {
+    await sendPasswordResetEmail(auth, currentUser.email);
+    toast("Password reset link sent to your email.");
   } catch (e) { toast(e.message, true); }
 });
 

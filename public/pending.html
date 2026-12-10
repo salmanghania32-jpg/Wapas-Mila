@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=14">
-<link rel="stylesheet" href="workspace.css?v=1">
+<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="workspace.css?v=2">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2E7D32">
 <meta name="robots" content="noindex">
@@ -14,45 +14,89 @@
 <body data-page="pending" class="ws-body">
 <div id="configBanner" class="config-banner" hidden></div>
 <main class="pending-wrap">
-  <section class="pending-card" aria-live="polite">
-    <a class="pending-brand" href="index.html"><img src="assets/logo.svg" alt="" width="44" height="44"><span>Wapas Mila</span></a>
+  <section class="pending-card pending-card-wide" aria-live="polite">
+    <div class="pending-topbar">
+      <a class="pending-brand" href="index.html"><img src="assets/logo.svg" alt="" width="44" height="44"><span>Wapas Mila</span></a>
+      <button class="btn btn-outline btn-sm" id="topLogoutBtn" type="button">Logout</button>
+    </div>
     <p id="loading">Loading your account...</p>
     <div id="pendingBox" hidden>
       <span class="pending-badge" id="statusBadge">Pending Approval</span>
-      <h1>Your Account Is Under Review</h1>
-      <p class="pending-lead">Thank you for joining Wapas Mila. Our Admin team is reviewing your account. You will receive an email when your account is approved.</p>
+      <h1 id="pendingHeading">Your Account Is Under Review</h1>
+      <p class="pending-lead" id="pendingLead">Your account is currently under review. Our administration team will review your application and notify you once your account is approved.</p>
+
+      <ol class="pending-progress" id="progressBar" aria-label="Verification progress">
+        <li class="pending-step done" id="stepCreated"><span class="step-dot">1</span><strong>Registered</strong><small>Profile submitted</small></li>
+        <li class="pending-step" id="stepEmail"><span class="step-dot">2</span><strong>Email Check</strong><small>Verify email address</small></li>
+        <li class="pending-step active" id="stepAdmin"><span class="step-dot">3</span><strong>Admin Review</strong><small>In review queue</small></li>
+        <li class="pending-step" id="stepDone"><span class="step-dot">4</span><strong>Member Access</strong><small>Workspace unlocked</small></li>
+      </ol>
+
+      <div id="adminNoticeBox" class="pending-info-banner" hidden>
+        <strong id="adminNoticeTitle">Message from Administration</strong>
+        <p id="adminNoticeText"></p>
+      </div>
+
       <dl class="pending-facts">
-        <div><dt>Status</dt><dd id="factStatus">Pending Approval</dd></div>
-        <div><dt>Application submitted</dt><dd id="factDate">-</dd></div>
+        <div><dt>Account status</dt><dd id="factStatus">Pending Approval</dd></div>
+        <div><dt>Full name</dt><dd id="factName">-</dd></div>
         <div><dt>Account email</dt><dd id="factEmail">-</dd></div>
+        <div><dt>Mobile number</dt><dd id="factMobile">-</dd></div>
+        <div><dt>City &amp; province</dt><dd id="factCity">-</dd></div>
+        <div><dt>Sign-in method</dt><dd id="factProvider">-</dd></div>
+        <div><dt>Application submitted</dt><dd id="factDate">-</dd></div>
       </dl>
+
       <div id="verifyNote" class="alert alert-warn" hidden>
         Please verify your email address too (check Spam). <button class="btn btn-outline btn-sm" id="resendBtn" type="button">Resend verification email</button>
       </div>
+
       <div id="msg" class="alert" hidden role="status"></div>
+
       <div class="pending-actions">
         <button class="btn" id="refreshBtn" type="button">Refresh Status</button>
-        <button class="btn btn-outline" id="reviewBtn" type="button">Request Account Review</button>
+        <button class="btn btn-outline" id="reviewBtn" type="button">Request Admin Review</button>
         <button class="btn btn-outline" id="logoutBtn" type="button">Logout</button>
       </div>
+
       <form id="reviewForm" class="pending-review" hidden>
-        <h2>Request Account Review</h2>
-        <p class="sub">Send a polite note to our Admin team. A message is optional.</p>
-        <label for="reviewMessage">Message (optional)</label>
-        <textarea id="reviewMessage" rows="4" maxlength="500" placeholder="For example: I registered with my real name and city."></textarea>
+        <h2>Request Admin Review</h2>
+        <p class="sub">Explain why your account should be reviewed or provide additional clarification.</p>
+        <label for="reviewMessage">Message</label>
+        <textarea id="reviewMessage" rows="4" maxlength="500" placeholder="For example: I registered with my real name, mobile number and active city."></textarea>
         <div class="pending-counter"><span id="reviewCount">0</span>/500</div>
         <div class="pending-actions">
           <button class="btn" id="reviewSend" type="submit">Send Request</button>
           <button class="btn btn-outline" id="reviewCancel" type="button">Cancel</button>
         </div>
       </form>
+
       <section id="requestHistory" class="pending-history" hidden>
-        <h2>Your review requests</h2>
+        <h2>My Review Requests &amp; Admin Replies</h2>
         <ul id="requestList"></ul>
+      </section>
+
+      <section id="pendingNotifsSection" class="pending-notifs">
+        <div class="pending-notifs-head">
+          <h2>Notifications</h2>
+          <span class="pending-notif-pill" id="notifUnreadBadge" hidden>0 unread</span>
+        </div>
+        <ul id="pendingNotifList" class="pending-notif-list">
+          <li class="pending-notif-empty">No notifications yet.</li>
+        </ul>
+      </section>
+
+      <section id="pendingSupportBox" class="pending-info-banner" hidden style="margin-top:20px;margin-bottom:0">
+        <strong>Contact Administrator — Salman Ghani</strong>
+        <p style="margin-bottom:10px">Official Gmail: <a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a></p>
+        <div class="pending-actions" style="margin-top:0">
+          <a class="btn btn-sm" id="pendingWhatsappBtn" target="_blank" rel="noopener noreferrer" hidden style="background:#128C7E;border-color:#128C7E">WhatsApp Direct Message</a>
+          <a class="btn btn-outline btn-sm" href="index.html#contact">Open Contact Form</a>
+        </div>
       </section>
     </div>
   </section>
 </main>
-<script type="module" src="pending.js?v=1"></script>
+<script type="module" src="pending.js?v=2"></script>
 </body>
 </html>

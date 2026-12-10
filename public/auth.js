@@ -64,6 +64,9 @@ export function friendlyError(e) {
     "auth/internal-error": "Google sign-in failed internally. Check the browser console diagnostic and Firebase Google provider/domain settings.",
     "auth/unauthorized-domain": "This website address is not authorised in Firebase (Authentication > Settings > Authorized domains).",
     "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase yet (README step 4-5).",
+    "auth/user-disabled": "This account has been disabled. Contact the Wapas Mila Admin team.",
+    "auth/requires-recent-login": "For security, please sign in again before changing your password or sensitive settings.",
+    "unavailable": "Could not reach Cloud Firestore right now. Check your internet connection and try again.",
     "permission-denied": "Could not save your details. This mobile number may already be registered, or the selected city / registration is not open."
   };
   return map[e?.code] || "Something went wrong: " + firebaseAuthDiagnostic(e).message;

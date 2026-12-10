@@ -6,7 +6,7 @@
 // ------------------------------------------------------------------
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import "./firebase-public-config.js";
 
 export const firebaseConfig = globalThis.WAPAS_FIREBASE_CONFIG;
@@ -19,7 +19,13 @@ export const configured = !firebaseConfig.apiKey.startsWith("PASTE");
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+export const db = (() => {
+  try {
+    return initializeFirestore(app, { experimentalForceLongPolling: true });
+  } catch {
+    return getFirestore(app);
+  }
+})();
 export const getFirebaseStorage = async () => {
   const { getStorage } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js");
   return getStorage(app);

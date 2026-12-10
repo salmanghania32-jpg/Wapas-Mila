@@ -46,18 +46,20 @@ onAuthStateChanged(auth, async user => {
   const nav = $("#navLinks");
   nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a>';
   if (!user) {
-    nav.insertAdjacentHTML("beforeend", '<a class="btn btn-outline btn-sm" href="login.html">Login</a>');
-    $("#chatList").textContent = "Sign in to see your conversations.";
-    if (configured) notice("Sign in with an approved account to use private chat.", "warn");
-    else notice("Firebase is not configured yet.", "warn");
+    location.href = "login.html?next=" + encodeURIComponent("chat.html" + location.search);
     return;
   }
 
-  nav.insertAdjacentHTML("beforeend", '<a href="profile.html">My Account</a>');
+  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">Member Workspace</a>');
   try {
     profile = await getProfile(user.uid);
   } catch (error) {
     notice("Could not load your account. Please refresh and try again.", "error");
+    return;
+  }
+
+  if (profile?.status === "PENDING") {
+    location.href = "pending.html";
     return;
   }
 

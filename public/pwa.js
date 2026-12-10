@@ -5,10 +5,22 @@ const isStandalone = () =>
   window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
 function markStandalone() {
-  document.documentElement.classList.toggle("is-standalone", isStandalone());
+  const standalone = isStandalone();
+  document.documentElement.classList.toggle("is-standalone", standalone);
+  if (standalone) {
+    document.querySelectorAll("[data-install-app]").forEach(btn => { btn.hidden = true; });
+  }
 }
 markStandalone();
 window.matchMedia?.("(display-mode: standalone)").addEventListener?.("change", markStandalone);
+if (typeof navigator.getInstalledRelatedApps === "function") {
+  navigator.getInstalledRelatedApps().then(apps => {
+    if (Array.isArray(apps) && apps.length > 0) {
+      document.documentElement.classList.add("is-standalone");
+      document.querySelectorAll("[data-install-app]").forEach(btn => { btn.hidden = true; });
+    }
+  }).catch(() => {});
+}
 
 function platformSteps() {
   const ua = navigator.userAgent || "";
@@ -51,7 +63,13 @@ window.addEventListener("beforeinstallprompt", event => {
 export async function installApp() {
   if (!installPrompt) { showHelp(); return; }
   installPrompt.prompt();
-  try { await installPrompt.userChoice; } catch { /* ignore */ }
+  try {
+    const choice = await installPrompt.userChoice;
+    if (choice?.outcome === "accepted") {
+      document.documentElement.classList.add("is-standalone");
+      document.querySelectorAll("[data-install-app]").forEach(btn => { btn.hidden = true; });
+    }
+  } catch { /* ignore */ }
   installPrompt = null;
 }
 
@@ -62,6 +80,7 @@ document.addEventListener("click", event => {
 
 window.addEventListener("appinstalled", () => {
   document.documentElement.classList.add("is-standalone");
+  document.querySelectorAll("[data-install-app]").forEach(btn => { btn.hidden = true; });
 });
 
 if ("serviceWorker" in navigator) {

@@ -29,12 +29,11 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
 });
 
 // ---------- header corner: Install App + Login / Sign up (or Logout) ----------
-// Pages build their nav links with different scripts; this keeps the account buttons
-// pinned in the header corner (always visible, also on phones) without touching those scripts.
+// Inner pages use #navLinks; the homepage intentionally keeps these inside the left sidebar.
 (() => {
   const header = document.querySelector("header.nav");
   const navLinks = document.getElementById("navLinks");
-  if (!header || !navLinks) return;
+  if (!header || !navLinks || document.body?.dataset?.page === "home") return;
 
   const actions = document.createElement("div");
   actions.className = "nav-actions";
@@ -93,3 +92,54 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   new MutationObserver(syncLang).observe(header, { childList: true, subtree: true, characterData: true });
   arrange();
 })();
+
+(() => {
+  const shell = document.getElementById("homeShell");
+  const sidebar = document.getElementById("homeSidebar");
+  const mobileToggle = document.getElementById("homeSidebarToggle");
+  const collapseBtn = document.getElementById("homeSidebarCollapse");
+  const scrim = document.getElementById("homeSidebarScrim");
+  if (!shell || !sidebar) return;
+
+  try {
+    if (localStorage.getItem("wm_home_sidebar_collapsed") === "1") {
+      shell.classList.add("sidebar-collapsed");
+    }
+  } catch { /* ignore storage errors */ }
+
+  function setDrawerOpen(open) {
+    sidebar.classList.toggle("open", open);
+    if (scrim) scrim.hidden = !open;
+    mobileToggle?.setAttribute("aria-expanded", String(open));
+  }
+
+  mobileToggle?.addEventListener("click", () => {
+    if (window.matchMedia("(min-width: 1080px)").matches) {
+      const collapsed = shell.classList.toggle("sidebar-collapsed");
+      try { localStorage.setItem("wm_home_sidebar_collapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
+    } else {
+      setDrawerOpen(!sidebar.classList.contains("open"));
+    }
+  });
+
+  collapseBtn?.addEventListener("click", () => {
+    if (window.matchMedia("(min-width: 1080px)").matches) {
+      const collapsed = shell.classList.toggle("sidebar-collapsed");
+      collapseBtn.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+      collapseBtn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+      try { localStorage.setItem("wm_home_sidebar_collapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
+    } else {
+      setDrawerOpen(false);
+    }
+  });
+
+  scrim?.addEventListener("click", () => setDrawerOpen(false));
+  sidebar.addEventListener("click", event => {
+    const link = event.target.closest("a.home-side-link");
+    if (!link) return;
+    sidebar.querySelectorAll(".home-side-link.active").forEach(a => a.classList.remove("active"));
+    link.classList.add("active");
+    if (!window.matchMedia("(min-width: 1080px)").matches) setDrawerOpen(false);
+  });
+})();
+

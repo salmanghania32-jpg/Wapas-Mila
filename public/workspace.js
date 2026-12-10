@@ -15,12 +15,14 @@ const $ = selector => document.querySelector(selector);
 const SECTIONS = {
   dashboard: ["Dashboard", "M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"],
   explore: ["Explore Items", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"],
-  lost: ["Lost Items", "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
-  found: ["Found Items", "M20 6 9 17l-5-5"],
-  messages: ["Messages", "M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"],
+  lost: ["Find Lost Items", "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
+  found: ["Report Found Items", "M20 6 9 17l-5-5"],
   posts: ["My Posts", "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"],
+  messages: ["Messages", "M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"],
   notifications: ["Notifications", "M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"],
   rewards: ["Rewards & Achievements", "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"],
+  returned: ["Returned Items History", "M9 12l2 2 4-4M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"],
+  account: ["My Account", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.51 1H21a2 2 0 0 1 0 4h-.09c-.72-.03-1.25.4-1.51 1Z"],
   profile: ["My Profile", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"],
   help: ["Help & Support", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01"]
 };
@@ -92,17 +94,17 @@ function avatar(node, name, photoPath) {
 }
 
 function stat(value, label, href) {
-  const card = el(href ? "a" : "div", { class: "ws-card ws-stat", ...(href ? { href, style: "text-decoration:none;color:inherit" } : {}) },
-    el("b", { text: String(value) }), el("span", { text: label }));
-  return card;
+  return el(href ? "a" : "div", { class: "ws-card ws-stat", ...(href ? { href, style: "text-decoration:none;color:inherit" } : {}) },
+    el("b", { text: String(value ?? 0) }), el("span", { text: label }));
 }
 
-function itemCard(item, { href, imageNode, tags = [] } = {}) {
+function itemCard(item, { href, imageNode, tags = [], footerNode = null } = {}) {
   const media = imageNode || el("div", { class: "ph", text: item.postType === "FOUND" ? "Found" : "Lost" });
   return el(href ? "a" : "div", { class: "ws-item", ...(href ? { href } : {}) }, media,
     el("div", {}, el("div", {}, ...tags.map(tag => el("span", { class: `ws-tag ${tag}`, text: tag, style: "margin-right:6px" }))),
       el("b", { text: item.title || "Untitled" }),
-      el("small", { text: [item.category, item.cityName].filter(Boolean).join(" · ") })));
+      el("small", { text: [item.category, item.cityName].filter(Boolean).join(" · ") }),
+      footerNode));
 }
 
 function publicImage(item) {
@@ -155,8 +157,10 @@ function show(key) {
   else if (key in BROWSE) renderBrowse(key);
   else if (key === "messages") renderMessages();
   else if (key === "posts") renderPosts();
+  else if (key === "returned") renderReturned($("#returnedHistoryGrid"));
   else if (key === "notifications") renderNotifications();
   else if (key === "rewards") renderRewards();
+  else if (key === "account") renderAccount();
   else if (key === "profile") renderProfile();
 }
 
@@ -173,10 +177,13 @@ function renderDashboard() {
   $("#approvalLine").textContent = `Account status: Approved${dash.profile.approvedAt ? ` on ${dayText(dash.profile.approvedAt)}` : ""} · ${dash.profile.cityName || "your city"}`;
   const stats = $("#stats");
   stats.replaceChildren(
-    stat(dash.stats.activePosts, "My Active Posts", "#posts"),
-    stat(dash.stats.unreadMessages, "Unread Messages", "#messages"),
-    stat(dash.stats.returnedItems, "Successfully Returned Items", "#posts"),
-    stat(dash.stats.stars, "Reward Stars (this month)", "#rewards")
+    stat(dash.stats.totalLostPosts ?? 0, "Total Lost Posts", "#lost"),
+    stat(dash.stats.totalFoundPosts ?? 0, "Total Found Posts", "#found"),
+    stat(dash.stats.activePosts ?? 0, "Active Posts", "#posts"),
+    stat(dash.stats.returnedItems ?? 0, "Returned Items", "#returned"),
+    stat(dash.stats.pendingRequests ?? 0, "Pending Requests", "#posts"),
+    stat(dash.stats.unreadMessages ?? 0, "Unread Messages", "#messages"),
+    stat(dash.stats.rewardsEarned ?? 0, "Rewards Earned", "#rewards")
   );
   const activity = $("#activity");
   activity.replaceChildren(...(dash.activity.length ? dash.activity.map(entry =>
@@ -199,8 +206,11 @@ function renderDashboard() {
 // ---------- explore / lost / found ----------
 async function renderBrowse(key) {
   $("#browseTitle").textContent = SECTIONS[key][0];
-  $("#browseSub").textContent = key === "explore" ? "Approved Lost & Found reports from community members."
-    : `Approved ${key} item reports.`;
+  $("#browseSub").textContent = key === "explore"
+    ? "Approved Lost & Found reports from community members."
+    : key === "lost"
+      ? "Browse approved lost item reports or report something you lost."
+      : "Browse approved found item reports or report an item you found.";
   const grid = $("#browseGrid");
   if (!postsCache) {
     grid.replaceChildren(empty("Loading items..."));
@@ -336,7 +346,7 @@ $("#reportBtn").addEventListener("click", async () => {
   } catch (error) { flash(error.message, "error"); }
 });
 
-// ---------- my posts + returned history ----------
+// ---------- my posts + edit/close/delete + returned history ----------
 let postsView = "active";
 function setPostsView(view) {
   postsView = view;
@@ -344,10 +354,56 @@ function setPostsView(view) {
   $("#tabReturned").setAttribute("aria-pressed", String(view === "returned"));
   $("#postsGrid").hidden = view !== "active";
   $("#returnedGrid").hidden = view !== "returned";
-  if (view === "returned") renderReturned();
+  if (view === "returned") renderReturned($("#returnedGrid"));
 }
 $("#tabActive").addEventListener("click", () => setPostsView("active"));
 $("#tabReturned").addEventListener("click", () => setPostsView("returned"));
+
+function openEditPostDialog(post) {
+  $("#epId").value = post.id;
+  $("#epType").value = post.postType || "LOST";
+  $("#epCategory").value = post.category || "Other";
+  $("#epTitle").value = post.title || "";
+  $("#epDate").value = post.eventDate || new Date().toISOString().slice(0, 10);
+  $("#epBrand").value = post.brand || "";
+  $("#epColor").value = post.color || "";
+  $("#epCity").value = post.cityName || "";
+  $("#epProvince").value = post.province || "";
+  $("#epArea").value = post.approximateLocation || "";
+  $("#epDesc").value = post.description || "";
+  $("#editPostDialog").showModal();
+}
+
+$("#epCancelBtn")?.addEventListener("click", () => $("#editPostDialog").close());
+$("#editPostForm")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const id = $("#epId").value;
+  const saveBtn = $("#epSaveBtn");
+  saveBtn.disabled = true;
+  try {
+    await apiJson(`/posts/${encodeURIComponent(id)}`, "PUT", {
+      postType: $("#epType").value,
+      category: $("#epCategory").value,
+      title: $("#epTitle").value.trim(),
+      eventDate: $("#epDate").value,
+      brand: $("#epBrand").value.trim(),
+      color: $("#epColor").value.trim(),
+      cityName: $("#epCity").value.trim(),
+      province: $("#epProvince").value.trim(),
+      approximateLocation: $("#epArea").value.trim(),
+      description: $("#epDesc").value.trim()
+    });
+    $("#editPostDialog").close();
+    flash("Post updated.");
+    postsCache = null;
+    await loadDashboard();
+    renderPosts();
+  } catch (error) {
+    flash(error.message, "error");
+  } finally {
+    saveBtn.disabled = false;
+  }
+});
 
 function renderPosts() {
   setPostsView(postsView);
@@ -357,20 +413,57 @@ function renderPosts() {
     const posts = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
       .filter(post => post.status !== "RETURNED")
       .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
-    grid.replaceChildren(...(posts.length ? posts.map(post => itemCard(post, {
-      href: post.status === "APPROVED" ? `post.html?id=${encodeURIComponent(post.id)}` : null,
-      imageNode: post.status === "APPROVED" ? publicImage(post) : null, tags: [post.postType, post.status]
-    })) : [empty("You have no posts yet. Use the buttons above to report an item.")]));
+    grid.replaceChildren(...(posts.length ? posts.map(post => {
+      const actions = el("div", { class: "ws-post-actions" });
+      if (post.status === "APPROVED") {
+        actions.append(el("a", { class: "wbtn ghost small", href: `post.html?id=${encodeURIComponent(post.id)}`, text: "View & Matches" }));
+      }
+      if (post.status !== "REMOVED") {
+        actions.append(
+          el("button", { class: "wbtn ghost small", type: "button", text: "Edit", onclick: () => openEditPostDialog(post) }),
+          el("button", {
+            class: "wbtn ghost small", type: "button", text: "Close",
+            onclick: async () => {
+              if (!confirm("Close this listing so it no longer shows publicly?")) return;
+              try {
+                await apiJson(`/posts/${encodeURIComponent(post.id)}/close`, "POST", { reason: "OWNER_CLOSED" });
+                flash("Post closed.");
+                postsCache = null;
+                await loadDashboard();
+                renderPosts();
+              } catch (err) { flash(err.message, "error"); }
+            }
+          }),
+          el("button", {
+            class: "wbtn danger small", type: "button", text: "Delete",
+            onclick: async () => {
+              if (!confirm("Remove this post permanently from listings?")) return;
+              try {
+                await apiJson(`/posts/${encodeURIComponent(post.id)}`, "DELETE");
+                flash("Post removed.");
+                postsCache = null;
+                await loadDashboard();
+                renderPosts();
+              } catch (err) { flash(err.message, "error"); }
+            }
+          })
+        );
+      }
+      return itemCard(post, {
+        imageNode: post.status === "APPROVED" ? publicImage(post) : null,
+        tags: [post.postType, post.status],
+        footerNode: actions
+      });
+    }) : [empty("You have no posts yet. Use the buttons above to report an item.")]));
     stop();
   }, () => grid.replaceChildren(empty("Could not load your posts.")));
 }
 
-async function renderReturned() {
-  const grid = $("#returnedGrid");
-  grid.replaceChildren(empty("Loading your returned items..."));
+async function renderReturned(targetGrid = $("#returnedGrid")) {
+  targetGrid.replaceChildren(empty("Loading your returned items..."));
   try {
     const { items } = await apiJson("/me/returned-items");
-    grid.replaceChildren(...(items.length ? items.map(item => {
+    targetGrid.replaceChildren(...(items.length ? items.map(item => {
       const media = el("div", { class: "ph", text: "Returned" });
       if (item.photoCount > 0) {
         authorizedImage(`/me/returned-items/${encodeURIComponent(item.id)}/photos/0`, `ret:${item.id}`)
@@ -384,7 +477,7 @@ async function renderReturned() {
         item.certificateId ? el("a", { href: `certificate.html?id=${encodeURIComponent(item.certificateId)}`, text: "View certificate" }) : null);
       return card;
     }) : [empty("No returned items yet. Verified returns will appear here, privately.")]));
-  } catch (error) { grid.replaceChildren(empty(error.message)); }
+  } catch (error) { targetGrid.replaceChildren(empty(error.message)); }
 }
 
 // ---------- notifications ----------
@@ -431,6 +524,60 @@ async function renderRewards() {
   } catch (error) { flash(error.message, "error"); }
 }
 
+// ---------- my account ----------
+let citiesLoaded = false;
+async function renderAccount() {
+  const info = dash.profile;
+  $("#accFullName").value = info.fullName || "";
+  $("#accAlias").value = info.publicAlias || "";
+  $("#accEmail").value = info.email || user.email || "";
+  $("#accMobile").value = info.mobile || profile.mobile || "-";
+  $("#accStatus").value = `Approved & Verified`;
+  $("#accProvider").value = (info.provider || profile.provider) === "google" ? "Google" : "Email & Password";
+  $("#accJoined").value = dayText(info.memberSince);
+  const citySel = $("#accCity");
+  if (!citiesLoaded) {
+    try {
+      const enabled = (await A.loadCities()).filter(c => c.enabled);
+      citySel.replaceChildren(...enabled.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` })));
+      citiesLoaded = true;
+    } catch {
+      citySel.replaceChildren(el("option", { value: info.cityId || "", text: info.cityName || "Current city" }));
+    }
+  }
+  if (info.cityId) citySel.value = info.cityId;
+}
+
+$("#accountForm")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const btn = $("#accSaveBtn");
+  btn.disabled = true;
+  try {
+    await apiJson("/account/profile", "POST", {
+      fullName: $("#accFullName").value.trim(),
+      publicAlias: $("#accAlias").value.trim(),
+      cityId: $("#accCity").value || undefined
+    });
+    await loadDashboard();
+    avatar($("#topAvatar"), dash.profile.fullName, dash.profile.photoPath);
+    flash("Account details updated.");
+  } catch (error) {
+    flash(error.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#accResetPwBtn")?.addEventListener("click", async () => {
+  if (!user?.email) return;
+  try {
+    await A.resetPassword(user.email);
+    flash("Password reset link sent to your email.");
+  } catch (error) {
+    flash(A.friendlyError(error), "error");
+  }
+});
+
 // ---------- profile ----------
 function renderProfile() {
   const info = dash.profile;
@@ -438,8 +585,13 @@ function renderProfile() {
   avatar(face, info.fullName, info.photoPath);
   const row = (label, value) => el("li", {}, el("div", {}, el("small", { text: label }), el("b", { text: value || "-" })));
   $("#profileCard").replaceChildren(face, el("ul", { class: "ws-list" },
-    row("Name", info.fullName), row("Email", info.email), row("City", [info.cityName, info.province].filter(Boolean).join(", ")),
-    row("Account status", "Approved"), row("Member since", dayText(info.memberSince))));
+    row("Name", info.fullName),
+    row("Display Alias", info.publicAlias || "Uses first name"),
+    row("Email", info.email),
+    row("Mobile", info.mobile || profile.mobile || "-"),
+    row("City", [info.cityName, info.province, info.country].filter(Boolean).join(", ")),
+    row("Account status", "Approved"),
+    row("Member since", dayText(info.memberSince))));
 }
 
 // ---------- shell wiring ----------
@@ -455,6 +607,27 @@ for (const id of ["browseQuery", "browseCategory", "cityFilter"]) {
 }
 window.addEventListener("hashchange", () => { stopChat(); activeChat = null; $("#chatBox").style.display = "none"; $("#chatEmpty").hidden = false; route(); });
 
+$("#wsContactForm")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const btn = $("#wsContactBtn");
+  const category = $("#wsContactCategory")?.value || "Member Support";
+  const subject = $("#wsContactSubject")?.value.trim() || "";
+  const message = $("#wsContactMessage")?.value.trim() || "";
+  if (subject.length < 3 || message.length < 10) {
+    return flash("Please enter a subject (3+ characters) and message (10+ characters).", "error");
+  }
+  btn.disabled = true;
+  try {
+    await apiJson("/contact", "POST", { category, subject, message });
+    $("#wsContactForm").reset();
+    flash("Your message has been sent to Salman Ghani. We will reply shortly.");
+  } catch (error) {
+    flash(error.message || "Could not send message.", "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 async function start() {
   const stored = await A.getProfile(user.uid);
   if (!stored) { location.href = "signup.html?complete=1"; return; }
@@ -466,6 +639,14 @@ async function start() {
   buildNav();
   $("#topAvatar").textContent = "";
   avatar($("#topAvatar"), dash.profile.fullName, dash.profile.photoPath);
+  const waWrap = $("#wsWhatsappWrap");
+  const waBtn = $("#wsWhatsappBtn");
+  if (waWrap && waBtn) {
+    const text = `Assalam-o-Alaikum Salman Ghani, I am ${dash.profile.fullName || "Member"} (${user.email || ""}) from Wapas Mila.`;
+    waBtn.href = `https://wa.me/923017088369?text=${encodeURIComponent(text)}`;
+    waBtn.textContent = "WhatsApp Direct (+923017088369)";
+    waWrap.hidden = false;
+  }
   startNotifications();
   $("#loading").hidden = true;
   $("#ws").hidden = false;

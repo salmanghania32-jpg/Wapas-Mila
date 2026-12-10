@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=14">
-<link rel="stylesheet" href="workspace.css?v=1">
+<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="workspace.css?v=2">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2E7D32">
 <meta name="robots" content="noindex">
@@ -34,7 +34,7 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           <span class="ws-pill" id="bellCount" hidden>0</span>
         </button>
-        <a href="#profile" class="ws-avatar" id="topAvatar" aria-label="My profile"></a>
+        <a href="#account" class="ws-avatar" id="topAvatar" aria-label="My account"></a>
       </div>
     </header>
     <main class="ws-content" id="content">
@@ -44,22 +44,39 @@
         <div class="ws-card ws-welcome">
           <div><h1 id="welcome">Welcome</h1><p id="approvalLine"></p></div>
           <div class="ws-actions">
-            <a class="wbtn" href="lost-found.html?create=1&type=LOST">Report Lost Item</a>
-            <a class="wbtn ghost" href="lost-found.html?create=1&type=FOUND">Report Found Item</a>
+            <a class="wbtn" href="lost-found.html?create=1&amp;type=LOST">Report Lost Item</a>
+            <a class="wbtn ghost" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
           </div>
         </div>
-        <div class="ws-grid ws-stats" style="margin-top:16px" id="stats"></div>
+        <div class="ws-grid ws-stats ws-stats-7" style="margin-top:16px" id="stats"></div>
         <div class="ws-grid ws-cols">
           <div class="ws-grid">
             <div class="ws-card"><h2>Recent Activity</h2><ul class="ws-list" id="activity"></ul></div>
             <div class="ws-card"><h2>Recent Lost &amp; Found Gallery</h2><div class="ws-gallery" id="gallery"></div></div>
           </div>
-          <div class="ws-card"><h2>Private Chat</h2><ul class="ws-list" id="chatPreview"></ul><p style="margin:12px 0 0"><a class="wbtn ghost small" href="#messages">Open Messages</a></p></div>
+          <div class="ws-grid">
+            <div class="ws-card"><h2>Private Chat</h2><ul class="ws-list" id="chatPreview"></ul><p style="margin:12px 0 0"><a class="wbtn ghost small" href="#messages">Open Messages</a></p></div>
+            <div class="ws-card">
+              <h2>Quick Shortcuts</h2>
+              <div class="ws-actions">
+                <a class="wbtn ghost small" href="#posts">Manage My Posts</a>
+                <a class="wbtn ghost small" href="#returned">Returned History</a>
+                <a class="wbtn ghost small" href="#account">Account Settings</a>
+                <a class="wbtn ghost small" href="profile.html#alerts">Saved Search Alerts</a>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
       <section class="ws-section" id="sec-explore" hidden>
-        <div class="ws-h"><div><h1 id="browseTitle">Explore Items</h1><p class="ws-sub" id="browseSub">Approved Lost &amp; Found reports from community members.</p></div></div>
+        <div class="ws-h">
+          <div><h1 id="browseTitle">Explore Items</h1><p class="ws-sub" id="browseSub">Approved Lost &amp; Found reports from community members.</p></div>
+          <div class="ws-actions" id="browseActions">
+            <a class="wbtn small" href="lost-found.html?create=1&amp;type=LOST">Report Lost Item</a>
+            <a class="wbtn ghost small" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
+          </div>
+        </div>
         <div class="ws-filters">
           <input id="browseQuery" type="search" placeholder="Search title, colour or category" aria-label="Search">
           <select id="browseCategory" aria-label="Category"><option value="">All categories</option></select>
@@ -93,11 +110,23 @@
       </section>
 
       <section class="ws-section" id="sec-posts" hidden>
-        <div class="ws-h"><div><h1>My Posts</h1><p class="ws-sub">Your reports and your private returned-items history.</p></div>
-          <div class="ws-actions"><a class="wbtn small" href="lost-found.html?create=1&type=LOST">Report Lost</a><a class="wbtn ghost small" href="lost-found.html?create=1&type=FOUND">Report Found</a></div></div>
+        <div class="ws-h">
+          <div><h1>My Posts</h1><p class="ws-sub">Edit, close or manage your active and pending reports.</p></div>
+          <div class="ws-actions">
+            <a class="wbtn small" href="lost-found.html?create=1&amp;type=LOST">Report Lost</a>
+            <a class="wbtn ghost small" href="lost-found.html?create=1&amp;type=FOUND">Report Found</a>
+          </div>
+        </div>
         <div class="ws-tabs" role="group" aria-label="Post views"><button type="button" id="tabActive" aria-pressed="true">My Posts</button><button type="button" id="tabReturned" aria-pressed="false">Returned Items History</button></div>
         <div class="ws-gallery" id="postsGrid"></div>
         <div id="returnedGrid" class="ws-gallery" hidden></div>
+      </section>
+
+      <section class="ws-section" id="sec-returned" hidden>
+        <div class="ws-h">
+          <div><h1>Returned Items History</h1><p class="ws-sub">Verified returns you participated in, kept private between participants and Admin.</p></div>
+        </div>
+        <div class="ws-gallery" id="returnedHistoryGrid"></div>
       </section>
 
       <section class="ws-section" id="sec-notifications" hidden>
@@ -106,7 +135,7 @@
       </section>
 
       <section class="ws-section" id="sec-rewards" hidden>
-        <div class="ws-h"><div><h1>Rewards &amp; Achievements</h1><p class="ws-sub">Stars are awarded only for Admin-verified returns.</p></div></div>
+        <div class="ws-h"><div><h1>Rewards &amp; Achievements</h1><p class="ws-sub">Stars and prizes are awarded only for Admin-verified returns.</p></div></div>
         <div class="ws-grid ws-stats" id="rewardStats"></div>
         <div class="ws-grid ws-cols">
           <div class="ws-card"><h2>Prize History</h2><ul class="ws-list" id="prizeList"></ul></div>
@@ -114,26 +143,101 @@
         </div>
       </section>
 
+      <section class="ws-section" id="sec-account" hidden>
+        <div class="ws-h">
+          <div><h1>My Account</h1><p class="ws-sub">Manage your account settings, city, display alias and security.</p></div>
+          <a class="wbtn ghost small" href="profile.html#alerts">Manage Saved Search Alerts</a>
+        </div>
+        <div class="ws-card">
+          <form id="accountForm">
+            <div class="ws-form-grid">
+              <div class="ws-field"><label for="accFullName">Full Name</label><input id="accFullName" minlength="3" maxlength="80" required></div>
+              <div class="ws-field"><label for="accAlias">Public Display Alias (optional)</label><input id="accAlias" maxlength="50" placeholder="Optional nickname shown on chat/hero"></div>
+              <div class="ws-field"><label for="accEmail">Account Email</label><input id="accEmail" readonly></div>
+              <div class="ws-field"><label for="accMobile">Mobile Number</label><input id="accMobile" readonly></div>
+              <div class="ws-field"><label for="accCity">Active City</label><select id="accCity"></select></div>
+              <div class="ws-field"><label for="accStatus">Account Status</label><input id="accStatus" readonly></div>
+              <div class="ws-field"><label for="accProvider">Sign-In Method</label><input id="accProvider" readonly></div>
+              <div class="ws-field"><label for="accJoined">Member Since</label><input id="accJoined" readonly></div>
+            </div>
+            <div class="ws-actions" style="margin-top:16px">
+              <button class="wbtn" type="submit" id="accSaveBtn">Save Account Changes</button>
+              <button class="wbtn ghost" type="button" id="accResetPwBtn">Send Password Reset Email</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
       <section class="ws-section" id="sec-profile" hidden>
-        <div class="ws-h"><h1>My Profile</h1><a class="wbtn ghost small" href="profile.html">Edit profile &amp; alerts</a></div>
+        <div class="ws-h"><h1>My Profile</h1><a class="wbtn ghost small" href="#account">Edit Account Details</a></div>
         <div class="ws-card" id="profileCard"></div>
       </section>
 
       <section class="ws-section" id="sec-help" hidden>
         <div class="ws-h"><h1>Help &amp; Support</h1></div>
-        <div class="ws-card">
-          <h2>Quick answers</h2>
-          <ul class="ws-list">
-            <li><div><b>How do returns work?</b><small>Both people confirm the return in chat. After the Admin verifies it, the item is closed, moved to your private Returned history and the finder earns a star.</small></div></li>
-            <li><div><b>Why can't I share my phone number?</b><small>Chat blocks phone numbers and outside links to protect you. Three warnings restrict an account for 30 days.</small></div></li>
-            <li><div><b>Someone is bothering me</b><small>Open the conversation and use Block or Report. Admins review every report.</small></div></li>
-            <li><div><b>My account was restricted</b><small>Use the appeal option on My Account, or read how Wapas Mila works on the <a href="about.html">About page</a>.</small></div></li>
-          </ul>
+        <div class="ws-grid ws-cols">
+          <div class="ws-card">
+            <h2>Contact Salman Ghani</h2>
+            <p class="ws-sub" style="margin-bottom:12px">Need help? Send a message below or email <strong>salmanghania32@gmail.com</strong>.</p>
+            <form id="wsContactForm">
+              <div class="ws-field"><label for="wsContactCategory">Topic</label>
+                <select id="wsContactCategory">
+                  <option value="Member Support">Member Support</option>
+                  <option value="Return Help">Return Help</option>
+                  <option value="Safety or Report">Safety or Report</option>
+                  <option value="General Inquiry">General Inquiry</option>
+                </select>
+              </div>
+              <div class="ws-field" style="margin-top:10px"><label for="wsContactSubject">Subject</label><input id="wsContactSubject" minlength="3" maxlength="120" required placeholder="Brief summary"></div>
+              <div class="ws-field" style="margin-top:10px"><label for="wsContactMessage">Message</label><textarea id="wsContactMessage" rows="3" minlength="10" maxlength="2000" required placeholder="Write your message for Salman Ghani..."></textarea></div>
+              <div class="ws-actions" style="margin-top:12px">
+                <button class="wbtn" type="submit" id="wsContactBtn">Send Message</button>
+                <a class="wbtn ghost" href="mailto:salmanghania32@gmail.com">Email salmanghania32@gmail.com</a>
+              </div>
+            </form>
+            <div id="wsWhatsappWrap" hidden style="margin-top:14px;padding:12px;border-radius:12px;background:#F4FAF4;border:1px solid #BFDDC1">
+              <strong style="display:block;margin-bottom:6px">Direct WhatsApp Support</strong>
+              <a id="wsWhatsappBtn" class="wbtn small" target="_blank" rel="noopener noreferrer" style="background:#128C7E;border-color:#128C7E">WhatsApp Direct Message</a>
+            </div>
+          </div>
+          <div class="ws-card">
+            <h2>Quick answers</h2>
+            <ul class="ws-list">
+              <li><div><b>How do returns work?</b><small>Both people confirm the return in chat. After the Admin verifies it, the item is closed, moved to your private Returned history and the finder earns a star.</small></div></li>
+              <li><div><b>Why can't I share my phone number?</b><small>Chat blocks phone numbers and outside links to protect you. Three warnings restrict an account for 30 days.</small></div></li>
+              <li><div><b>Someone is bothering me</b><small>Open the conversation and use Block or Report. Admins review every report.</small></div></li>
+              <li><div><b>My account was restricted</b><small>Use the appeal option on <a href="profile.html">My Account</a>, or read how Wapas Mila works on the <a href="about.html">About page</a>.</small></div></li>
+            </ul>
+          </div>
         </div>
       </section>
     </main>
   </div>
 </div>
-<script type="module" src="workspace.js?v=1"></script>
+
+<dialog id="editPostDialog" aria-labelledby="editPostTitle">
+  <form id="editPostForm" method="dialog">
+    <h2 id="editPostTitle" style="margin-bottom:12px">Edit Post</h2>
+    <input type="hidden" id="epId">
+    <div class="ws-form-grid">
+      <div class="ws-field"><label for="epType">Post Type</label><select id="epType" required><option value="LOST">LOST</option><option value="FOUND">FOUND</option></select></div>
+      <div class="ws-field"><label for="epCategory">Category</label><select id="epCategory" required><option value="Mobile">Mobile</option><option value="Wallet">Wallet</option><option value="ID Card">ID Card</option><option value="Keys">Keys</option><option value="Bag">Bag</option><option value="Laptop">Laptop</option><option value="Watch">Watch</option><option value="Jewellery">Jewellery</option><option value="Documents">Documents</option><option value="Pets">Pets</option><option value="Other">Other</option></select></div>
+      <div class="ws-field"><label for="epTitle">Title</label><input id="epTitle" minlength="5" maxlength="100" required></div>
+      <div class="ws-field"><label for="epDate">Event Date</label><input id="epDate" type="date" required></div>
+      <div class="ws-field"><label for="epBrand">Brand</label><input id="epBrand" maxlength="60"></div>
+      <div class="ws-field"><label for="epColor">Colour</label><input id="epColor" maxlength="40"></div>
+      <div class="ws-field"><label for="epCity">City</label><input id="epCity" minlength="2" maxlength="60" required></div>
+      <div class="ws-field"><label for="epProvince">Province</label><input id="epProvince" minlength="2" maxlength="60" required></div>
+    </div>
+    <div class="ws-field" style="margin-top:10px"><label for="epArea">Approximate Area / Landmark</label><input id="epArea" minlength="3" maxlength="160" required></div>
+    <div class="ws-field" style="margin-top:10px"><label for="epDesc">Description (no phone numbers or links)</label><textarea id="epDesc" rows="3" minlength="10" maxlength="1500" required></textarea></div>
+    <div class="ws-actions" style="margin-top:14px">
+      <button class="wbtn" type="submit" id="epSaveBtn">Save Changes</button>
+      <button class="wbtn ghost" type="button" id="epCancelBtn">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="workspace.js?v=2"></script>
 </body>
 </html>
