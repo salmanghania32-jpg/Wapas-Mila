@@ -16,6 +16,28 @@ test("Firebase auth diagnostics retain code and message while redacting credenti
   assert.doesNotMatch(diagnostic.message, /AIzaSyDUMMY|eyJabcdefghijk|payload\.signature/);
 });
 
+test("Firebase auth diagnostics redact common OAuth, query, Basic auth, and credential-field secrets", () => {
+  const diagnostic = firebaseAuthDiagnostic({
+    message: 'request?refresh_token=refresh-secret&password=pw-secret Authorization: Basic dXNlcjpwYXNz access_token="ya29.oauth-secret-value" client_secret: secret-value'
+  });
+
+  assert.match(diagnostic.message, /refresh_token=\[REDACTED\]/);
+  assert.match(diagnostic.message, /password=\[REDACTED\]/);
+  assert.match(diagnostic.message, /Basic \[REDACTED\]/);
+  assert.match(diagnostic.message, /access_token=\[REDACTED\]/);
+  assert.match(diagnostic.message, /client_secret: \[REDACTED\]/);
+  assert.doesNotMatch(diagnostic.message, /refresh-secret|pw-secret|dXNlcjpwYXNz|oauth-secret-value|secret-value/);
+});
+
+test("Firebase auth diagnostics redact credentials embedded in URLs", () => {
+  const diagnostic = firebaseAuthDiagnostic({
+    message: "Request failed at https://user-name:super-secret@example.test/path"
+  });
+
+  assert.match(diagnostic.message, /https:\/\/\[REDACTED\]@example\.test/);
+  assert.doesNotMatch(diagnostic.message, /super-secret/);
+});
+
 test("Firebase auth diagnostics handle missing error fields", () => {
   assert.deepEqual(firebaseAuthDiagnostic({}), {
     code: "auth/unknown",
