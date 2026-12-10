@@ -3,56 +3,111 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
+<meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=15">
-<title>Admin Control Panel - Wapas Mila</title>
+<link rel="stylesheet" href="style.css?v=16">
+<title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
 
-<!-- 1) Admin sign-in -->
+<!-- 1) Private Operations Identity Verification -->
 <section id="viewSignin" class="admin-auth" hidden>
-  <div class="card">
-    <div class="lock">&#128274;</div>
-    <h1>Admin Control Panel</h1>
-    <p class="sub">Authorized Wapas Mila administrator account only</p>
+  <div class="card admin-gate-card">
+    <div class="admin-gate-head">
+      <div class="admin-gate-brand">
+        <img src="assets/logo.svg" alt="" width="32" height="32">
+        <span>Wapas Mila</span>
+      </div>
+      <span class="admin-gate-tag">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.6 3 8.4 7 10 4-1.6 7-5.4 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        Restricted Access
+      </span>
+    </div>
+
+    <ol class="admin-gate-steps" aria-label="Authentication steps">
+      <li class="is-active"><span class="step-num">1</span><span>Identity</span></li>
+      <li><span class="step-num">2</span><span>Verification</span></li>
+    </ol>
+
+    <h1>Private Operations Portal</h1>
+    <p class="sub">Authorized administrative personnel only. All sessions are audited and time-limited.</p>
     <div id="msgSignin" class="alert" hidden></div>
+
     <button class="btn btn-google btn-block" id="adminGoogleBtn" type="button" style="margin-bottom:14px">
       <svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
-      Continue with Google (Admin)
+      Verify with Google Workspace
     </button>
-    <div class="divider"><span>or sign in with email</span></div>
+    <div class="divider"><span>or sign in with credentials</span></div>
     <form id="adminLoginForm" novalidate>
-      <div class="field"><label for="aEmail">Administrator email</label><input id="aEmail" type="email" autocomplete="email" placeholder="salmanghania32@gmail.com" required></div>
+      <div class="field"><label for="aEmail">Operator Email</label><input id="aEmail" type="email" autocomplete="username" placeholder="operator@domain.com" required></div>
       <div class="field">
-        <div class="field-label-row"><label for="aPass">Password</label><button class="linklike" id="adminForgotLink" type="button">Forgot password?</button></div>
+        <div class="field-label-row"><label for="aPass">Password</label><button class="linklike" id="adminForgotLink" type="button">Reset credentials</button></div>
         <div class="password-control"><input id="aPass" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" id="adminPassToggle" type="button" aria-label="Show password">Show</button></div>
       </div>
-      <button class="btn btn-block" id="aLoginBtn" type="submit">Sign in with Gmail &amp; Password</button>
+      <button class="btn btn-block admin-gate-submit" id="aLoginBtn" type="submit">Continue to Verification <span aria-hidden="true">→</span></button>
     </form>
     <div id="adminForgotBox" hidden class="forgot-panel">
-      <div class="field"><label for="adminResetEmail">Administrator email</label><input id="adminResetEmail" type="email" autocomplete="email" placeholder="salmanghania32@gmail.com"></div>
-      <button class="btn btn-outline btn-sm" id="adminResetBtn" type="button">Send password reset link</button>
+      <div class="field"><label for="adminResetEmail">Operator Email</label><input id="adminResetEmail" type="email" autocomplete="email" placeholder="operator@domain.com"></div>
+      <button class="btn btn-outline btn-sm" id="adminResetBtn" type="button">Send Reset Link</button>
+    </div>
+    <div id="adminVerifyActions" hidden style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary btn-sm" id="adminResendVerifyBtn" type="button" style="flex:1">Send verification email</button>
+      <button class="btn btn-outline btn-sm" id="adminRefreshVerifyBtn" type="button" style="flex:1">I've verified — Check again</button>
     </div>
     <div id="notAdminActions" hidden style="margin-top:12px">
       <button class="btn btn-outline btn-block btn-sm" id="notAdminSignOut" type="button">Sign out &amp; switch account</button>
     </div>
-    <div class="links-row"><a href="login.html?admin=1">Use the main login page</a> <span>&middot;</span> <a href="index.html">&larr; Back to website</a></div>
+    <div class="admin-gate-foot">
+      <span>Protected by server-side access verification</span>
+      <a href="index.html">← Return to site</a>
+    </div>
   </div>
 </section>
 
 <!-- 2) Private access code (checked on the server only) -->
 <section id="viewCode" class="admin-auth" hidden>
-  <div class="card">
-    <div class="lock">&#128273;</div>
-    <h1>Enter access code</h1>
-    <p class="sub">Signed in as <strong id="codeWho"></strong></p>
+  <div class="card admin-gate-card">
+    <div class="admin-gate-head">
+      <div class="admin-gate-brand">
+        <img src="assets/logo.svg" alt="" width="32" height="32">
+        <span>Wapas Mila</span>
+      </div>
+      <span class="admin-gate-tag">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></svg>
+        Step 2 of 2
+      </span>
+    </div>
+
+    <ol class="admin-gate-steps" aria-label="Authentication steps">
+      <li class="is-done"><span class="step-num">✓</span><span>Identity</span></li>
+      <li class="is-active"><span class="step-num">2</span><span>Verification</span></li>
+    </ol>
+
+    <h1>Security Verification</h1>
+    <p class="sub">Identity verified for <strong id="codeWho"></strong></p>
+    <div id="adminServerNote" class="alert alert-warn" hidden></div>
     <div id="msgCode" class="alert" hidden></div>
     <form id="codeForm" novalidate>
-      <div class="field"><label for="accessCode">Private admin access code</label><input id="accessCode" type="password" autocomplete="off" required></div>
-      <button class="btn btn-block" id="codeBtn" type="submit">Unlock admin panel</button>
+      <div class="field">
+        <label for="adminIdCard">ID Card Number</label>
+        <div class="password-control">
+          <input id="adminIdCard" type="text" inputmode="numeric" maxlength="15" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXXXX-X" required>
+          <button class="password-toggle" id="adminIdCardToggle" type="button" aria-label="Hide ID card number">Hide</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="adminFavThing">Favourite Thing</label>
+        <div class="password-control">
+          <input id="adminFavThing" type="password" autocomplete="off" placeholder="Enter your favourite thing" required>
+          <button class="password-toggle" id="adminFavThingToggle" type="button" aria-label="Show favourite thing">Show</button>
+        </div>
+      </div>
+      <button class="btn btn-block admin-gate-submit" id="codeBtn" type="submit">Unlock Operations Console</button>
     </form>
-    <div class="links-row"><button class="linklike" id="codeSignOut" type="button">Sign out</button></div>
+    <div class="admin-gate-foot">
+      <span>Scrypt-verified &amp; rate-limited</span>
+      <button class="linklike" id="codeSignOut" type="button">Sign out</button>
+    </div>
   </div>
 </section>
 
@@ -435,6 +490,15 @@
   </form>
 </dialog>
 
-<script type="module" src="admin.js?v=5"></script>
+<dialog id="adminConfirmDialog">
+  <h3 id="adminConfirmTitle" style="margin-top:0">Confirm Action</h3>
+  <p class="hint" id="adminConfirmText"></p>
+  <div class="acts" style="justify-content:flex-end;margin-top:16px">
+    <button class="btn btn-outline btn-sm" id="adminConfirmCancel" type="button">Cancel</button>
+    <button class="btn btn-sm" id="adminConfirmOk" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<script type="module" src="admin.js?v=9"></script>
 </body>
 </html>

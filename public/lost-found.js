@@ -116,6 +116,19 @@ function renderPosts() {
       .filter(post => scores.has(post.id))
       .sort((a, b) => scores.get(b.id) - scores.get(a.id));
   }
+  if (!nearbyPosition && !photoResults) {
+    const sortMode = $("#lfSort")?.value || "newest";
+    const postTs = p => Date.parse(p.publishedAt || p.createdAt || 0) || (p.publishedAt?.toMillis?.() || p.createdAt?.toMillis?.() || 0);
+    const myCity = (profile?.cityName || "").toLowerCase();
+    list.sort((a, b) => {
+      if (sortMode === "city" && myCity) {
+        const aHit = (a.cityName || "").toLowerCase() === myCity ? 1 : 0;
+        const bHit = (b.cityName || "").toLowerCase() === myCity ? 1 : 0;
+        if (aHit !== bHit) return bHit - aHit;
+      }
+      return sortMode === "oldest" ? postTs(a) - postTs(b) : postTs(b) - postTs(a);
+    });
+  }
   const box = $("#postList"); box.innerHTML = "";
   if (!list.length) { box.innerHTML = '<p class="empty">No approved posts found.</p>'; return; }
   list.forEach(item => {
@@ -340,7 +353,7 @@ $("#tagPostLocation").addEventListener("click", async () => {
 const initialFilters = new URLSearchParams(location.search);
 if (["LOST", "FOUND"].includes(initialFilters.get("type"))) $("#lfType").value = initialFilters.get("type");
 if (initialFilters.has("search")) $("#lfSearch").value = initialFilters.get("search").slice(0, 80);
-["lfType","lfCategory","lfCity","lfSearch","lfDate"].forEach(id => $("#" + id).addEventListener(id === "lfSearch" ? "input" : "change", renderPosts));
+["lfType","lfCategory","lfCity","lfSort","lfSearch","lfDate"].forEach(id => $("#" + id)?.addEventListener(id === "lfSearch" ? "input" : "change", renderPosts));
 
 $("#submitPostForm").addEventListener("submit", async e => {
   e.preventDefault();

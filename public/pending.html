@@ -4,23 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=15">
-<link rel="stylesheet" href="workspace.css?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="workspace.css?v=5">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#2E7D32">
+<meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
 <title>Account Under Review - Wapas Mila</title>
 </head>
 <body data-page="pending" class="ws-body">
 <div id="configBanner" class="config-banner" hidden></div>
+<div id="pendingPreviewBar" class="ws-preview-bar" hidden>
+  <strong><span class="ws-preview-tag">Preview</span> Pending Account Experience (Sample Data)</strong>
+  <div class="ws-preview-actions">
+    <a class="ws-preview-btn solid" href="workspace.html?preview=1">Switch to Approved Workspace →</a>
+    <a class="ws-preview-btn" href="index.html">Back to Home</a>
+  </div>
+</div>
 <main class="pending-wrap">
   <section class="pending-card pending-card-wide" aria-live="polite">
     <div class="pending-topbar">
-      <a class="pending-brand" href="index.html"><img src="assets/logo.svg" alt="" width="44" height="44"><span>Wapas Mila</span></a>
+      <a class="pending-brand" href="index.html"><img src="assets/logo.svg" alt="" width="40" height="40"><span>Wapas Mila</span></a>
       <button class="btn btn-outline btn-sm" id="topLogoutBtn" type="button">Logout</button>
     </div>
     <p id="loading">Loading your account...</p>
     <div id="pendingBox" hidden>
+      <div class="pending-member-head">
+        <div class="pending-avatar" id="pendingAvatar">
+          <span id="pendingAvatarInitial">?</span>
+          <img id="pendingAvatarImg" alt="Your profile photo" hidden>
+        </div>
+        <div class="pending-member-meta">
+          <strong id="pendingMemberName">Member</strong>
+          <small id="pendingPhotoStatus">Mandatory profile photo verified for community trust.</small>
+          <div class="pending-photo-action">
+            <label class="wbtn ghost small" style="cursor:pointer">
+              <span id="pendingPhotoBtnLabel">Update Profile Photo</span>
+              <input id="pendingPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+            </label>
+          </div>
+        </div>
+      </div>
+
       <span class="pending-badge" id="statusBadge">Pending Approval</span>
       <h1 id="pendingHeading">Your Account Is Under Review</h1>
       <p class="pending-lead" id="pendingLead">Your account is currently under review. Our administration team will review your application and notify you once your account is approved.</p>
@@ -97,6 +124,6 @@
     </div>
   </section>
 </main>
-<script type="module" src="pending.js?v=2"></script>
+<script type="module" src="pending.js?v=4"></script>
 </body>
 </html>

@@ -2,8 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="assets/logo.svg"><link rel="stylesheet" href="style.css?v=14">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#2E7D32">
+<link rel="icon" href="assets/logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=17">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#15803D">
 <title>Lost & Found - Wapas Mila</title>
 </head>
 <body data-page="lostfound">
@@ -16,11 +20,16 @@
     <div id="lfMsg" class="alert" hidden></div>
     <p id="createCallout" class="hint" hidden>Sign in and get your account approved to report an item. <a href="login.html">Login</a> or <a href="signup.html">create an account</a>.</p>
     <div class="toolbar">
-      <select id="lfType"><option value="">Lost + Found</option><option>LOST</option><option>FOUND</option></select>
-      <select id="lfCategory"><option value="">All categories</option><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select>
-      <select id="lfCity"><option value="">All cities</option></select>
-      <input id="lfSearch" placeholder="Search title or color">
-      <input id="lfDate" type="date">
+      <select id="lfType" aria-label="Post type"><option value="">Lost + Found</option><option>LOST</option><option>FOUND</option></select>
+      <select id="lfCategory" aria-label="Category"><option value="">All categories</option><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select>
+      <select id="lfCity" aria-label="City"><option value="">All cities</option></select>
+      <select id="lfSort" aria-label="Sort order">
+        <option value="newest" selected>Newest First</option>
+        <option value="oldest">Oldest First</option>
+        <option value="city">My City First</option>
+      </select>
+      <input id="lfSearch" placeholder="Search title or color" aria-label="Search">
+      <input id="lfDate" type="date" aria-label="Event date">
     </div>
     <div class="nearby-tools">
       <label for="nearbyRadius">Nearby radius</label>
@@ -67,7 +76,7 @@
       </div>
       <div class="field"><label>Private exact location / clues (owner and Admin only)</label><textarea id="postExact" rows="3" maxlength="500"></textarea></div>
       <div class="field"><label>Event date</label><input id="postDate" type="date" required></div>
-      <div class="field"><label>Photos (optional, up to 5)</label><input id="postPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple></div>
+      <div class="field"><label>Item Photos (optional, up to 5)</label><input id="postPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small class="hint">Adding clear photos helps match items faster — optional, you can also submit without a photo.</small></div>
       <button class="btn" id="submitPostBtn" type="submit">Submit for approval</button>
     </form>
   </div>

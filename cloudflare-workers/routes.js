@@ -501,7 +501,17 @@ register("POST", "/api/admin/unlock", "public", async context => {
       && String(decoded.email || "").toLowerCase() === String(env.OWNER_EMAIL || "").trim().toLowerCase();
     let codeMatches = false;
     try {
-      codeMatches = await verifyAdminCode(body.code, env.ADMIN_CODE_HASH);
+      const hasPair = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
+      if (hasPair) {
+        const normalizedIdCard = String(body.idCard || "").replace(/[\s-]+/g, "").trim();
+        const normalizedFavThing = String(body.favoriteThing || "").trim().toLowerCase();
+        const idOk = await verifyAdminCode(normalizedIdCard, env.ADMIN_ID_CARD_HASH);
+        const favOk = await verifyAdminCode(normalizedFavThing, env.ADMIN_FAV_THING_HASH);
+        codeMatches = idOk && favOk;
+      }
+      if (!codeMatches && env.ADMIN_CODE_HASH) {
+        codeMatches = await verifyAdminCode(body.code, env.ADMIN_CODE_HASH);
+      }
     } catch (error) {
       cleanError(error, "Admin access-code verification");
       return apiError("Server error. Check the server logs for details.", 500);
@@ -2521,9 +2531,10 @@ register("GET", "/api/me/dashboard", "member", async ({ member, db }) => {
       gallery: gallery
         .filter(document => isPublicPost(document.fields))
         .map(document => publicPost(uidFromDocument(document), document.fields))
+        .sort((left, right) => toMillis(right.publishedAt) - toMillis(left.publishedAt))
         .map(post => ({
           id: post.id, postType: post.postType, title: post.title, cityName: post.cityName,
-          category: post.category, photoCount: post.photoCount,
+          category: post.category, photoCount: post.photoCount, publishedAt: post.publishedAt,
           photoUrl: post.photoCount > 0 ? `/api/public/posts/${encodeURIComponent(post.id)}/photos/0` : ""
         }))
     });
@@ -2627,6 +2638,27 @@ register("GET", "/api/home/showcase", "public", async ({ db }) => {
   }
 });
 
+register("GET", "/api/public/signup-bootstrap", "public", async ({ db }) => {
+  try {
+    const [citiesSnap, settingsDoc] = await Promise.all([
+      db.queryCollection("cities", { limit: 300 }).catch(() => []),
+      db.getDocument("website_settings/public").catch(() => null)
+    ]);
+    const cities = (citiesSnap || []).map(doc => ({
+      id: uidFromDocument(doc),
+      name: doc.fields.name || "",
+      province: doc.fields.province || "",
+      country: doc.fields.country || "Pakistan",
+      enabled: Boolean(doc.fields.enabled)
+    }));
+    const settings = settingsDoc?.fields || { registrationOpen: true, countries: { Pakistan: true } };
+    return json({ ok: true, cities, settings });
+  } catch (error) {
+    cleanError(error, "Public signup bootstrap");
+    return json({ ok: true, cities: [], settings: { registrationOpen: true, countries: { Pakistan: true } } });
+  }
+});
+
 register("POST", "/api/account/review-requests/:id/followup", "account", async ({ params, account, body, db }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Review request not found.", 404);
@@ -2671,6 +2703,9 @@ register("POST", "/api/account/profile", "account", async ({ account, body, db }
     if (publicAlias === null) return apiError("Display alias must be 50 characters or fewer.", 400);
     const updates = { fullName, updatedAt: FirestoreFieldValue.serverTimestamp() };
     if (body.publicAlias !== undefined) updates.publicAlias = publicAlias;
+    const expectedPhotoPath = `profile-photos/${account.uid}/avatar.jpg`;
+    const photoPath = body.photoPath === expectedPhotoPath ? expectedPhotoPath : undefined;
+    if (photoPath) updates.profilePhotoPath = photoPath;
     if (body.cityId) {
       const city = await readDocument(db, `cities/${body.cityId}`);
       if (!city || !city.enabled) return apiError("Selected city is not currently available.", 400);
@@ -2683,9 +2718,10 @@ register("POST", "/api/account/profile", "account", async ({ account, body, db }
     await db.setDocument(`profile_cards/${account.uid}`, {
       uid: account.uid,
       displayName: fullName,
+      ...(photoPath ? { photoPath } : {}),
       updatedAt: FirestoreFieldValue.serverTimestamp()
     }, { merge: true });
-    return json({ ok: true, fullName });
+    return json({ ok: true, fullName, ...(photoPath ? { photoPath } : {}) });
   } catch (error) {
     cleanError(error, "Profile update");
     return apiError("Could not update your profile.");
@@ -3103,9 +3139,9 @@ function responseHeaders(response, origin, allowedOrigins) {
     "frame-ancestors 'none'",
     "form-action 'self'",
     "script-src 'self' https://www.gstatic.com https://apis.google.com",
-    "style-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com",
-    "font-src 'self' data:",
+    "font-src 'self' data: https://fonts.gstatic.com",
     "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://firebasestorage.googleapis.com",
     "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
     "worker-src 'self'",

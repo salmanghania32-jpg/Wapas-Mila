@@ -2,8 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="assets/logo.svg"><link rel="stylesheet" href="style.css?v=14">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#2E7D32">
+<link rel="icon" href="assets/logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=17">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#15803D">
 <title>Private Chat - Wapas Mila</title>
 </head>
 <body data-page="chat">
@@ -15,32 +19,65 @@
     <p class="sub">Never share phone numbers, emails or external messaging links.</p>
     <div id="chatMsg" class="alert" hidden></div>
     <button class="btn btn-outline btn-sm" id="appealRestriction" type="button" hidden>Appeal account restriction</button>
-    <div class="chat-layout">
+    <div id="chatLayout" class="chat-layout" data-open="false">
       <aside class="conversation-panel">
         <h2>Your conversations</h2>
+        <div class="field" style="margin-bottom:10px"><input id="chatFilterInput" type="search" placeholder="Search chats or items..." aria-label="Search conversations" style="min-height:40px;padding:6px 12px"></div>
         <div id="chatList" class="chat-list"><p class="hint">Sign in to load your conversations.</p></div>
       </aside>
       <section id="chatThread" class="chat-thread" hidden>
         <header class="chat-thread-head">
-          <div><h2 id="chatTitle">Conversation</h2><p id="chatSubtitle" class="hint"></p>
+          <div>
+            <button class="btn btn-outline btn-sm chat-mobile-back" id="chatMobileBack" type="button" style="margin-bottom:8px">← All Chats</button>
+            <h2 id="chatTitle">Conversation</h2><p id="chatSubtitle" class="hint"></p>
             <div class="chat-partner" id="chatPartner" hidden><img id="chatPartnerPhoto" alt="" hidden><div><strong id="chatPartnerName">Member</strong><span>Other participant</span></div></div>
           </div>
           <div class="acts">
-            <button class="btn btn-outline btn-sm" id="confirmReturn" type="button" hidden>Confirm item returned</button>
+            <a class="btn btn-outline btn-sm" id="viewPostBtn" href="#" hidden>View Item</a>
+            <button class="btn btn-sm" id="confirmReturn" type="button" hidden>Confirm Return</button>
             <button class="btn btn-outline btn-sm" id="reportChat" type="button">Report</button>
+            <button class="btn btn-warn btn-sm" id="blockUserBtn" type="button">Block</button>
           </div>
         </header>
+        <div class="chat-safety-banner">Keep conversations on Wapas Mila. Meet in safe, public daytime locations for handovers.</div>
         <div id="attachmentList" class="attachment-list"></div>
         <div id="messages" class="messages" aria-live="polite"></div>
+        <div class="chat-quick-replies" id="chatQuickReplies">
+          <button class="chat-chip" type="button" data-quick="Where exactly did you find or lose this item?">Ask location</button>
+          <button class="chat-chip" type="button" data-quick="Can you confirm a unique identifying detail?">Verify details</button>
+          <button class="chat-chip" type="button" data-quick="Let's meet at a safe public place.">Safe meetup</button>
+        </div>
         <form id="chatForm" class="chat-form">
-          <input id="chatText" maxlength="2000" placeholder="Write a safe message" aria-label="Message">
+          <input id="chatText" maxlength="2000" placeholder="Write a safe message..." aria-label="Message" autocomplete="off">
           <button class="btn btn-sm" type="submit">Send</button>
-          <label class="attachment-picker">Attach PDF or image<input id="chatAttachment" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+          <label class="attachment-picker">Attach PDF or image (reviewed by Admin)<input id="chatAttachment" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
         </form>
       </section>
     </div>
   </div>
 </main>
+
+<dialog id="chatConfirmDialog" aria-labelledby="chatConfirmTitle">
+  <h3 id="chatConfirmTitle" style="margin-top:0">Confirm Action</h3>
+  <p id="chatConfirmText" class="hint"></p>
+  <div class="acts" style="justify-content:flex-end;margin-top:16px">
+    <button class="btn btn-outline btn-sm" id="chatConfirmCancel" type="button">Cancel</button>
+    <button class="btn btn-sm" id="chatConfirmOk" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<dialog id="chatPromptDialog" aria-labelledby="chatPromptTitle">
+  <form id="chatPromptForm">
+    <h3 id="chatPromptTitle" style="margin-top:0">Provide Details</h3>
+    <p id="chatPromptHint" class="hint"></p>
+    <div class="field"><label for="chatPromptInput">Details</label><textarea id="chatPromptInput" rows="3" maxlength="400" required></textarea></div>
+    <div class="acts" style="justify-content:flex-end">
+      <button class="btn btn-outline btn-sm" id="chatPromptCancel" type="button">Cancel</button>
+      <button class="btn btn-sm" id="chatPromptSubmit" type="submit">Submit</button>
+    </div>
+  </form>
+</dialog>
+
 <footer class="site-footer">
   <div class="footer-main section-shell">
     <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted community that helps people recover lost belongings and recognizes honest helpers.</p></div>
@@ -51,6 +88,6 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
 </footer>
 <script src="site.js?v=2" defer></script>
-<script type="module" src="chat.js"></script>
+<script type="module" src="chat.js?v=2"></script>
 </body>
 </html>

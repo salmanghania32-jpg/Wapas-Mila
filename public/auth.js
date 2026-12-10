@@ -1,10 +1,10 @@
 // Shared account services: validation, signup, login, profile and status helpers.
-// Future phases import from here (e.g. canAccess) so Phase 1 never has to be rebuilt.
-import { auth, db } from "./firebase-config.js";
+import { auth, db, API_BASE } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
+import { COUNTRY, CITY_DATA, cityId } from "./cities.js";
 import {
-  createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider,
-  sendEmailVerification, sendPasswordResetEmail, signOut, updateProfile
+  createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect,
+  getRedirectResult, GoogleAuthProvider, sendEmailVerification, sendPasswordResetEmail, signOut, updateProfile
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   doc, getDoc, getDocs, collection, writeBatch, serverTimestamp
@@ -48,6 +48,7 @@ export function passwordScore(pw) {
 export const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 
 export function friendlyError(e) {
+  const host = typeof location !== "undefined" ? location.hostname : "this domain";
   const map = {
     "auth/email-already-in-use": "This email is already registered. Please log in instead.",
     "auth/invalid-email": "Please enter a valid email address.",
@@ -56,20 +57,23 @@ export function friendlyError(e) {
     "auth/wrong-password": "Wrong email or password.",
     "auth/user-not-found": "Wrong email or password.",
     "auth/too-many-requests": "Too many attempts. Please wait a few minutes and try again.",
-    "auth/popup-closed-by-user": "Google sign-in was cancelled.",
+    "auth/popup-closed-by-user": "Google sign-in window was closed before completing.",
     "auth/cancelled-popup-request": "Google sign-in was cancelled.",
-    "auth/popup-blocked": "Your browser blocked the Google pop-up. Allow pop-ups and try again.",
+    "auth/popup-blocked": "Your browser blocked the Google pop-up. Allow pop-ups for this site or sign in with Email & Password below.",
     "auth/account-exists-with-different-credential": "This email already has an account with another sign-in method. Log in with email and password.",
-    "auth/network-request-failed": "No internet connection. Please try again.",
-    "auth/internal-error": "Google sign-in failed internally. Check the browser console diagnostic and Firebase Google provider/domain settings.",
-    "auth/unauthorized-domain": "This website address is not authorised in Firebase (Authentication > Settings > Authorized domains).",
-    "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase yet (README step 4-5).",
+    "auth/network-request-failed": "Connection was interrupted while contacting the authentication service. Please check your connection or use Email & Password.",
+    "auth/internal-error": "Google sign-in could not complete in this window. Allow pop-ups or use Email & Password below.",
+    "auth/unauthorized-domain": `Domain "${host}" is not authorized in Firebase Authentication. Sign in with Email & Password, or add "${host}" in Firebase Console > Authentication > Settings > Authorized domains.`,
+    "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase yet.",
     "auth/user-disabled": "This account has been disabled. Contact the Wapas Mila Admin team.",
     "auth/requires-recent-login": "For security, please sign in again before changing your password or sensitive settings.",
+    "storage/unauthorized": "Profile photo upload was denied by Firebase Storage rules. Check image size (< 512 KB) and format (JPG/PNG/WebP).",
+    "storage/retry-limit-exceeded": "Connection timed out while uploading your profile photo. Please try a smaller photo and retry.",
+    "storage/canceled": "Profile photo upload was cancelled.",
     "unavailable": "Could not reach Cloud Firestore right now. Check your internet connection and try again.",
     "permission-denied": "Could not save your details. This mobile number may already be registered, or the selected city / registration is not open."
   };
-  return map[e?.code] || "Something went wrong: " + firebaseAuthDiagnostic(e).message;
+  return map[e?.code] || (e?.message ? e.message : "Something went wrong: " + firebaseAuthDiagnostic(e).message);
 }
 
 // ---------- Firestore reads ----------
@@ -77,6 +81,23 @@ export async function getProfile(uid) {
   const snap = await getDoc(doc(db, "users", uid));
   return snap.exists() ? snap.data() : null;
 }
+
+function defaultCitiesFallback() {
+  const list = [];
+  for (const [province, names] of Object.entries(CITY_DATA)) {
+    for (const name of names) {
+      list.push({
+        id: cityId(COUNTRY, province, name),
+        name,
+        province,
+        country: COUNTRY,
+        enabled: name === "Shorkot" || name === "Lahore" || name === "Karachi" || name === "Islamabad"
+      });
+    }
+  }
+  return list;
+}
+
 export async function loadCities() {
   const snap = await getDocs(collection(db, "cities"));
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -101,12 +122,46 @@ export function getSignupBootstrapCache() {
 }
 
 export async function refreshSignupBootstrap() {
-  const [cities, settings] = await Promise.all([loadCities(), loadPublicSettings()]);
-  if (!settings) throw new Error("Public registration settings are unavailable.");
+  let cities = [];
+  let settings = null;
+  let firestoreFailed = false;
+
+  try {
+    const [loadedCities, loadedSettings] = await Promise.all([
+      loadCities().catch(() => { firestoreFailed = true; return []; }),
+      loadPublicSettings().catch(() => { firestoreFailed = true; return null; })
+    ]);
+    cities = loadedCities;
+    settings = loadedSettings;
+  } catch {
+    firestoreFailed = true;
+  }
+
+  if (!cities.length || !settings) {
+    try {
+      const response = await fetch(`${API_BASE}/api/public/signup-bootstrap`);
+      if (response.ok) {
+        const data = await response.json();
+        if (!cities.length && Array.isArray(data.cities) && data.cities.length) cities = data.cities;
+        if (!settings && data.settings) settings = data.settings;
+      }
+    } catch {
+      // Fall through to safe defaults if needed
+    }
+  }
+
+  if (!cities.length) cities = defaultCitiesFallback();
+  if (!settings) {
+    if (firestoreFailed) {
+      throw new Error("Could not connect to Firebase Firestore to verify registration status.");
+    }
+    settings = { registrationOpen: true, countries: { [COUNTRY]: true } };
+  }
+
   try {
     localStorage.setItem(SIGNUP_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), cities, settings }));
   } catch {
-    // The form still works if browser storage is unavailable.
+    // Ignore storage unavailability
   }
   return { cities, settings };
 }
@@ -174,21 +229,43 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
     });
     throw e;
   }
-  await sendEmailVerification(cred.user);
+  await sendEmailVerification(cred.user).catch(() => {});
   return cred.user;
 }
+
 export async function loginWithEmail(email, password) {
   return (await signInWithEmailAndPassword(auth, email, password)).user;
 }
-export async function loginWithGoogle() {
-  return (await signInWithPopup(auth, new GoogleAuthProvider())).user;
+
+export async function consumeGoogleRedirect() {
+  try {
+    const result = await getRedirectResult(auth);
+    return result?.user || null;
+  } catch {
+    return null;
+  }
 }
+
+export async function loginWithGoogle() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    return (await signInWithPopup(auth, provider)).user;
+  } catch (error) {
+    const inIframe = (() => { try { return window.self !== window.top; } catch { return true; } })();
+    if (!inIframe && (error?.code === "auth/popup-blocked" || error?.code === "auth/operation-not-supported-in-this-environment")) {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw error;
+  }
+}
+
 export const resetPassword = email => sendPasswordResetEmail(auth, email);
 export const resendVerification = user => sendEmailVerification(user);
 export const logout = () => signOut(auth);
 
-// ---------- access rule used by every protected feature (now and in later phases) ----------
-// Only APPROVED users (with a verified email) may use protected features.
+// ---------- access rule used by every protected feature ----------
 export function canAccess(user, profile) {
   return !!user && !!profile && profile.status === "APPROVED" && user.emailVerified === true;
 }

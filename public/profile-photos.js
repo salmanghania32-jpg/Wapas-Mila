@@ -12,27 +12,51 @@ export function validateProfilePhoto(file) {
   return "";
 }
 
+async function decodeImage(file) {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return { width: bitmap.width, height: bitmap.height, source: bitmap, cleanup: () => bitmap.close?.() };
+    } catch {
+      // Fall back to HTMLImageElement below for browsers/WebViews where createImageBitmap fails on certain images.
+    }
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not read this photo. Please choose another JPG, PNG or WebP image."));
+      el.src = objectUrl;
+    });
+    return { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height, source: img, cleanup: () => URL.revokeObjectURL(objectUrl) };
+  } catch (error) {
+    URL.revokeObjectURL(objectUrl);
+    throw error;
+  }
+}
+
 async function compressPhoto(file) {
   const validationError = validateProfilePhoto(file);
   if (validationError) throw new Error(validationError);
 
-  const image = await createImageBitmap(file);
+  const image = await decodeImage(file);
   try {
-    const scale = Math.min(1, 512 / Math.max(image.width, image.height));
+    const scale = Math.min(1, 512 / Math.max(1, image.width, image.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.width * scale));
     canvas.height = Math.max(1, Math.round(image.height * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("This browser could not process the selected photo.");
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.drawImage(image.source, 0, 0, canvas.width, canvas.height);
 
-    for (const quality of [0.82, 0.72, 0.62, 0.52]) {
+    for (const quality of [0.82, 0.72, 0.62, 0.52, 0.42]) {
       const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
       if (blob && blob.size < MAX_STORED_BYTES) return blob;
     }
     throw new Error("Could not compress this photo enough. Please choose another image.");
   } finally {
-    image.close();
+    image.cleanup();
   }
 }
 

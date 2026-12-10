@@ -4,10 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="preload" as="image" href="assets/photos/hero-wallet.webp" imagesrcset="assets/photos/hero-wallet-640.webp 640w, assets/photos/hero-wallet.webp 1248w" imagesizes="(min-width:900px) 560px, 100vw">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=17">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#2E7D32">
+<meta name="theme-color" content="#15803D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
@@ -72,6 +75,15 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
         <span>Install App</span>
       </button>
+      <div class="home-side-sep" role="separator"></div>
+      <a class="home-side-link" href="pending.html?preview=1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Preview: Pending Page</span>
+      </a>
+      <a class="home-side-link" href="workspace.html?preview=1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+        <span>Preview: Approved Workspace</span>
+      </a>
       <div class="home-side-sep" role="separator"></div>
       <a class="home-side-link" href="login.html" id="sideLoginLink">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>
@@ -180,6 +192,10 @@
             <article class="step-card"><span class="step-num">02</span><span class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg></span><h3>Post lost or found</h3><p>Share accurate item clues and photos. Admin moderates listings before publishing.</p></article>
             <article class="step-card"><span class="step-num">03</span><span class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span><h3>Verify in private chat</h3><p>Confirm ownership clues safely in-app without exposing phone numbers or addresses.</p></article>
             <article class="step-card"><span class="step-num">04</span><span class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16 9.5"/></svg></span><h3>Confirm return &amp; earn recognition</h3><p>Hand over safely in public, confirm the return in-app and earn stars on the Hero Wall.</p></article>
+          </div>
+          <div class="hero-actions" style="justify-content:center;margin-top:26px">
+            <a class="btn btn-outline btn-sm" href="pending.html?preview=1">Preview Pending Member Page →</a>
+            <a class="btn btn-sm" href="workspace.html?preview=1">Preview Approved Member Workspace →</a>
           </div>
         </div>
       </section>

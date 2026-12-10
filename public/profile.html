@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=17">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#2E7D32">
+<meta name="theme-color" content="#15803D">
 <title>My Account - Wapas Mila</title>
 </head>
 <body data-page="profile">
@@ -16,8 +19,20 @@
   <p id="loading">Loading your account...</p>
   <div id="profileBox" hidden>
     <div class="card">
-      <h1 id="pName"></h1>
-      <p class="sub">Account status: <span id="pStatus" class="badge"></span></p>
+      <div class="profile-hero-head">
+        <div class="profile-avatar-wrap" id="pAvatar"><span id="pAvatarInitial">?</span><img id="pAvatarImg" alt="Your profile photo" hidden></div>
+        <div style="flex:1;min-width:200px">
+          <h1 id="pName"></h1>
+          <p class="sub" style="margin-bottom:6px">Account status: <span id="pStatus" class="badge"></span></p>
+          <div class="profile-photo-actions">
+            <label class="btn btn-outline btn-sm" style="cursor:pointer">
+              <span id="pPhotoBtnText">Update Profile Photo</span>
+              <input id="pPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+            </label>
+            <small id="pPhotoHint" class="hint" style="margin:0">Required for all members (JPG, PNG or WebP).</small>
+          </div>
+        </div>
+      </div>
       <div id="msg" class="alert" hidden></div>
       <section id="pendingReviewBox" class="dashboard-section" hidden aria-labelledby="pendingReviewTitle">
         <h2 id="pendingReviewTitle">Your account is waiting for Admin approval</h2>

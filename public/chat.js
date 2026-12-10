@@ -1,20 +1,97 @@
-import { auth, db, API_BASE, configured } from "./firebase-config.js";
+import { auth, db, API_BASE } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   doc, collection, query, where, onSnapshot, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getProfile, canAccess } from "./auth.js";
 import { readProfilePhoto } from "./profile-photos.js";
+import { messageReceipt, toMs, unreadCount } from "./chat-receipts.js";
 import "./pwa.js";
 import "./i18n.js";
 
 const $ = s => document.querySelector(s);
-let currentUser = null, profile = null, activeChat = null;
+let currentUser = null, profile = null, activeChat = null, latestChatDoc = null;
+let activeChatBlocked = false;
 let chatsUnsubscribe = null, threadUnsubscribe = null, messagesUnsubscribe = null;
 let profilePhotoUrl = null, profileLoadToken = 0;
 
 function notice(msg, type = "info") {
-  const el = $("#chatMsg"); el.hidden = false; el.className = "alert alert-" + type; el.textContent = msg;
+  const el = $("#chatMsg");
+  if (!el) return;
+  el.hidden = !msg;
+  el.className = "alert alert-" + type;
+  el.textContent = msg || "";
+}
+
+function fmtShortTime(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function fmtDateTime(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function chatConfirm({ title = "Confirm Action", text, okText = "Confirm", danger = false }) {
+  return new Promise(resolve => {
+    const dlg = $("#chatConfirmDialog");
+    if (!dlg) { resolve(false); return; }
+    $("#chatConfirmTitle").textContent = title;
+    $("#chatConfirmText").textContent = text;
+    const okBtn = $("#chatConfirmOk");
+    const cancelBtn = $("#chatConfirmCancel");
+    okBtn.textContent = okText;
+    okBtn.className = "btn btn-sm " + (danger ? "btn-danger" : "");
+    const cleanup = () => {
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      dlg.removeEventListener("cancel", onCancel);
+    };
+    const onOk = () => { cleanup(); dlg.close(); resolve(true); };
+    const onCancel = () => { cleanup(); dlg.close(); resolve(false); };
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onCancel);
+    dlg.showModal();
+  });
+}
+
+function chatPrompt({ title = "Provide Details", hint = "", minLength = 5, submitText = "Submit" }) {
+  return new Promise(resolve => {
+    const dlg = $("#chatPromptDialog");
+    if (!dlg) { resolve(null); return; }
+    $("#chatPromptTitle").textContent = title;
+    $("#chatPromptHint").textContent = hint;
+    const input = $("#chatPromptInput");
+    input.value = "";
+    input.minLength = minLength;
+    $("#chatPromptSubmit").textContent = submitText;
+    const form = $("#chatPromptForm");
+    const cancelBtn = $("#chatPromptCancel");
+    const cleanup = () => {
+      form.removeEventListener("submit", onSubmit);
+      cancelBtn.removeEventListener("click", onCancel);
+      dlg.removeEventListener("cancel", onCancel);
+    };
+    const onCancel = () => { cleanup(); dlg.close(); resolve(null); };
+    const onSubmit = ev => {
+      ev.preventDefault();
+      const val = input.value.trim();
+      if (val.length < minLength) {
+        notice(`Please enter at least ${minLength} characters.`, "error");
+        return;
+      }
+      cleanup();
+      dlg.close();
+      resolve(val);
+    };
+    form.addEventListener("submit", onSubmit);
+    cancelBtn.addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onCancel);
+    dlg.showModal();
+    input.focus();
+  });
 }
 
 async function api(path, method = "POST", body) {
@@ -36,6 +113,7 @@ onAuthStateChanged(auth, async user => {
   threadUnsubscribe?.();
   chatsUnsubscribe = messagesUnsubscribe = threadUnsubscribe = null;
   activeChat = null;
+  latestChatDoc = null;
   profileLoadToken++;
   if (profilePhotoUrl) URL.revokeObjectURL(profilePhotoUrl);
   profilePhotoUrl = null;
@@ -53,7 +131,7 @@ onAuthStateChanged(auth, async user => {
   nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">Member Workspace</a>');
   try {
     profile = await getProfile(user.uid);
-  } catch (error) {
+  } catch {
     notice("Could not load your account. Please refresh and try again.", "error");
     return;
   }
@@ -85,31 +163,58 @@ onAuthStateChanged(auth, async user => {
   if (requestedChat) openChat(requestedChat);
 });
 
-function renderChats(chats) {
-  chats.sort((a, b) => (b.lastMessageAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0)
-    - (a.lastMessageAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0));
+let allChatsCache = [];
+function renderChats(chats = allChatsCache) {
+  allChatsCache = [...chats].sort((a, b) => (toMs(b.lastMessageAt) || toMs(b.updatedAt)) - (toMs(a.lastMessageAt) || toMs(a.updatedAt)));
+  const term = ($("#chatFilterInput")?.value || "").trim().toLowerCase();
+  const visible = term
+    ? allChatsCache.filter(c => [c.postTitle, c.lastMessagePreview].some(v => String(v || "").toLowerCase().includes(term)))
+    : allChatsCache;
   const list = $("#chatList");
   list.replaceChildren();
-  if (!chats.length) {
-    list.textContent = "No conversations yet. Open an approved Lost & Found post and choose Private chat.";
+  if (!visible.length) {
+    list.textContent = term
+      ? "No matching conversations."
+      : "No conversations yet. Open an approved Lost & Found post and choose Private chat.";
     return;
   }
 
-  chats.forEach(chat => {
+  visible.forEach(chat => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "chat-list-item" + (chat.id === activeChat ? " active" : "");
+
+    const top = document.createElement("div");
+    top.className = "chat-list-row-top";
     const title = document.createElement("strong");
     title.textContent = chat.postTitle || "Lost & Found conversation";
+    top.append(title);
+
+    const unread = unreadCount(chat, currentUser.uid);
+    if (unread > 0) {
+      const pill = document.createElement("span");
+      pill.className = "chat-unread-pill";
+      pill.textContent = unread > 99 ? "99+" : String(unread);
+      top.append(pill);
+    }
+
     const preview = document.createElement("span");
     preview.textContent = chat.lastMessagePreview || "Conversation started";
+
+    const foot = document.createElement("div");
+    foot.className = "chat-list-row-foot";
     const status = document.createElement("small");
     status.textContent = chat.status === "OPEN" ? "Open" : "Under review";
-    button.append(title, preview, status);
+    const when = document.createElement("small");
+    when.textContent = fmtShortTime(toMs(chat.lastMessageAt) || toMs(chat.updatedAt));
+    foot.append(status, when);
+
+    button.append(top, preview, foot);
     button.addEventListener("click", () => openChat(chat.id, chat));
     list.append(button);
   });
 }
+$("#chatFilterInput")?.addEventListener("input", () => renderChats());
 
 async function openChat(chatId, knownChat = null) {
   if (!currentUser || !canAccess(currentUser, profile)) {
@@ -124,10 +229,23 @@ async function openChat(chatId, knownChat = null) {
     }
 
     activeChat = chatId;
+    latestChatDoc = chat;
+    activeChatBlocked = false;
+    $("#chatLayout").dataset.open = "true";
     $("#chatThread").hidden = false;
     $("#chatTitle").textContent = chat.postTitle || "Lost & Found conversation";
     $("#chatSubtitle").textContent = chat.status === "OPEN" ? "Private conversation" : "This conversation is under review.";
-      void loadChatPartner(chat);
+    const viewPostBtn = $("#viewPostBtn");
+    if (viewPostBtn) {
+      if (chat.postId) {
+        viewPostBtn.href = `post.html?id=${encodeURIComponent(chat.postId)}`;
+        viewPostBtn.hidden = false;
+      } else {
+        viewPostBtn.hidden = true;
+      }
+    }
+    void loadChatPartner(chat);
+    void syncBlockState(chatId);
     $("#confirmReturn").hidden = chat.status !== "OPEN";
     $("#messages").replaceChildren();
     $("#attachmentList").replaceChildren();
@@ -135,18 +253,48 @@ async function openChat(chatId, knownChat = null) {
     threadUnsubscribe?.();
 
     let attachmentVersion = null;
+    let cachedMessages = [];
+    const paintMessages = () => {
+      const box = $("#messages");
+      box.replaceChildren();
+      cachedMessages.forEach(message => {
+        const mine = message.senderId === currentUser.uid;
+        const item = document.createElement("div");
+        item.className = "message" + (mine ? " mine" : "");
+
+        const body = document.createElement("span");
+        body.textContent = message.status === "PENDING_REVIEW"
+          ? "Message held for Admin review."
+          : (message.text || "");
+
+        const meta = document.createElement("small");
+        meta.className = "message-meta";
+        const receipt = mine && latestChatDoc ? messageReceipt(message, currentUser.uid, latestChatDoc) : null;
+        const receiptText = { SENT: "✓ Sent", DELIVERED: "✓✓ Delivered", READ: "✓✓ Read" }[receipt] || "";
+        meta.textContent = `${fmtDateTime(toMs(message.createdAt))}${receiptText ? " · " + receiptText : ""}`;
+
+        item.append(body, meta);
+        box.append(item);
+      });
+      box.scrollTop = box.scrollHeight;
+    };
+
+    const markRead = () => api("/chats/" + encodeURIComponent(chatId) + "/read", "POST", {}).catch(() => {});
+
     threadUnsubscribe = onSnapshot(doc(db, "chats", chatId), snapshot => {
       if (!snapshot.exists()) {
         notice("This conversation is no longer available.", "error");
         return;
       }
       const current = snapshot.data();
+      latestChatDoc = current;
       if (!current.participantIds?.includes(currentUser.uid)) {
         notice("Chat access denied.", "error");
         return;
       }
       $("#chatSubtitle").textContent = current.status === "OPEN" ? "Private conversation" : "This conversation is under review.";
       $("#confirmReturn").hidden = current.status !== "OPEN";
+      paintMessages();
       const nextVersion = current.attachmentsUpdatedAt?.toMillis?.() || 0;
       if (attachmentVersion !== nextVersion) {
         attachmentVersion = nextVersion;
@@ -157,26 +305,31 @@ async function openChat(chatId, knownChat = null) {
     messagesUnsubscribe = onSnapshot(
       query(collection(db, "chats", chatId, "messages"), where("status", "in", ["SENT", "PENDING_REVIEW"])),
       snapshot => {
-        const messages = snapshot.docs
+        cachedMessages = snapshot.docs
           .map(messageDoc => ({ id: messageDoc.id, ...messageDoc.data() }))
-          .sort((a, b) => (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0));
-        const box = $("#messages");
-        box.replaceChildren();
-        messages.forEach(message => {
-          const item = document.createElement("div");
-          item.className = "message" + (message.senderId === currentUser.uid ? " mine" : "");
-          item.textContent = message.status === "PENDING_REVIEW"
-            ? "Message held for Admin review."
-            : (message.text || "");
-          box.append(item);
-        });
-        box.scrollTop = box.scrollHeight;
+          .sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
+        paintMessages();
+        if (cachedMessages.some(message => message.senderId !== currentUser.uid)) markRead();
       },
       () => notice("Could not load messages. Check that you are a participant.", "error")
     );
+    markRead();
     history.replaceState(null, "", "chat.html?chat=" + encodeURIComponent(chatId));
   } catch (error) {
     notice(error.message || "Could not open this conversation.", "error");
+  }
+}
+
+async function syncBlockState(chatId) {
+  const btn = $("#blockUserBtn");
+  if (!btn) return;
+  try {
+    const res = await api("/me/chats", "GET");
+    const found = (res.conversations || []).find(c => c.chatId === chatId);
+    activeChatBlocked = Boolean(found?.blockedByMe);
+    btn.textContent = activeChatBlocked ? "Unblock" : "Block";
+  } catch {
+    btn.textContent = "Block";
   }
 }
 
@@ -234,6 +387,17 @@ async function loadApprovedAttachments(chatId) {
   }
 }
 
+$("#chatMobileBack")?.addEventListener("click", () => {
+  $("#chatLayout").dataset.open = "false";
+});
+
+$("#chatQuickReplies")?.addEventListener("click", event => {
+  const chip = event.target.closest("[data-quick]");
+  if (!chip) return;
+  $("#chatText").value = chip.dataset.quick || "";
+  $("#chatText").focus();
+});
+
 $("#chatForm").addEventListener("submit", async event => {
   event.preventDefault();
   if (!activeChat) return notice("Choose a conversation first.", "warn");
@@ -288,9 +452,33 @@ $("#chatAttachment").addEventListener("change", async event => {
   }
 });
 
+$("#blockUserBtn")?.addEventListener("click", async () => {
+  if (!activeChat) return;
+  const block = !activeChatBlocked;
+  if (block && !(await chatConfirm({
+    title: "Block Member",
+    text: "Block this member? Neither of you will be able to message the other until unblocked.",
+    okText: "Block Member",
+    danger: true
+  }))) return;
+  try {
+    await api("/chats/" + encodeURIComponent(activeChat) + "/block", "POST", { blocked: block });
+    activeChatBlocked = block;
+    $("#blockUserBtn").textContent = block ? "Unblock" : "Block";
+    notice(block ? "Member blocked. You can unblock at any time." : "Member unblocked.", "info");
+  } catch (error) {
+    notice(error.message || "Could not update block status.", "error");
+  }
+});
+
 $("#reportChat").addEventListener("click", async () => {
   if (!activeChat) return;
-  const reason = prompt("Explain why you are reporting this conversation.");
+  const reason = await chatPrompt({
+    title: "Report Conversation",
+    hint: "Explain why you are reporting this conversation (5+ characters).",
+    minLength: 5,
+    submitText: "Submit Report"
+  });
   if (!reason) return;
   try {
     await api("/chats/" + encodeURIComponent(activeChat) + "/report", "POST", { reason });
@@ -304,7 +492,11 @@ $("#confirmReturn").addEventListener("click", async () => {
   if (!activeChat || !currentUser || !canAccess(currentUser, profile)) {
     return notice("Open a conversation with an approved account first.", "warn");
   }
-  if (!confirm("Confirm that the item has been safely returned? The other participant must also confirm.")) return;
+  if (!(await chatConfirm({
+    title: "Confirm Safe Return",
+    text: "Confirm that the item has been safely returned? The other participant must also confirm before Admin verification.",
+    okText: "Confirm Return"
+  }))) return;
   try {
     const snapshot = await getDoc(doc(db, "chats", activeChat));
     if (!snapshot.exists()) throw new Error("This conversation is unavailable.");
@@ -319,7 +511,12 @@ $("#confirmReturn").addEventListener("click", async () => {
 });
 
 $("#appealRestriction").addEventListener("click", async () => {
-  const reason = prompt("Explain why you are appealing the account restriction.");
+  const reason = await chatPrompt({
+    title: "Appeal Restriction",
+    hint: "Explain why you are appealing this account restriction (5+ characters).",
+    minLength: 5,
+    submitText: "Submit Appeal"
+  });
   if (!reason) return;
   try {
     await api("/appeals", "POST", { reason });

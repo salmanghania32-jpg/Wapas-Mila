@@ -4,10 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=15">
-<link rel="stylesheet" href="workspace.css?v=2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="workspace.css?v=6">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#2E7D32">
+<meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
 <title>Member Workspace - Wapas Mila</title>
 </head>
@@ -16,11 +19,25 @@
 <p id="loading" style="padding:30px;text-align:center">Opening your workspace...</p>
 <div class="ws" id="ws" hidden>
   <aside class="ws-side" id="side" aria-label="Workspace navigation">
-    <a class="ws-brand" href="index.html"><img src="assets/logo.svg" alt="" width="36" height="36"><span>Wapas Mila</span></a>
+    <a class="ws-brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span>Wapas Mila</span></a>
     <nav class="ws-nav" id="nav"></nav>
+    <a class="ws-side-user" href="#profile" id="sideUserCard" hidden>
+      <span class="ws-avatar" id="sideUserAvatar"></span>
+      <div style="min-width:0">
+        <strong id="sideUserName">Member</strong>
+        <small id="sideUserCity">Pakistan</small>
+      </div>
+    </a>
   </aside>
   <div class="ws-scrim" id="scrim"></div>
   <div class="ws-main">
+    <div id="wsPreviewBar" class="ws-preview-bar" hidden>
+      <strong><span class="ws-preview-tag">Preview</span> Approved Member Workspace (Interactive Demo)</strong>
+      <div class="ws-preview-actions">
+        <a class="ws-preview-btn solid" href="pending.html?preview=1">Switch to Pending Page →</a>
+        <a class="ws-preview-btn" href="index.html">Back to Home</a>
+      </div>
+    </div>
     <header class="ws-top">
       <button class="ws-menu" id="menuBtn" type="button" aria-label="Open menu" aria-controls="side">&#9776;</button>
       <form class="ws-search" id="searchForm" role="search">
@@ -34,28 +51,74 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           <span class="ws-pill" id="bellCount" hidden>0</span>
         </button>
-        <a href="#account" class="ws-avatar" id="topAvatar" aria-label="My account"></a>
+        <a href="#account" class="ws-top-profile" id="topProfileLink" aria-label="My account">
+          <span class="ws-avatar" id="topAvatar"></span>
+          <span class="ws-top-profile-meta">
+            <strong id="topUserName">Member</strong>
+            <small id="topUserCity">Verified</small>
+          </span>
+        </a>
       </div>
     </header>
     <main class="ws-content" id="content">
       <div id="flash" class="ws-msg" hidden role="status"></div>
 
       <section class="ws-section" id="sec-dashboard" hidden>
+        <div class="ws-photo-alert" id="missingPhotoAlert" hidden>
+          <div>
+            <strong>Profile Photo Required</strong>
+            <small>Every Wapas Mila member must have a clear profile photo for community trust.</small>
+          </div>
+          <label class="wbtn small" style="cursor:pointer">
+            <span>Upload Profile Photo</span>
+            <input id="dashPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          </label>
+        </div>
         <div class="ws-card ws-welcome">
-          <div><h1 id="welcome">Welcome</h1><p id="approvalLine"></p></div>
+          <div class="ws-welcome-main">
+            <div class="ws-avatar ws-avatar-xl" id="dashAvatar" aria-hidden="true"></div>
+            <div>
+              <h1 id="welcome">Welcome</h1>
+              <p id="approvalLine"></p>
+            </div>
+          </div>
           <div class="ws-actions">
             <a class="wbtn" href="lost-found.html?create=1&amp;type=LOST">Report Lost Item</a>
             <a class="wbtn ghost" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
           </div>
         </div>
+
+        <div class="ws-card ws-hero-progress" id="heroProgressCard" style="margin-top:16px">
+          <div class="ws-hero-progress-head">
+            <div>
+              <strong id="heroProgressTitle">Community Helper Progress</strong>
+              <small id="heroProgressSub">Earn 10 verified return stars in a month to unlock a Hero reward.</small>
+            </div>
+            <a class="wbtn ghost small" href="#rewards">View Rewards</a>
+          </div>
+          <div class="ws-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" id="heroProgressBarWrap">
+            <span class="ws-progress-fill" id="heroProgressFill" style="width:0%"></span>
+          </div>
+        </div>
+
         <div class="ws-grid ws-stats ws-stats-7" style="margin-top:16px" id="stats"></div>
         <div class="ws-grid ws-cols">
           <div class="ws-grid">
+            <div class="ws-card" id="smartMatchesCard">
+              <div class="ws-card-head">
+                <h2>Smart Match Suggestions</h2>
+                <a class="wbtn ghost small" href="#explore">Browse All</a>
+              </div>
+              <ul class="ws-list" id="smartMatchesList"></ul>
+            </div>
             <div class="ws-card"><h2>Recent Activity</h2><ul class="ws-list" id="activity"></ul></div>
             <div class="ws-card"><h2>Recent Lost &amp; Found Gallery</h2><div class="ws-gallery" id="gallery"></div></div>
           </div>
           <div class="ws-grid">
-            <div class="ws-card"><h2>Private Chat</h2><ul class="ws-list" id="chatPreview"></ul><p style="margin:12px 0 0"><a class="wbtn ghost small" href="#messages">Open Messages</a></p></div>
+            <div class="ws-card">
+              <div class="ws-card-head"><h2>Private Chat</h2><a class="wbtn ghost small" href="#messages">Open Messages</a></div>
+              <ul class="ws-list" id="chatPreview"></ul>
+            </div>
             <div class="ws-card">
               <h2>Quick Shortcuts</h2>
               <div class="ws-actions">
@@ -77,31 +140,62 @@
             <a class="wbtn ghost small" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
           </div>
         </div>
+        <div class="ws-tabs" id="browseTypePills" role="group" aria-label="Filter item type">
+          <button type="button" data-browse-type="" aria-pressed="true">All Items</button>
+          <button type="button" data-browse-type="LOST" aria-pressed="false">Lost Items</button>
+          <button type="button" data-browse-type="FOUND" aria-pressed="false">Found Items</button>
+        </div>
         <div class="ws-filters">
-          <input id="browseQuery" type="search" placeholder="Search title, colour or category" aria-label="Search">
+          <input id="browseQuery" type="search" placeholder="Search title, colour, brand or city" aria-label="Search">
           <select id="browseCategory" aria-label="Category"><option value="">All categories</option></select>
+          <select id="browseSort" aria-label="Sort items">
+            <option value="newest" selected>Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="city">My City First</option>
+          </select>
+          <button class="wbtn ghost small" id="browseResetBtn" type="button">Reset Filters</button>
         </div>
         <div class="ws-gallery" id="browseGrid"></div>
       </section>
 
       <section class="ws-section" id="sec-messages" hidden>
-        <div class="ws-h"><div><h1>Messages</h1><p class="ws-sub">Private chat. Do not share phone numbers or outside links.</p></div></div>
+        <div class="ws-h"><div><h1>Messages</h1><p class="ws-sub">Private, moderated chat. Never share phone numbers, bank info, or outside links.</p></div></div>
         <div class="chat" id="chat" data-open="false">
-          <div class="chat-list" id="chatList"></div>
+          <div class="chat-sidebar-col">
+            <div class="chat-list-search">
+              <input id="chatSearchInput" type="search" placeholder="Search conversations..." aria-label="Search conversations">
+            </div>
+            <div class="chat-list" id="chatList"></div>
+          </div>
           <div class="chat-pane">
-            <div id="chatEmpty" class="ws-empty" style="margin:20px">Select a conversation to start chatting.</div>
+            <div id="chatEmpty" class="ws-empty" style="margin:20px">Select a conversation to start chatting securely.</div>
             <div id="chatBox" hidden style="display:none;flex-direction:column;flex:1;min-height:0">
               <div class="chat-head">
                 <button class="wbtn ghost small chat-back" id="chatBack" type="button">&larr; Back</button>
                 <span class="ws-avatar" id="chatAvatar"></span>
                 <div class="grow"><b id="chatName"></b><small id="chatSub"></small></div>
-                <button class="wbtn ghost small" id="reportBtn" type="button">Report</button>
-                <button class="wbtn danger small" id="blockBtn" type="button">Block</button>
+                <div class="chat-head-actions">
+                  <a class="wbtn ghost small" id="chatPostLink" href="#" hidden>View Item</a>
+                  <button class="wbtn small" id="confirmReturnBtn" type="button" hidden>Confirm Return</button>
+                  <button class="wbtn ghost small" id="reportBtn" type="button">Report</button>
+                  <button class="wbtn danger small" id="blockBtn" type="button">Block</button>
+                </div>
               </div>
+              <div class="chat-safety-strip">Keep communication inside Wapas Mila. Meet in safe, well-lit public places for handovers.</div>
               <div class="chat-note" id="chatNote" hidden></div>
+              <div class="chat-attachments" id="wsAttachmentList" hidden></div>
               <div class="chat-msgs" id="chatMsgs" aria-live="polite"></div>
+              <div class="chat-quick-bar" id="wsQuickReplies">
+                <button class="ws-chip" type="button" data-quick="Where exactly did you find or lose this item?">Ask location</button>
+                <button class="ws-chip" type="button" data-quick="Can you share a unique identifying mark to confirm?">Verify details</button>
+                <button class="ws-chip" type="button" data-quick="Let's meet at a safe public place during daytime.">Safe meetup</button>
+              </div>
               <form class="chat-form" id="chatForm">
-                <input id="chatInput" maxlength="1000" placeholder="Type a message" aria-label="Message" autocomplete="off">
+                <label class="chat-attach-btn" title="Attach PDF or image (reviewed by Admin)">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                  <input id="wsChatAttachment" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden>
+                </label>
+                <input id="chatInput" maxlength="1000" placeholder="Write a safe message..." aria-label="Message" autocomplete="off">
                 <button class="wbtn" type="submit" id="chatSend">Send</button>
               </form>
             </div>
@@ -149,6 +243,19 @@
           <a class="wbtn ghost small" href="profile.html#alerts">Manage Saved Search Alerts</a>
         </div>
         <div class="ws-card">
+          <div class="ws-account-photo-panel">
+            <span class="ws-avatar" id="accAvatar"></span>
+            <div style="flex:1;min-width:200px">
+              <strong style="display:block;color:var(--deep)">Mandatory Profile Photo</strong>
+              <small id="accPhotoNote" style="display:block;color:var(--mute);margin-top:2px">Visible to signed-in members in Private Chat and Hero Wall.</small>
+              <div class="ws-actions" style="margin-top:10px">
+                <label class="wbtn ghost small" style="cursor:pointer">
+                  <span id="accPhotoBtnLabel">Change Profile Photo</span>
+                  <input id="accPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+                </label>
+              </div>
+            </div>
+          </div>
           <form id="accountForm">
             <div class="ws-form-grid">
               <div class="ws-field"><label for="accFullName">Full Name</label><input id="accFullName" minlength="3" maxlength="80" required></div>
@@ -215,22 +322,42 @@
   </div>
 </div>
 
-<dialog id="editPostDialog" aria-labelledby="editPostTitle">
+<dialog id="editPostDialog" class="ws-dialog ws-dialog-wide" aria-labelledby="editPostTitle">
   <form id="editPostForm" method="dialog">
     <h2 id="editPostTitle" style="margin-bottom:12px">Edit Post</h2>
     <input type="hidden" id="epId">
     <div class="ws-form-grid">
       <div class="ws-field"><label for="epType">Post Type</label><select id="epType" required><option value="LOST">LOST</option><option value="FOUND">FOUND</option></select></div>
       <div class="ws-field"><label for="epCategory">Category</label><select id="epCategory" required><option value="Mobile">Mobile</option><option value="Wallet">Wallet</option><option value="ID Card">ID Card</option><option value="Keys">Keys</option><option value="Bag">Bag</option><option value="Laptop">Laptop</option><option value="Watch">Watch</option><option value="Jewellery">Jewellery</option><option value="Documents">Documents</option><option value="Pets">Pets</option><option value="Other">Other</option></select></div>
-      <div class="ws-field"><label for="epTitle">Title</label><input id="epTitle" minlength="5" maxlength="100" required></div>
+      <div class="ws-field"><label for="epTitle">Title</label><input id="epTitle" minlength="5" maxlength="100" required placeholder="e.g. Black Leather Wallet near Liberty"></div>
       <div class="ws-field"><label for="epDate">Event Date</label><input id="epDate" type="date" required></div>
-      <div class="ws-field"><label for="epBrand">Brand</label><input id="epBrand" maxlength="60"></div>
-      <div class="ws-field"><label for="epColor">Colour</label><input id="epColor" maxlength="40"></div>
+      <div class="ws-field"><label for="epBrand">Brand (optional)</label><input id="epBrand" maxlength="60" placeholder="e.g. Samsung, Jafferjees"></div>
+      <div class="ws-field"><label for="epColor">Colour (optional)</label><input id="epColor" maxlength="40" placeholder="e.g. Black, Brown"></div>
       <div class="ws-field"><label for="epCity">City</label><input id="epCity" minlength="2" maxlength="60" required></div>
       <div class="ws-field"><label for="epProvince">Province</label><input id="epProvince" minlength="2" maxlength="60" required></div>
     </div>
-    <div class="ws-field" style="margin-top:10px"><label for="epArea">Approximate Area / Landmark</label><input id="epArea" minlength="3" maxlength="160" required></div>
-    <div class="ws-field" style="margin-top:10px"><label for="epDesc">Description (no phone numbers or links)</label><textarea id="epDesc" rows="3" minlength="10" maxlength="1500" required></textarea></div>
+    <div class="ws-field" style="margin-top:10px"><label for="epArea">Approximate Area / Landmark</label><input id="epArea" minlength="3" maxlength="160" required placeholder="Public landmark or sector only"></div>
+    <div class="ws-field" style="margin-top:10px"><label for="epDesc">Description (no phone numbers or links)</label><textarea id="epDesc" rows="3" minlength="10" maxlength="1500" required placeholder="Describe key details without sharing personal contact info"></textarea></div>
+    <div id="epNewExtras">
+      <div class="ws-field" style="margin-top:10px"><label for="epExact">Private Exact Spot / Verification Clues (optional — owner &amp; Admin only)</label><input id="epExact" maxlength="240" placeholder="Hidden detail only the true owner or finder would know"></div>
+      <div class="ws-post-photo-box" style="margin-top:12px">
+        <div class="ws-post-photo-head">
+          <div>
+            <strong style="display:block;font-size:.9rem;color:var(--deep)">Item Photos <span class="ws-opt-label">(Optional — up to 5)</span></strong>
+            <small id="epPhotoStatus" style="display:block;color:var(--mute);font-size:.8rem;margin-top:2px">Optional — adding a clear photo helps verify matches faster, or submit without one.</small>
+          </div>
+          <div class="ws-actions">
+            <label class="wbtn ghost small" style="cursor:pointer">
+              <span>Choose Photos</span>
+              <input id="epPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+            </label>
+            <button class="wbtn ghost small" type="button" id="epPhotosClear" hidden>Clear</button>
+          </div>
+        </div>
+        <div id="epPhotoPreview" class="ws-post-photo-grid" hidden></div>
+      </div>
+    </div>
+    <div id="epError" class="ws-msg error" hidden style="margin-top:12px;margin-bottom:0"></div>
     <div class="ws-actions" style="margin-top:14px">
       <button class="wbtn" type="submit" id="epSaveBtn">Save Changes</button>
       <button class="wbtn ghost" type="button" id="epCancelBtn">Cancel</button>
@@ -238,6 +365,41 @@
   </form>
 </dialog>
 
-<script type="module" src="workspace.js?v=2"></script>
+<dialog id="wsConfirmDialog" class="ws-dialog" aria-labelledby="wsConfirmTitle">
+  <h2 id="wsConfirmTitle" style="margin-bottom:8px">Confirm Action</h2>
+  <p id="wsConfirmText" style="margin:0 0 16px;color:var(--mute)"></p>
+  <div class="ws-actions" style="justify-content:flex-end">
+    <button class="wbtn ghost small" id="wsConfirmCancel" type="button">Cancel</button>
+    <button class="wbtn small" id="wsConfirmOk" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<dialog id="wsPromptDialog" class="ws-dialog" aria-labelledby="wsPromptTitle">
+  <form id="wsPromptForm">
+    <h2 id="wsPromptTitle" style="margin-bottom:6px">Provide Details</h2>
+    <p id="wsPromptHint" style="margin:0 0 12px;color:var(--mute);font-size:.9rem"></p>
+    <div class="ws-field"><label for="wsPromptInput">Details</label><textarea id="wsPromptInput" rows="3" maxlength="400" required></textarea></div>
+    <div class="ws-actions" style="justify-content:flex-end;margin-top:14px">
+      <button class="wbtn ghost small" id="wsPromptCancel" type="button">Cancel</button>
+      <button class="wbtn small" id="wsPromptSubmit" type="submit">Submit</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="wsItemDetailDialog" class="ws-dialog" aria-labelledby="wsItemDlgTitle">
+  <img id="wsItemDlgImg" alt="" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-bottom:12px" hidden>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+    <span class="ws-tag" id="wsItemDlgType">LOST</span>
+    <small id="wsItemDlgMeta" style="color:var(--mute)"></small>
+  </div>
+  <h2 id="wsItemDlgTitle" style="margin:0 0 8px">Item Details</h2>
+  <p id="wsItemDlgDesc" style="margin:0 0 14px;color:var(--mute);line-height:1.5"></p>
+  <div class="ws-actions" style="justify-content:flex-end">
+    <button type="button" class="wbtn ghost small" id="wsItemDlgClose">Close</button>
+    <button type="button" class="wbtn small" id="wsItemDlgChat">Open Private Chat</button>
+  </div>
+</dialog>
+
+<script type="module" src="workspace.js?v=6"></script>
 </body>
 </html>

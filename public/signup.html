@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=17">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#2E7D32">
+<meta name="theme-color" content="#15803D">
 <title>Create Account — Wapas Mila</title>
 <meta name="description" content="Create your Wapas Mila account and join the lost-and-found community.">
 </head>
@@ -35,7 +38,19 @@
       <div class="field"><label for="fullName">Full name <small>(Poora naam)</small></label><input id="fullName" autocomplete="name" maxlength="80" placeholder="e.g. Ali Ahmed" required></div>
       <div class="field"><label for="mobile">Mobile number <small>(Mobile number)</small></label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567" required><div class="hint">Pakistani mobile number only.</div></div>
       <div class="field"><label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
-      <div class="field"><label for="profilePhoto">Profile photo (required)</label><input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profilePhotoHint" required><div class="hint" id="profilePhotoHint">Visible to signed-in members only. JPG, PNG or WebP; up to 10 MB. The image is resized before upload.</div><img id="profilePhotoPreview" class="profile-photo-preview" alt="Profile photo preview" hidden></div>
+      <div class="field">
+        <label for="profilePhoto">Profile photo <small>(Mandatory for every user)</small></label>
+        <div class="signup-photo-box">
+          <div class="signup-photo-avatar" id="signupAvatarFrame">
+            <span id="signupAvatarPlaceholder">Photo<br>Required</span>
+            <img id="profilePhotoPreview" alt="Profile photo preview" hidden>
+          </div>
+          <div class="signup-photo-controls">
+            <input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profilePhotoHint" required>
+            <div class="hint" id="profilePhotoHint">Visible to signed-in members only. Clear face photo in JPG, PNG or WebP (max 10 MB).</div>
+          </div>
+        </div>
+      </div>
       <div class="field pw-only"><label for="password">Password</label><div class="password-control"><input id="password" type="password" autocomplete="new-password" placeholder="Create a strong password"><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">Use 8+ characters with upper, lower, number and symbol.</div></div>
       <div class="field pw-only"><label for="confirm">Confirm password</label><div class="password-control"><input id="confirm" type="password" autocomplete="new-password" placeholder="Enter your password again"><button class="password-toggle" type="button" data-toggle-password="confirm" aria-label="Show password">Show</button></div></div>
       <div class="field"><label for="country">Country</label><select id="country" required></select></div>

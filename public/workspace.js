@@ -1,10 +1,11 @@
 // Advanced All-in-One Member Workspace. All numbers come from the Worker API / Firestore;
 // every restriction (approval, ownership, returned-item privacy) is enforced server-side.
-import { auth, db, API_BASE } from "./firebase-config.js";
+import { auth, db, API_BASE, getFirebaseStorage } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   doc, collection, query, where, orderBy, limit, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import * as A from "./auth.js";
 import { readProfilePhoto } from "./profile-photos.js";
 import { messageReceipt, toMs } from "./chat-receipts.js";
@@ -12,6 +13,7 @@ import "./pwa.js";
 import "./i18n.js";
 
 const $ = selector => document.querySelector(selector);
+const isPreview = new URLSearchParams(location.search).get("preview") === "1";
 const SECTIONS = {
   dashboard: ["Dashboard", "M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"],
   explore: ["Explore Items", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"],
@@ -29,9 +31,120 @@ const SECTIONS = {
 const BROWSE = { explore: "", lost: "LOST", found: "FOUND" };
 
 let user = null, profile = null, dash = null, currentSection = "";
-let postsCache = null, activeChat = null, conversations = [];
+let postsCache = null, activeChat = null, conversations = [], exploreTypeFilter = "", pendingChatToOpen = null;
 let chatUnsubs = [], notifUnsub = null, listTimer = null, chatDoc = null;
 const photoUrls = new Map();
+
+const previewData = {
+  profile: {
+    fullName: "Ayesha Khan",
+    publicAlias: "Ayesha K.",
+    email: "ayesha.khan@example.com",
+    mobile: "923009876543",
+    cityId: "pakistan-punjab-lahore",
+    cityName: "Lahore",
+    province: "Punjab",
+    country: "Pakistan",
+    provider: "google",
+    photoPath: "assets/avatars/ayesha.jpg",
+    approvedAt: Date.now() - 1000 * 60 * 60 * 24 * 18,
+    memberSince: Date.now() - 1000 * 60 * 60 * 24 * 20
+  },
+  publicPosts: [
+    {
+      id: "pv-post-1", postType: "FOUND", status: "APPROVED", title: "Brown Leather Wallet near Liberty Market",
+      category: "Wallet", brand: "Jafferjees", color: "Brown", cityName: "Lahore", province: "Punjab",
+      approximateLocation: "Liberty Roundabout, Gulberg III",
+      description: "Found a brown leather wallet with bank cards inside. Message privately with cardholder name and color details to verify.",
+      photoUrl: "assets/photos/hero-wallet-640.webp", createdAt: Date.now() - 1000 * 60 * 90
+    },
+    {
+      id: "pv-post-2", postType: "LOST", status: "APPROVED", title: "Toyota Car Keys with Green Leather Tag",
+      category: "Keys", brand: "Toyota", color: "Silver / Green", cityName: "Lahore", province: "Punjab",
+      approximateLocation: "Model Town Park Gate 2",
+      description: "Lost my key set with a green leather fob after an evening walk. Reward of gratitude only — please message in-app.",
+      photoUrl: "assets/photos/lost-keys-640.webp", createdAt: Date.now() - 1000 * 60 * 240
+    },
+    {
+      id: "pv-post-3", postType: "FOUND", status: "APPROVED", title: "Black Smartphone on Park Bench",
+      category: "Mobile", brand: "Samsung", color: "Black", cityName: "Islamabad", province: "Islamabad Capital Territory",
+      approximateLocation: "F-9 Park Jogging Track",
+      description: "Found an unlocked-screen Android phone on a bench. Kept safely; confirm lockscreen wallpaper to claim.",
+      photoUrl: "assets/photos/found-smartphone-640.webp", createdAt: Date.now() - 1000 * 60 * 420
+    },
+    {
+      id: "pv-post-4", postType: "LOST", status: "APPROVED", title: "Dark Green Student Backpack & Notebooks",
+      category: "Bag", brand: "Camel Mountain", color: "Dark Green", cityName: "Karachi", province: "Sindh",
+      approximateLocation: "University Road Bus Stop",
+      description: "Left my backpack containing semester notes and an empty pouch. Please help return it safely.",
+      photoUrl: "assets/photos/personal-bag-640.webp", createdAt: Date.now() - 1000 * 60 * 780
+    }
+  ],
+  myPosts: [
+    {
+      id: "pv-my-1", postType: "LOST", status: "APPROVED", title: "Toyota Car Keys with Green Leather Tag",
+      category: "Keys", brand: "Toyota", color: "Silver / Green", cityName: "Lahore", province: "Punjab",
+      approximateLocation: "Model Town Park Gate 2", eventDate: new Date().toISOString().slice(0, 10),
+      description: "Lost my key set with a green leather fob after an evening walk.",
+      photoUrl: "assets/photos/lost-keys-640.webp", createdAt: Date.now() - 1000 * 60 * 240
+    },
+    {
+      id: "pv-my-2", postType: "FOUND", status: "PENDING", title: "Blue Student ID & Metro Card Holder",
+      category: "Documents", brand: "Unbranded", color: "Blue", cityName: "Lahore", province: "Punjab",
+      approximateLocation: "Kalma Chowk Metro Station", eventDate: new Date().toISOString().slice(0, 10),
+      description: "Found near the ticket counter; awaiting Admin moderation approval.",
+      createdAt: Date.now() - 1000 * 60 * 45
+    }
+  ],
+  conversations: [
+    {
+      chatId: "pv-chat-1", postId: "pv-post-1", postTitle: "Brown Leather Wallet near Liberty Market",
+      displayName: "Bilal Ahmed", photoPath: "assets/avatars/bilal.jpg", status: "OPEN", blockedByMe: false, unread: 1,
+      lastMessageAt: Date.now() - 1000 * 60 * 12,
+      lastMessagePreview: "Yes, the wallet also has a green metro receipt inside!"
+    },
+    {
+      chatId: "pv-chat-2", postId: "pv-post-2", postTitle: "Toyota Car Keys with Green Leather Tag",
+      displayName: "Sanaullah Khan", photoPath: "assets/avatars/sanaullah.jpg", status: "OPEN", blockedByMe: false, unread: 0,
+      lastMessageAt: Date.now() - 1000 * 60 * 180,
+      lastMessagePreview: "Can we meet near Model Town Gate 2 at 4 PM?"
+    }
+  ],
+  messagesByChat: {
+    "pv-chat-1": [
+      { id: "m1", senderId: "preview-member", text: "Assalam-o-Alaikum, I saw your found wallet post near Liberty Market.", status: "SENT", createdAt: Date.now() - 1000 * 60 * 25 },
+      { id: "m2", senderId: "pv-other-1", text: "Wa-Alaikum-Assalam! Could you confirm one detail from inside the wallet?", status: "SENT", createdAt: Date.now() - 1000 * 60 * 18 },
+      { id: "m3", senderId: "pv-other-1", text: "Yes, the wallet also has a green metro receipt inside!", status: "SENT", createdAt: Date.now() - 1000 * 60 * 12 }
+    ],
+    "pv-chat-2": [
+      { id: "m4", senderId: "pv-other-2", text: "Assalam-o-Alaikum, I found keys matching your Toyota tag description.", status: "SENT", createdAt: Date.now() - 1000 * 60 * 210 },
+      { id: "m5", senderId: "preview-member", text: "Thank you so much! It has a small brass keyring too.", status: "SENT", createdAt: Date.now() - 1000 * 60 * 195 },
+      { id: "m6", senderId: "pv-other-2", text: "Can we meet near Model Town Gate 2 at 4 PM?", status: "SENT", createdAt: Date.now() - 1000 * 60 * 180 }
+    ]
+  },
+  notifications: [
+    { id: "pv-n1", title: "New private chat message", message: "Bilal Ahmed replied about Brown Leather Wallet near Liberty Market.", read: false, createdAt: Date.now() - 1000 * 60 * 12 },
+    { id: "pv-n2", title: "Possible match found", message: "A newly approved Found Keys post in Lahore matches your Lost report.", read: false, createdAt: Date.now() - 1000 * 60 * 110 },
+    { id: "pv-n3", title: "+1 Hero Star awarded", message: "Admin verified your safe return for Samsung Charger Pouch.", read: true, createdAt: Date.now() - 1000 * 60 * 60 * 36 }
+  ],
+  returnedItems: [
+    {
+      id: "pv-ret-1", postType: "FOUND", title: "Black Leather Cardholder & Driving License",
+      category: "Wallet", cityName: "Lahore", returnedAt: Date.now() - 1000 * 60 * 60 * 24 * 6,
+      role: "FINDER", counterpartName: "Hamza Raza",
+      description: "Handed over safely at Liberty Market main entrance after verifying license details."
+    }
+  ],
+  rewards: {
+    monthlyStars: 6, verifiedReturns: 6, heroBadge: false, starsToNextReward: 4,
+    prizes: [{ month: "Last Month", stars: 10, approvedAt: Date.now() - 1000 * 60 * 60 * 24 * 32 }],
+    history: [
+      { stars: 1, at: Date.now() - 1000 * 60 * 60 * 24 * 2 },
+      { stars: 1, at: Date.now() - 1000 * 60 * 60 * 24 * 6 },
+      { stars: 1, at: Date.now() - 1000 * 60 * 60 * 24 * 11 }
+    ]
+  }
+};
 
 // ---------- helpers ----------
 function el(tag, attrs = {}, ...children) {
@@ -47,6 +160,19 @@ function el(tag, attrs = {}, ...children) {
 }
 const dateText = ms => ms ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "-";
 const dayText = ms => ms ? new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" }) : "-";
+const shortTimeText = ms => ms ? new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
+function relativeTimeText(raw) {
+  const ms = typeof raw === "number" ? raw : (Date.parse(raw || "") || toMs(raw));
+  if (!ms) return "";
+  const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return dayText(ms);
+}
 const empty = text => el("div", { class: "ws-empty", text });
 
 function flash(message, type = "info") {
@@ -56,7 +182,203 @@ function flash(message, type = "info") {
   box.textContent = message || "";
 }
 
+function wsConfirm({ title = "Confirm Action", text, okText = "Confirm", danger = false }) {
+  return new Promise(resolve => {
+    const dlg = $("#wsConfirmDialog");
+    if (!dlg) { resolve(false); return; }
+    $("#wsConfirmTitle").textContent = title;
+    $("#wsConfirmText").textContent = text;
+    const okBtn = $("#wsConfirmOk");
+    const cancelBtn = $("#wsConfirmCancel");
+    okBtn.textContent = okText;
+    okBtn.className = `wbtn small ${danger ? "danger" : ""}`.trim();
+    const cleanup = () => {
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      dlg.removeEventListener("cancel", onCancel);
+    };
+    const onOk = () => { cleanup(); dlg.close(); resolve(true); };
+    const onCancel = () => { cleanup(); dlg.close(); resolve(false); };
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onCancel);
+    dlg.showModal();
+  });
+}
+
+function wsPrompt({ title = "Provide Details", hint = "", minLength = 5, submitText = "Submit" }) {
+  return new Promise(resolve => {
+    const dlg = $("#wsPromptDialog");
+    if (!dlg) { resolve(null); return; }
+    $("#wsPromptTitle").textContent = title;
+    $("#wsPromptHint").textContent = hint;
+    const input = $("#wsPromptInput");
+    input.value = "";
+    input.minLength = minLength;
+    $("#wsPromptSubmit").textContent = submitText;
+    const form = $("#wsPromptForm");
+    const cancelBtn = $("#wsPromptCancel");
+    const cleanup = () => {
+      form.removeEventListener("submit", onSubmit);
+      cancelBtn.removeEventListener("click", onCancel);
+      dlg.removeEventListener("cancel", onCancel);
+    };
+    const onCancel = () => { cleanup(); dlg.close(); resolve(null); };
+    const onSubmit = ev => {
+      ev.preventDefault();
+      const val = input.value.trim();
+      if (val.length < minLength) {
+        flash(`Please enter at least ${minLength} characters.`, "error");
+        return;
+      }
+      cleanup();
+      dlg.close();
+      resolve(val);
+    };
+    form.addEventListener("submit", onSubmit);
+    cancelBtn.addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onCancel);
+    dlg.showModal();
+    input.focus();
+  });
+}
+
+function openPreviewItemModal(item) {
+  const dlg = $("#wsItemDetailDialog");
+  if (!dlg) return;
+  const img = $("#wsItemDlgImg");
+  if (img) {
+    if (item.photoUrl) { img.src = item.photoUrl; img.hidden = false; }
+    else { img.removeAttribute("src"); img.hidden = true; }
+  }
+  const typeTag = $("#wsItemDlgType");
+  if (typeTag) {
+    typeTag.textContent = item.postType || "LOST";
+    typeTag.className = `ws-tag ${item.postType || "LOST"}`;
+  }
+  if ($("#wsItemDlgMeta")) $("#wsItemDlgMeta").textContent = [item.category, item.cityName, item.approximateLocation].filter(Boolean).join(" · ");
+  if ($("#wsItemDlgTitle")) $("#wsItemDlgTitle").textContent = item.title || "Item Details";
+  if ($("#wsItemDlgDesc")) $("#wsItemDlgDesc").textContent = item.description || "Verified community post.";
+  const chatBtn = $("#wsItemDlgChat");
+  if (chatBtn) {
+    chatBtn.onclick = () => {
+      dlg.close();
+      const existing = previewData.conversations.find(c => c.postId === item.id) || previewData.conversations[0];
+      pendingChatToOpen = existing;
+      location.hash = "#messages";
+    };
+  }
+  $("#wsItemDlgClose").onclick = () => dlg.close();
+  dlg.showModal();
+}
+
+function previewApiResponse(path, method, body) {
+  if (path === "/me/dashboard") {
+    const unreadMessages = previewData.conversations.reduce((s, c) => s + (c.unread || 0), 0);
+    return {
+      profile: previewData.profile,
+      stats: {
+        totalLostPosts: previewData.publicPosts.filter(p => p.postType === "LOST").length,
+        totalFoundPosts: previewData.publicPosts.filter(p => p.postType === "FOUND").length,
+        activePosts: previewData.myPosts.filter(p => p.status === "APPROVED").length,
+        returnedItems: previewData.returnedItems.length,
+        pendingRequests: previewData.myPosts.filter(p => p.status === "PENDING").length,
+        unreadMessages,
+        rewardsEarned: previewData.rewards.monthlyStars,
+        stars: previewData.rewards.monthlyStars
+      },
+      activity: [
+        { title: "Bilal Ahmed sent a reply", detail: "Brown Leather Wallet near Liberty Market", at: Date.now() - 1000 * 60 * 12, href: "#messages" },
+        { title: "New smart match detected in Lahore", detail: "Toyota Car Keys · Model Town", at: Date.now() - 1000 * 60 * 110, href: "#explore" },
+        { title: "Submitted Found post for review", detail: "Blue Student ID & Metro Card Holder", at: Date.now() - 1000 * 60 * 45, href: "#posts" }
+      ],
+      gallery: previewData.publicPosts,
+      conversations: previewData.conversations
+    };
+  }
+  if (path === "/public/posts") return { posts: previewData.publicPosts };
+  if (path === "/me/chats") return { conversations: previewData.conversations };
+  if (path === "/me/returned-items") return { items: previewData.returnedItems };
+  if (path === "/me/rewards") return previewData.rewards;
+  if (path.endsWith("/attachments")) return { attachments: [] };
+  const readMatch = /^\/chats\/([^/]+)\/read$/.exec(path);
+  if (readMatch && method === "POST") {
+    const c = previewData.conversations.find(item => item.chatId === decodeURIComponent(readMatch[1]));
+    if (c) c.unread = 0;
+    return { ok: true };
+  }
+  const msgMatch = /^\/chats\/([^/]+)\/messages$/.exec(path);
+  if (msgMatch && method === "POST") {
+    const chatId = decodeURIComponent(msgMatch[1]);
+    const list = previewData.messagesByChat[chatId] || (previewData.messagesByChat[chatId] = []);
+    const text = String(body?.text || "").trim();
+    list.push({ id: "m-" + Date.now(), senderId: user.uid, text, status: "SENT", createdAt: Date.now() });
+    const c = previewData.conversations.find(item => item.chatId === chatId);
+    if (c) { c.lastMessagePreview = text; c.lastMessageAt = Date.now(); }
+    return { ok: true };
+  }
+  const blockMatch = /^\/chats\/([^/]+)\/block$/.exec(path);
+  if (blockMatch && method === "POST") {
+    const c = previewData.conversations.find(item => item.chatId === decodeURIComponent(blockMatch[1]));
+    if (c) c.blockedByMe = Boolean(body?.blocked);
+    return { ok: true };
+  }
+  if (path === "/posts" && method === "POST") {
+    const newPost = {
+      id: "pv-my-" + Date.now(),
+      status: "PENDING",
+      createdAt: Date.now(),
+      ...body
+    };
+    previewData.myPosts.unshift(newPost);
+    return { ok: true, id: newPost.id, status: "PENDING" };
+  }
+  const postEditMatch = /^\/posts\/([^/]+)$/.exec(path);
+  if (postEditMatch && method === "PUT") {
+    const id = decodeURIComponent(postEditMatch[1]);
+    if (id === "__new__") {
+      previewData.myPosts.unshift({
+        id: "pv-my-" + Date.now(),
+        status: "PENDING",
+        createdAt: Date.now(),
+        ...body
+      });
+    } else {
+      const target = previewData.myPosts.find(p => p.id === id);
+      if (target) Object.assign(target, body);
+    }
+    return { ok: true };
+  }
+  if (postEditMatch && method === "DELETE") {
+    const id = decodeURIComponent(postEditMatch[1]);
+    previewData.myPosts = previewData.myPosts.filter(p => p.id !== id);
+    return { ok: true };
+  }
+  const closeMatch = /^\/posts\/([^/]+)\/close$/.exec(path);
+  if (closeMatch && method === "POST") {
+    const target = previewData.myPosts.find(p => p.id === decodeURIComponent(closeMatch[1]));
+    if (target) target.status = "CLOSED";
+    return { ok: true };
+  }
+  const notifReadMatch = /^\/notifications\/([^/]+)\/read$/.exec(path);
+  if (notifReadMatch && method === "POST") {
+    const n = previewData.notifications.find(item => item.id === decodeURIComponent(notifReadMatch[1]));
+    if (n) n.read = true;
+    return { ok: true };
+  }
+  if (path === "/account/profile" && method === "POST") {
+    previewData.profile.fullName = body.fullName || previewData.profile.fullName;
+    previewData.profile.publicAlias = body.publicAlias || "";
+    return { ok: true };
+  }
+  return { ok: true };
+}
+
 async function api(path, method = "GET", body) {
+  if (isPreview) {
+    const payload = previewApiResponse(path, method, body);
+    return { ok: true, json: async () => payload, blob: async () => new Blob() };
+  }
   const token = await user.getIdToken();
   const response = await fetch(`${API_BASE}/api${path}`, {
     method,
@@ -81,16 +403,75 @@ async function authorizedImage(path, key) {
 }
 
 function avatar(node, name, photoPath) {
+  if (!node) return;
   node.textContent = (name || "?").trim().charAt(0).toUpperCase();
   if (!photoPath) return;
+  const apply = url => {
+    node.textContent = "";
+    node.append(el("img", { src: url, alt: `${name || "Member"} photo` }));
+  };
+  if (photoPath.startsWith("assets/") || photoPath.startsWith("blob:") || photoPath.startsWith("data:") || photoPath.startsWith("http")) {
+    apply(photoPath);
+    return;
+  }
   const key = `avatar:${photoPath}`;
-  const apply = url => { node.textContent = ""; node.append(el("img", { src: url, alt: "", style: "width:100%;height:100%;object-fit:cover" })); };
   if (photoUrls.has(key)) { apply(photoUrls.get(key)); return; }
   readProfilePhoto(photoPath).then(blob => {
     const url = URL.createObjectURL(blob);
     photoUrls.set(key, url);
     apply(url);
   }).catch(() => {});
+}
+
+function syncProfileChrome() {
+  if (!dash?.profile) return;
+  const p = dash.profile;
+  avatar($("#topAvatar"), p.fullName, p.photoPath);
+  avatar($("#sideUserAvatar"), p.fullName, p.photoPath);
+  if ($("#topUserName")) $("#topUserName").textContent = (p.publicAlias || p.fullName || "Member").split(" ")[0];
+  if ($("#topUserCity")) $("#topUserCity").textContent = p.cityName || "Verified";
+  if ($("#sideUserName")) $("#sideUserName").textContent = p.fullName || "Member";
+  if ($("#sideUserCity")) $("#sideUserCity").textContent = [p.cityName, "Verified"].filter(Boolean).join(" · ");
+  if ($("#sideUserCard")) $("#sideUserCard").hidden = false;
+  if ($("#missingPhotoAlert")) $("#missingPhotoAlert").hidden = Boolean(p.photoPath);
+}
+
+async function handleMemberPhotoUpload(file, labelNode) {
+  if (!file) return;
+  const prevLabel = labelNode?.textContent || "Change Profile Photo";
+  if (labelNode) labelNode.textContent = "Uploading...";
+  try {
+    if (isPreview) {
+      const localUrl = URL.createObjectURL(file);
+      previewData.profile.photoPath = localUrl;
+      dash.profile.photoPath = localUrl;
+      syncProfileChrome();
+      if ($("#dashAvatar")) avatar($("#dashAvatar"), dash.profile.fullName, localUrl);
+      if ($("#accAvatar")) avatar($("#accAvatar"), dash.profile.fullName, localUrl);
+      if (currentSection === "profile") renderProfile();
+      flash("Profile photo updated in preview.");
+      return;
+    }
+    const photoPath = await A.uploadProfilePhoto(user, file);
+    await apiJson("/account/profile", "POST", {
+      fullName: dash.profile.fullName,
+      publicAlias: dash.profile.publicAlias || "",
+      photoPath
+    });
+    const localUrl = URL.createObjectURL(file);
+    photoUrls.set(`avatar:${photoPath}`, localUrl);
+    dash.profile.photoPath = photoPath;
+    profile.profilePhotoPath = photoPath;
+    syncProfileChrome();
+    if ($("#dashAvatar")) avatar($("#dashAvatar"), dash.profile.fullName, photoPath);
+    if ($("#accAvatar")) avatar($("#accAvatar"), dash.profile.fullName, photoPath);
+    if (currentSection === "profile") renderProfile();
+    flash("Mandatory profile photo updated successfully.");
+  } catch (err) {
+    flash(A.friendlyError ? A.friendlyError(err) : err.message, "error");
+  } finally {
+    if (labelNode) labelNode.textContent = prevLabel;
+  }
 }
 
 function stat(value, label, href) {
@@ -100,8 +481,12 @@ function stat(value, label, href) {
 
 function itemCard(item, { href, imageNode, tags = [], footerNode = null } = {}) {
   const media = imageNode || el("div", { class: "ph", text: item.postType === "FOUND" ? "Found" : "Lost" });
+  const when = relativeTimeText(item.publishedAt || item.createdAt);
   return el(href ? "a" : "div", { class: "ws-item", ...(href ? { href } : {}) }, media,
-    el("div", {}, el("div", {}, ...tags.map(tag => el("span", { class: `ws-tag ${tag}`, text: tag, style: "margin-right:6px" }))),
+    el("div", {},
+      el("div", { class: "ws-item-meta-line" },
+        el("div", {}, ...tags.map(tag => el("span", { class: `ws-tag ${tag}`, text: tag, style: "margin-right:6px" }))),
+        when ? el("span", { class: "ws-item-time", text: when }) : null),
       el("b", { text: item.title || "Untitled" }),
       el("small", { text: [item.category, item.cityName].filter(Boolean).join(" · ") }),
       footerNode));
@@ -128,9 +513,12 @@ function buildNav() {
     if (key === "messages" || key === "notifications") link.append(el("span", { class: "ws-pill", id: `pill-${key}`, hidden: true, text: "0" }));
     nav.append(link);
   }
-  const out = el("button", { class: "ws-logout", type: "button", onclick: async () => { await A.logout(); location.href = "login.html"; } },
+  const out = el("button", { class: "ws-logout", type: "button", onclick: async () => {
+    if (isPreview) { location.href = "index.html"; return; }
+    await A.logout(); location.href = "login.html";
+  } },
     (() => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"); s.append(p); return s; })(),
-    el("span", { text: "Logout" }));
+    el("span", { text: isPreview ? "Exit Preview" : "Logout" }));
   nav.append(out);
 }
 
@@ -175,6 +563,23 @@ function renderDashboard() {
   const name = dash.profile.fullName.split(" ")[0] || "member";
   $("#welcome").textContent = `Welcome back, ${name}`;
   $("#approvalLine").textContent = `Account status: Approved${dash.profile.approvedAt ? ` on ${dayText(dash.profile.approvedAt)}` : ""} · ${dash.profile.cityName || "your city"}`;
+  if ($("#dashAvatar")) avatar($("#dashAvatar"), dash.profile.fullName, dash.profile.photoPath);
+
+  const stars = Number(dash.stats.stars ?? dash.stats.rewardsEarned ?? 0);
+  const pct = Math.min(100, Math.round((stars / 10) * 100));
+  if ($("#heroProgressTitle")) {
+    $("#heroProgressTitle").textContent = stars >= 10
+      ? `Hero Milestone Reached! (${stars} stars this month)`
+      : `Community Helper Progress: ${stars} / 10 stars this month`;
+  }
+  if ($("#heroProgressSub")) {
+    $("#heroProgressSub").textContent = stars >= 10
+      ? "Congratulations! You have qualified for this month's Hero recognition."
+      : `${10 - stars} more verified return(s) this month to unlock a Hero reward.`;
+  }
+  if ($("#heroProgressFill")) $("#heroProgressFill").style.width = `${pct}%`;
+  if ($("#heroProgressBarWrap")) $("#heroProgressBarWrap").setAttribute("aria-valuenow", String(Math.min(10, stars)));
+
   const stats = $("#stats");
   stats.replaceChildren(
     stat(dash.stats.totalLostPosts ?? 0, "Total Lost Posts", "#lost"),
@@ -190,17 +595,80 @@ function renderDashboard() {
     el("li", {}, el("div", {}, entry.href ? el("a", { href: entry.href, text: entry.title }) : el("b", { text: entry.title }),
       el("small", { text: `${entry.detail ? entry.detail + " · " : ""}${dateText(entry.at)}` })))) : [el("li", {}, empty("No activity yet."))]));
   const gallery = $("#gallery");
-  gallery.replaceChildren(...(dash.gallery.length ? dash.gallery.map(item =>
-    itemCard(item, { href: `post.html?id=${encodeURIComponent(item.id)}`, imageNode: publicImage(item), tags: [item.postType] }))
-    : [empty("No approved items right now.")]));
+  gallery.replaceChildren(...(dash.gallery.length ? dash.gallery.map(item => {
+    const card = itemCard(item, { href: isPreview ? null : `post.html?id=${encodeURIComponent(item.id)}`, imageNode: publicImage(item), tags: [item.postType] });
+    if (isPreview) {
+      card.style.cursor = "pointer";
+      card.addEventListener("click", () => openPreviewItemModal(item));
+    }
+    return card;
+  }) : [empty("No approved items right now.")]));
   const preview = $("#chatPreview");
   preview.replaceChildren(...(dash.conversations.length ? dash.conversations.map(chat => {
     const face = el("span", { class: "ws-avatar" });
     avatar(face, chat.displayName, chat.photoPath);
-    return el("li", {}, face, el("div", { style: "min-width:0;flex:1" }, el("b", { text: chat.displayName }),
-      el("small", { text: chat.lastMessagePreview })),
+    return el("li", { style: "cursor:pointer", onclick: () => { pendingChatToOpen = chat; location.hash = "#messages"; } },
+      face,
+      el("div", { style: "min-width:0;flex:1" }, el("b", { text: chat.displayName }),
+        el("small", { text: `${chat.postTitle ? chat.postTitle + " · " : ""}${chat.lastMessagePreview}` })),
       chat.unread ? el("span", { class: "ws-pill", text: String(chat.unread) }) : null);
   }) : [el("li", {}, empty("No conversations yet."))]));
+
+  loadSmartMatches();
+}
+
+let smartMatchesLoaded = false;
+async function loadSmartMatches() {
+  const list = $("#smartMatchesList");
+  if (!list || smartMatchesLoaded) return;
+  smartMatchesLoaded = true;
+  if (isPreview) {
+    const sample = previewData.publicPosts[0];
+    const sample2 = previewData.publicPosts[2];
+    list.replaceChildren(
+      el("li", {},
+        el("div", { style: "flex:1;min-width:0" },
+          el("a", { href: "#explore", text: sample.title, style: "font-weight:700;color:var(--gd);text-decoration:none", onclick: e => { e.preventDefault(); openPreviewItemModal(sample); } }),
+          el("small", { text: `FOUND · ${sample.cityName} · High colour & area match` })),
+        el("button", { class: "wbtn ghost small", type: "button", text: "Inspect", onclick: () => openPreviewItemModal(sample) })),
+      el("li", {},
+        el("div", { style: "flex:1;min-width:0" },
+          el("a", { href: "#explore", text: sample2.title, style: "font-weight:700;color:var(--gd);text-decoration:none", onclick: e => { e.preventDefault(); openPreviewItemModal(sample2); } }),
+          el("small", { text: `FOUND · ${sample2.cityName} · Recent Electronics match` })),
+        el("button", { class: "wbtn ghost small", type: "button", text: "Inspect", onclick: () => openPreviewItemModal(sample2) }))
+    );
+    return;
+  }
+  list.replaceChildren(el("li", {}, empty("Scanning active posts for possible matches...")));
+  const stop = onSnapshot(query(collection(db, "lost_found_posts"), where("ownerId", "==", user.uid)), async snapshot => {
+    stop();
+    const active = snapshot.docs.map(d => ({ id: d.id, ...d.data() }))
+      .filter(p => p.status === "APPROVED")
+      .slice(0, 3);
+    if (!active.length) {
+      list.replaceChildren(el("li", {}, empty("Post a Lost or Found item to see automatic community match suggestions here.")));
+      return;
+    }
+    const foundMatches = [];
+    for (const post of active) {
+      try {
+        const res = await apiJson(`/posts/${encodeURIComponent(post.id)}/matches`);
+        (res.matches || []).slice(0, 2).forEach(m => foundMatches.push({ source: post, match: m }));
+      } catch { /* ignore individual failures */ }
+    }
+    if (!foundMatches.length) {
+      list.replaceChildren(el("li", {}, empty("No close matches detected right now. Check Explore Items or set a Saved Search Alert.")));
+      return;
+    }
+    list.replaceChildren(...foundMatches.slice(0, 5).map(({ source, match }) =>
+      el("li", {},
+        el("div", { style: "flex:1;min-width:0" },
+          el("a", { href: `post.html?id=${encodeURIComponent(match.id)}`, text: match.title || "Matching item", style: "font-weight:700;color:var(--gd);text-decoration:none" }),
+          el("small", { text: `${match.postType} · ${match.cityName || ""} · Matches your "${source.title}"` })),
+        el("a", { class: "wbtn ghost small", href: `post.html?id=${encodeURIComponent(match.id)}`, text: "Inspect" }))));
+  }, () => {
+    list.replaceChildren(el("li", {}, empty("Could not check matches right now.")));
+  });
 }
 
 // ---------- explore / lost / found ----------
@@ -211,6 +679,13 @@ async function renderBrowse(key) {
     : key === "lost"
       ? "Browse approved lost item reports or report something you lost."
       : "Browse approved found item reports or report an item you found.";
+  const pillsWrap = $("#browseTypePills");
+  if (pillsWrap) {
+    pillsWrap.hidden = key !== "explore";
+    pillsWrap.querySelectorAll("button[data-browse-type]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.browseType === exploreTypeFilter));
+    });
+  }
   const grid = $("#browseGrid");
   if (!postsCache) {
     grid.replaceChildren(empty("Loading items..."));
@@ -223,13 +698,30 @@ async function renderBrowse(key) {
   }
   const needle = $("#browseQuery").value.trim().toLowerCase();
   const category = $("#browseCategory").value, city = $("#cityFilter").value;
+  const sortMode = $("#browseSort")?.value || "newest";
+  const activeType = BROWSE[key] || exploreTypeFilter;
+  const postTs = p => Date.parse(p.publishedAt || p.createdAt || "") || toMs(p.publishedAt) || toMs(p.createdAt);
+  const myCity = (dash?.profile?.cityName || profile?.cityName || "").toLowerCase();
   const rows = postsCache.filter(post =>
-    (!BROWSE[key] || post.postType === BROWSE[key]) && (!category || post.category === category)
+    (!activeType || post.postType === activeType) && (!category || post.category === category)
     && (!city || post.cityName === city)
-    && (!needle || [post.title, post.color, post.category, post.cityName, post.brand].join(" ").toLowerCase().includes(needle)));
-  grid.replaceChildren(...(rows.length ? rows.map(post =>
-    itemCard(post, { href: `post.html?id=${encodeURIComponent(post.id)}`, imageNode: publicImage(post), tags: [post.postType] }))
-    : [empty("No matching items.")]));
+    && (!needle || [post.title, post.color, post.category, post.cityName, post.brand, post.approximateLocation].join(" ").toLowerCase().includes(needle)))
+    .sort((a, b) => {
+      if (sortMode === "city" && myCity) {
+        const aHit = (a.cityName || "").toLowerCase() === myCity ? 1 : 0;
+        const bHit = (b.cityName || "").toLowerCase() === myCity ? 1 : 0;
+        if (aHit !== bHit) return bHit - aHit;
+      }
+      return sortMode === "oldest" ? postTs(a) - postTs(b) : postTs(b) - postTs(a);
+    });
+  grid.replaceChildren(...(rows.length ? rows.map(post => {
+    const card = itemCard(post, { href: isPreview ? null : `post.html?id=${encodeURIComponent(post.id)}`, imageNode: publicImage(post), tags: [post.postType] });
+    if (isPreview) {
+      card.style.cursor = "pointer";
+      card.addEventListener("click", () => openPreviewItemModal(post));
+    }
+    return card;
+  }) : [empty("No matching items found. Try clearing filters.")]));
 }
 
 // ---------- messages ----------
@@ -245,21 +737,58 @@ async function refreshConversations() {
 
 function drawConversationList() {
   const list = $("#chatList");
-  list.replaceChildren(...(conversations.length ? conversations.map(chat => {
+  const filter = ($("#chatSearchInput")?.value || "").trim().toLowerCase();
+  const ordered = [...conversations].sort((a, b) => toMs(b.lastMessageAt) - toMs(a.lastMessageAt));
+  const shown = filter
+    ? ordered.filter(c => [c.displayName, c.postTitle, c.lastMessagePreview].some(v => String(v || "").toLowerCase().includes(filter)))
+    : ordered;
+  list.replaceChildren(...(shown.length ? shown.map(chat => {
     const face = el("span", { class: "ws-avatar" });
     avatar(face, chat.displayName, chat.photoPath);
     return el("button", { class: "chat-row", type: "button", "aria-current": activeChat?.chatId === chat.chatId ? "true" : null,
       onclick: () => openChat(chat) }, face,
-      el("span", { class: "t" }, el("b", { text: chat.displayName }), el("small", { text: chat.postTitle }), el("small", { text: chat.lastMessagePreview })),
+      el("span", { class: "t" },
+        el("span", { class: "chat-row-top" },
+          el("b", { text: chat.displayName }),
+          el("small", { text: relativeTimeText(chat.lastMessageAt) || shortTimeText(chat.lastMessageAt) })),
+        el("small", { text: chat.postTitle }),
+        el("small", { text: chat.lastMessagePreview })),
       chat.unread ? el("span", { class: "ws-pill", text: String(chat.unread) }) : null);
-  }) : [empty("No conversations yet. Open an approved item and choose Private chat.")]));
+  }) : [empty(filter ? "No matching conversations." : "No conversations yet. Open an approved item and choose Private chat.")]));
 }
 
 async function renderMessages() {
   drawConversationList();
   await refreshConversations();
+  if (pendingChatToOpen) {
+    const target = conversations.find(c => c.chatId === pendingChatToOpen.chatId) || pendingChatToOpen;
+    pendingChatToOpen = null;
+    openChat(target);
+    return;
+  }
   const wanted = new URLSearchParams(location.search).get("chat");
   if (wanted && !activeChat) { const match = conversations.find(chat => chat.chatId === wanted); if (match) openChat(match); }
+}
+
+async function loadWsAttachments(chatId) {
+  const box = $("#wsAttachmentList");
+  if (!box) return;
+  try {
+    const res = await apiJson(`/chats/${encodeURIComponent(chatId)}/attachments`);
+    const items = res.attachments || [];
+    if (!items.length) { box.hidden = true; box.replaceChildren(); return; }
+    box.hidden = false;
+    box.replaceChildren(...items.map(file =>
+      el("a", {
+        class: "chat-att-link",
+        href: file.downloadUrl,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        text: file.fileName || "Approved attachment"
+      })));
+  } catch {
+    box.hidden = true;
+  }
 }
 
 function openChat(chat) {
@@ -272,30 +801,70 @@ function openChat(chat) {
   box.style.display = "flex";
   $("#chatName").textContent = chat.displayName;
   $("#chatSub").textContent = chat.postTitle;
+  const itemLink = $("#chatPostLink");
+  if (itemLink) {
+    if (chat.postId) {
+      itemLink.href = isPreview ? "#explore" : `post.html?id=${encodeURIComponent(chat.postId)}`;
+      itemLink.hidden = false;
+      itemLink.onclick = isPreview ? ev => {
+        ev.preventDefault();
+        const found = previewData.publicPosts.find(p => p.id === chat.postId) || previewData.publicPosts[0];
+        openPreviewItemModal(found);
+      } : null;
+    } else itemLink.hidden = true;
+  }
+  const returnBtn = $("#confirmReturnBtn");
+  if (returnBtn) returnBtn.hidden = chat.status !== "OPEN";
   avatar($("#chatAvatar"), chat.displayName, chat.photoPath);
   $("#blockBtn").textContent = chat.blockedByMe ? "Unblock" : "Block";
   drawConversationList();
   let latestMessages = [];
+  let attachmentVersion = null;
   const paint = () => {
     const holder = $("#chatMsgs");
     holder.replaceChildren(...latestMessages.map(message => {
       const mine = message.senderId === user.uid;
       const receipt = mine && chatDoc ? messageReceipt(message, user.uid, chatDoc) : null;
-      const label = { SENT: "Sent", DELIVERED: "Delivered", READ: "Read" }[receipt] || "";
-      return el("div", { class: `bubble${mine ? " me" : ""}` },
-        message.status === "PENDING_REVIEW" ? "This message is waiting for Admin review." : (message.text || ""),
+      const label = { SENT: "✓ Sent", DELIVERED: "✓✓ Delivered", READ: "✓✓ Read" }[receipt] || "";
+      const isPending = message.status === "PENDING_REVIEW";
+      return el("div", { class: `bubble${mine ? " me" : ""}${isPending ? " bubble-pending" : ""}` },
+        isPending ? "This message is waiting for Admin review." : (message.text || ""),
         el("small", { text: `${dateText(toMs(message.createdAt))}${label ? " · " + label : ""}` }));
     }));
     holder.scrollTop = holder.scrollHeight;
     const note = $("#chatNote");
     const closed = chatDoc && chatDoc.status !== "OPEN";
+    if (returnBtn) returnBtn.hidden = Boolean(closed);
     note.hidden = !(closed || activeChat.blockedByMe);
-    note.textContent = activeChat.blockedByMe ? "You blocked this member. Unblock to message again." : "This conversation is under review.";
+    note.textContent = activeChat.blockedByMe ? "You blocked this member. Unblock to message again." : "This conversation is under review or closed.";
     $("#chatInput").disabled = $("#chatSend").disabled = Boolean(closed || activeChat.blockedByMe);
   };
   const markRead = () => api(`/chats/${encodeURIComponent(chat.chatId)}/read`, "POST", {}).then(refreshConversations).catch(() => {});
-  chatUnsubs.push(onSnapshot(doc(db, "chats", chat.chatId), snapshot => { chatDoc = snapshot.data() || null; paint(); },
-    () => flash("Could not load this conversation.", "error")));
+  if (isPreview) {
+    chatDoc = {
+      status: chat.status || "OPEN",
+      participantIds: ["preview-member", "pv-other"],
+      lastReadAt: { "pv-other": Date.now() },
+      lastDeliveredAt: { "pv-other": Date.now() }
+    };
+    const renderPreviewThread = () => {
+      latestMessages = [...(previewData.messagesByChat[chat.chatId] || [])].sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
+      paint();
+    };
+    activeChat._refreshPreview = renderPreviewThread;
+    renderPreviewThread();
+    markRead();
+    return;
+  }
+  chatUnsubs.push(onSnapshot(doc(db, "chats", chat.chatId), snapshot => {
+    chatDoc = snapshot.data() || null;
+    paint();
+    const ver = chatDoc?.attachmentsUpdatedAt?.toMillis?.() || 0;
+    if (attachmentVersion !== ver) {
+      attachmentVersion = ver;
+      loadWsAttachments(chat.chatId);
+    }
+  }, () => flash("Could not load this conversation.", "error")));
   chatUnsubs.push(onSnapshot(query(collection(db, "chats", chat.chatId, "messages"), where("status", "in", ["SENT", "PENDING_REVIEW"])),
     snapshot => {
       latestMessages = snapshot.docs.map(item => ({ id: item.id, ...item.data() })).sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
@@ -305,15 +874,87 @@ function openChat(chat) {
   markRead();
 }
 
+$("#chatSearchInput")?.addEventListener("input", drawConversationList);
+$("#wsQuickReplies")?.addEventListener("click", event => {
+  const btn = event.target.closest("[data-quick]");
+  if (!btn || $("#chatInput").disabled) return;
+  $("#chatInput").value = btn.dataset.quick || "";
+  $("#chatInput").focus();
+});
+
+$("#wsChatAttachment")?.addEventListener("change", async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  if (!activeChat) { flash("Select a conversation first.", "error"); event.target.value = ""; return; }
+  if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    flash("Only PDF, JPG, PNG and WebP attachments are allowed.", "error"); event.target.value = ""; return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    flash("Attachments must be 10 MB or smaller.", "error"); event.target.value = ""; return;
+  }
+  try {
+    const result = await apiJson("/attachments/upload-url", "POST", {
+      chatId: activeChat.chatId, contentType: file.type, size: file.size
+    });
+    const up = await fetch(result.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+    if (!up.ok) throw new Error("Attachment upload failed.");
+    flash("Attachment uploaded. It will appear once approved by Admin.");
+  } catch (error) {
+    flash(error.message || "Could not upload attachment.", "error");
+  } finally {
+    event.target.value = "";
+  }
+});
+
+$("#confirmReturnBtn")?.addEventListener("click", async () => {
+  if (!activeChat) return;
+  const postId = chatDoc?.postId || activeChat.postId;
+  if (!postId) return flash("Item link is missing for this conversation.", "error");
+  if (!(await wsConfirm({
+    title: "Confirm Safe Return",
+    text: "Confirm that this item has been safely returned? Both participants must confirm before Admin verification.",
+    okText: "Confirm Return"
+  }))) return;
+  try {
+    const res = await apiJson(`/returns/${encodeURIComponent(postId)}/confirm`, "POST", { chatId: activeChat.chatId });
+    flash(res.status === "AWAITING_ADMIN"
+      ? "Both participants confirmed! Admin will verify and award the Hero star."
+      : "Your return confirmation is saved. Waiting for the other participant.");
+  } catch (error) {
+    flash(error.message || "Could not confirm return.", "error");
+  }
+});
+
 $("#chatForm").addEventListener("submit", async event => {
   event.preventDefault();
   const input = $("#chatInput"), text = input.value.trim();
   if (!text || !activeChat) return;
+  const currentThread = activeChat;
   $("#chatSend").disabled = true;
   try {
-    await api(`/chats/${encodeURIComponent(activeChat.chatId)}/messages`, "POST", { text });
+    await api(`/chats/${encodeURIComponent(currentThread.chatId)}/messages`, "POST", { text });
     input.value = "";
     flash("");
+    if (isPreview) {
+      currentThread._refreshPreview?.();
+      refreshConversations();
+      const msgsEl = $("#chatMsgs");
+      const typing = el("div", { class: "chat-typing", text: `${currentThread.displayName} is typing...` });
+      msgsEl?.append(typing);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+      setTimeout(() => {
+        typing.remove();
+        if (activeChat?.chatId !== currentThread.chatId) return;
+        const reply = "Shukriya! Let's coordinate the handover at a safe, busy daytime spot inside Liberty/Model Town.";
+        previewData.messagesByChat[currentThread.chatId]?.push({
+          id: "m-reply-" + Date.now(), senderId: "pv-other-reply", text: reply, status: "SENT", createdAt: Date.now()
+        });
+        currentThread.lastMessagePreview = reply;
+        currentThread.lastMessageAt = Date.now();
+        currentThread._refreshPreview?.();
+        refreshConversations();
+      }, 900);
+    }
   } catch (error) {
     flash(error.message, "error");
   } finally {
@@ -325,7 +966,12 @@ $("#chatBack").addEventListener("click", () => { $("#chat").dataset.open = "fals
 $("#blockBtn").addEventListener("click", async () => {
   if (!activeChat) return;
   const block = !activeChat.blockedByMe;
-  if (block && !confirm("Block this member? Neither of you will be able to message the other.")) return;
+  if (block && !(await wsConfirm({
+    title: "Block Member",
+    text: "Block this member? Neither of you will be able to message each other until unblocked.",
+    okText: "Block Member",
+    danger: true
+  }))) return;
   try {
     await api(`/chats/${encodeURIComponent(activeChat.chatId)}/block`, "POST", { blocked: block });
     activeChat.blockedByMe = block;
@@ -338,10 +984,15 @@ $("#blockBtn").addEventListener("click", async () => {
 });
 $("#reportBtn").addEventListener("click", async () => {
   if (!activeChat) return;
-  const reason = prompt("Tell the Admin team what is wrong with this conversation:");
-  if (!reason || reason.trim().length < 5) return;
+  const reason = await wsPrompt({
+    title: "Report Conversation",
+    hint: "Tell the Admin moderation team what is wrong with this conversation (5+ characters).",
+    minLength: 5,
+    submitText: "Submit Report"
+  });
+  if (!reason) return;
   try {
-    await api(`/chats/${encodeURIComponent(activeChat.chatId)}/report`, "POST", { reason: reason.trim() });
+    await api(`/chats/${encodeURIComponent(activeChat.chatId)}/report`, "POST", { reason });
     flash("Thank you. The Admin team will review your report.");
   } catch (error) { flash(error.message, "error"); }
 });
@@ -359,7 +1010,115 @@ function setPostsView(view) {
 $("#tabActive").addEventListener("click", () => setPostsView("active"));
 $("#tabReturned").addEventListener("click", () => setPostsView("returned"));
 
+let selectedPostPhotos = [];
+
+async function optimizePostPhoto(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Only JPG, PNG and WebP item photos are allowed.");
+  }
+  if (typeof createImageBitmap !== "function") {
+    if (file.size >= 5 * 1024 * 1024) throw new Error("Each photo must be smaller than 5 MB.");
+    return file;
+  }
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    if (file.size >= 5 * 1024 * 1024) throw new Error("Each photo must be smaller than 5 MB.");
+    return file;
+  }
+  try {
+    const maxDim = 1600;
+    const largest = Math.max(bitmap.width, bitmap.height);
+    if (largest <= maxDim && file.size <= 300 * 1024) return file;
+    const scale = Math.min(1, maxDim / Math.max(1, largest));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.84));
+    if (!blob || blob.type !== "image/webp" || blob.size >= file.size) {
+      if (file.size >= 5 * 1024 * 1024) throw new Error("Each photo must be smaller than 5 MB.");
+      return file;
+    }
+    if (blob.size >= 5 * 1024 * 1024) throw new Error("Each photo must be smaller than 5 MB.");
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp", lastModified: file.lastModified });
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read selected photo."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderSelectedPostPhotos() {
+  const grid = $("#epPhotoPreview");
+  const status = $("#epPhotoStatus");
+  const clearBtn = $("#epPhotosClear");
+  if (!grid || !status) return;
+  grid.querySelectorAll("img[data-obj-url]").forEach(img => URL.revokeObjectURL(img.dataset.objUrl));
+  if (!selectedPostPhotos.length) {
+    grid.hidden = true;
+    grid.replaceChildren();
+    if (clearBtn) clearBtn.hidden = true;
+    status.textContent = "Optional — adding a clear photo helps verify matches faster, or submit without one.";
+    return;
+  }
+  grid.hidden = false;
+  if (clearBtn) clearBtn.hidden = false;
+  status.textContent = `${selectedPostPhotos.length} photo${selectedPostPhotos.length > 1 ? "s" : ""} selected (optional).`;
+  grid.replaceChildren(...selectedPostPhotos.map(file => {
+    const url = URL.createObjectURL(file);
+    return el("img", { class: "ws-post-photo-thumb", src: url, alt: file.name || "Item photo preview", "data-obj-url": url });
+  }));
+}
+
+$("#epPhotos")?.addEventListener("change", () => {
+  if ($("#epError")) { $("#epError").hidden = true; $("#epError").textContent = ""; }
+  const picked = [...($("#epPhotos").files || [])].slice(0, 5);
+  const invalid = picked.find(f => !["image/jpeg", "image/png", "image/webp"].includes(f.type));
+  if (invalid) {
+    if ($("#epError")) { $("#epError").hidden = false; $("#epError").textContent = "Only JPG, PNG, or WebP item photos are supported."; }
+    $("#epPhotos").value = "";
+    return;
+  }
+  selectedPostPhotos = picked;
+  renderSelectedPostPhotos();
+});
+
+$("#epPhotosClear")?.addEventListener("click", () => {
+  selectedPostPhotos = [];
+  if ($("#epPhotos")) $("#epPhotos").value = "";
+  if ($("#epError")) { $("#epError").hidden = true; $("#epError").textContent = ""; }
+  renderSelectedPostPhotos();
+});
+
 function openEditPostDialog(post) {
+  const isNew = post.id === "__new__";
+  if ($("#epError")) { $("#epError").hidden = true; $("#epError").textContent = ""; }
+  if ($("#editPostTitle")) {
+    $("#editPostTitle").textContent = isNew
+      ? `Report ${post.postType === "FOUND" ? "Found" : "Lost"} Item${isPreview ? " (Preview)" : ""}`
+      : "Edit Post";
+  }
+  if ($("#epSaveBtn")) {
+    $("#epSaveBtn").textContent = isNew
+      ? (isPreview ? "Submit Preview Post" : "Submit for Approval")
+      : "Save Changes";
+  }
+  if ($("#epNewExtras")) $("#epNewExtras").hidden = !isNew;
+  selectedPostPhotos = [];
+  if ($("#epPhotos")) $("#epPhotos").value = "";
+  if ($("#epExact")) $("#epExact").value = "";
+  renderSelectedPostPhotos();
   $("#epId").value = post.id;
   $("#epType").value = post.postType || "LOST";
   $("#epCategory").value = post.category || "Other";
@@ -367,21 +1126,29 @@ function openEditPostDialog(post) {
   $("#epDate").value = post.eventDate || new Date().toISOString().slice(0, 10);
   $("#epBrand").value = post.brand || "";
   $("#epColor").value = post.color || "";
-  $("#epCity").value = post.cityName || "";
-  $("#epProvince").value = post.province || "";
+  $("#epCity").value = post.cityName || (isNew ? (dash?.profile?.cityName || profile?.cityName || "") : "");
+  $("#epProvince").value = post.province || (isNew ? (dash?.profile?.province || profile?.province || "") : "");
   $("#epArea").value = post.approximateLocation || "";
   $("#epDesc").value = post.description || "";
   $("#editPostDialog").showModal();
 }
 
+$("#epType")?.addEventListener("change", () => {
+  if ($("#epId")?.value === "__new__" && $("#editPostTitle")) {
+    $("#editPostTitle").textContent = `Report ${$("#epType").value === "FOUND" ? "Found" : "Lost"} Item${isPreview ? " (Preview)" : ""}`;
+  }
+});
+
 $("#epCancelBtn")?.addEventListener("click", () => $("#editPostDialog").close());
 $("#editPostForm")?.addEventListener("submit", async event => {
   event.preventDefault();
   const id = $("#epId").value;
+  const isNew = id === "__new__";
   const saveBtn = $("#epSaveBtn");
+  const prevLabel = saveBtn.textContent;
   saveBtn.disabled = true;
   try {
-    await apiJson(`/posts/${encodeURIComponent(id)}`, "PUT", {
+    const payload = {
       postType: $("#epType").value,
       category: $("#epCategory").value,
       title: $("#epTitle").value.trim(),
@@ -392,31 +1159,103 @@ $("#editPostForm")?.addEventListener("submit", async event => {
       province: $("#epProvince").value.trim(),
       approximateLocation: $("#epArea").value.trim(),
       description: $("#epDesc").value.trim()
-    });
+    };
+
+    if (isNew) {
+      const files = [];
+      if (selectedPostPhotos.length) {
+        saveBtn.textContent = "Preparing photos...";
+        for (const rawFile of selectedPostPhotos) {
+          files.push(await optimizePostPhoto(rawFile));
+        }
+      }
+      const exactText = $("#epExact")?.value.trim() || "";
+      saveBtn.textContent = "Submitting post...";
+
+      if (isPreview) {
+        const previewPhotoUrl = files[0] ? await fileToDataUrl(files[0]) : "";
+        await apiJson("/posts", "POST", {
+          ...payload,
+          exactLocation: exactText,
+          privateClues: exactText,
+          photoCount: files.length,
+          ...(previewPhotoUrl ? { photoUrl: previewPhotoUrl } : {})
+        });
+        $("#editPostDialog").close();
+        flash(files.length
+          ? `Post created with ${files.length} photo(s) in preview!`
+          : "Post created without photos in preview!");
+      } else {
+        const created = await apiJson("/posts", "POST", {
+          ...payload,
+          exactLocation: exactText,
+          privateClues: exactText,
+          photoCount: files.length
+        });
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+          let uploaded = false;
+          try {
+            const signed = await apiJson(`/posts/${encodeURIComponent(created.id)}/upload-url`, "POST", {
+              contentType: file.type,
+              index: i
+            });
+            const putRes = await fetch(signed.uploadUrl, {
+              method: "PUT",
+              headers: { "Content-Type": file.type },
+              body: file
+            });
+            if (putRes.ok) uploaded = true;
+          } catch { /* fall back to Firebase Storage SDK below */ }
+          if (!uploaded) {
+            const storage = await getFirebaseStorage();
+            await uploadBytes(
+              storageRef(storage, `lost-found/${user.uid}/${created.id}/${i}.${ext}`),
+              file,
+              { contentType: file.type }
+            );
+          }
+        }
+        $("#editPostDialog").close();
+        flash(files.length
+          ? `Post submitted with ${files.length} photo(s) and waiting for Admin approval.`
+          : "Post submitted without photos and waiting for Admin approval.");
+      }
+      postsCache = null;
+      await loadDashboard();
+      if (currentSection !== "posts") location.hash = "#posts";
+      else renderPosts();
+      return;
+    }
+
+    await apiJson(`/posts/${encodeURIComponent(id)}`, "PUT", payload);
     $("#editPostDialog").close();
     flash("Post updated.");
     postsCache = null;
     await loadDashboard();
     renderPosts();
   } catch (error) {
+    if ($("#epError")) { $("#epError").hidden = false; $("#epError").textContent = error.message || "Could not save post."; }
     flash(error.message, "error");
   } finally {
     saveBtn.disabled = false;
+    saveBtn.textContent = prevLabel;
   }
 });
 
 function renderPosts() {
   setPostsView(postsView);
   const grid = $("#postsGrid");
-  grid.replaceChildren(empty("Loading your posts..."));
-  const stop = onSnapshot(query(collection(db, "lost_found_posts"), where("ownerId", "==", user.uid)), snapshot => {
-    const posts = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
-      .filter(post => post.status !== "RETURNED")
-      .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+  const draw = posts => {
     grid.replaceChildren(...(posts.length ? posts.map(post => {
       const actions = el("div", { class: "ws-post-actions" });
       if (post.status === "APPROVED") {
-        actions.append(el("a", { class: "wbtn ghost small", href: `post.html?id=${encodeURIComponent(post.id)}`, text: "View & Matches" }));
+        if (isPreview) {
+          actions.append(el("button", { class: "wbtn ghost small", type: "button", text: "View & Matches", onclick: () => openPreviewItemModal(post) }));
+        } else {
+          actions.append(el("a", { class: "wbtn ghost small", href: `post.html?id=${encodeURIComponent(post.id)}`, text: "View & Matches" }));
+        }
       }
       if (post.status !== "REMOVED") {
         actions.append(
@@ -424,7 +1263,11 @@ function renderPosts() {
           el("button", {
             class: "wbtn ghost small", type: "button", text: "Close",
             onclick: async () => {
-              if (!confirm("Close this listing so it no longer shows publicly?")) return;
+              if (!(await wsConfirm({
+                title: "Close Listing",
+                text: "Close this listing so it no longer appears publicly?",
+                okText: "Close Listing"
+              }))) return;
               try {
                 await apiJson(`/posts/${encodeURIComponent(post.id)}/close`, "POST", { reason: "OWNER_CLOSED" });
                 flash("Post closed.");
@@ -437,7 +1280,12 @@ function renderPosts() {
           el("button", {
             class: "wbtn danger small", type: "button", text: "Delete",
             onclick: async () => {
-              if (!confirm("Remove this post permanently from listings?")) return;
+              if (!(await wsConfirm({
+                title: "Delete Listing",
+                text: "Remove this post permanently from public listings?",
+                okText: "Delete Post",
+                danger: true
+              }))) return;
               try {
                 await apiJson(`/posts/${encodeURIComponent(post.id)}`, "DELETE");
                 flash("Post removed.");
@@ -449,12 +1297,27 @@ function renderPosts() {
           })
         );
       }
+      const photoNote = post.status === "PENDING" && Number(post.photoCount) > 0 && !post.photoUrl
+        ? el("small", { text: `📷 ${post.photoCount} photo${post.photoCount > 1 ? "s" : ""} attached (pending approval)`, style: "color:var(--gd);font-weight:600" })
+        : null;
+      const footerWrap = el("div", {}, photoNote, actions);
       return itemCard(post, {
-        imageNode: post.status === "APPROVED" ? publicImage(post) : null,
+        imageNode: (post.status === "APPROVED" || (isPreview && post.photoUrl)) ? publicImage(post) : null,
         tags: [post.postType, post.status],
-        footerNode: actions
+        footerNode: footerWrap
       });
     }) : [empty("You have no posts yet. Use the buttons above to report an item.")]));
+  };
+  if (isPreview) {
+    draw(previewData.myPosts.filter(post => post.status !== "RETURNED").sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)));
+    return;
+  }
+  grid.replaceChildren(empty("Loading your posts..."));
+  const stop = onSnapshot(query(collection(db, "lost_found_posts"), where("ownerId", "==", user.uid)), snapshot => {
+    const posts = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
+      .filter(post => post.status !== "RETURNED")
+      .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+    draw(posts);
     stop();
   }, () => grid.replaceChildren(empty("Could not load your posts.")));
 }
@@ -481,16 +1344,23 @@ async function renderReturned(targetGrid = $("#returnedGrid")) {
 }
 
 // ---------- notifications ----------
+function updateNotifUI(items) {
+  const unread = items.filter(item => !item.read).length;
+  $("#bellCount").hidden = !unread;
+  $("#bellCount").textContent = String(unread);
+  setPill("pill-notifications", unread);
+  renderNotificationList(items);
+}
+
 function startNotifications() {
+  if (isPreview) {
+    updateNotifUI(previewData.notifications);
+    return;
+  }
   notifUnsub?.();
   notifUnsub = onSnapshot(query(collection(db, "notifications"), where("uid", "==", user.uid), orderBy("createdAt", "desc"), limit(50)),
     snapshot => {
-      const items = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
-      const unread = items.filter(item => !item.read).length;
-      $("#bellCount").hidden = !unread;
-      $("#bellCount").textContent = String(unread);
-      setPill("pill-notifications", unread);
-      renderNotificationList(items);
+      updateNotifUI(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
     }, () => {});
 }
 let notificationItems = [];
@@ -503,7 +1373,14 @@ function renderNotificationList(items) {
     item.read ? null : el("button", { class: "wbtn ghost small", type: "button", text: "Mark read", onclick: () => markRead(item.id) })))
     : [el("li", {}, empty("No notifications yet."))]));
 }
-const markRead = id => api(`/notifications/${encodeURIComponent(id)}/read`, "POST", {}).catch(error => flash(error.message, "error"));
+const markRead = async id => {
+  try {
+    await api(`/notifications/${encodeURIComponent(id)}/read`, "POST", {});
+    if (isPreview) updateNotifUI(previewData.notifications);
+  } catch (error) {
+    flash(error.message, "error");
+  }
+};
 const renderNotifications = () => renderNotificationList(notificationItems);
 $("#readAll").addEventListener("click", async () => { for (const item of notificationItems.filter(n => !n.read)) await markRead(item.id); });
 $("#bellBtn").addEventListener("click", () => { location.hash = "#notifications"; });
@@ -528,6 +1405,12 @@ async function renderRewards() {
 let citiesLoaded = false;
 async function renderAccount() {
   const info = dash.profile;
+  if ($("#accAvatar")) avatar($("#accAvatar"), info.fullName, info.photoPath);
+  if ($("#accPhotoNote")) {
+    $("#accPhotoNote").textContent = info.photoPath
+      ? "Mandatory profile photo active and visible to signed-in members."
+      : "Profile photo missing — please upload a photo to keep your account verified.";
+  }
   $("#accFullName").value = info.fullName || "";
   $("#accAlias").value = info.publicAlias || "";
   $("#accEmail").value = info.email || user.email || "";
@@ -537,16 +1420,36 @@ async function renderAccount() {
   $("#accJoined").value = dayText(info.memberSince);
   const citySel = $("#accCity");
   if (!citiesLoaded) {
-    try {
-      const enabled = (await A.loadCities()).filter(c => c.enabled);
-      citySel.replaceChildren(...enabled.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` })));
+    if (isPreview) {
+      const sampleCities = [
+        { id: "pakistan-punjab-lahore", name: "Lahore", province: "Punjab" },
+        { id: "pakistan-sindh-karachi", name: "Karachi", province: "Sindh" },
+        { id: "pakistan-ict-islamabad", name: "Islamabad", province: "Islamabad Capital Territory" },
+        { id: "pakistan-punjab-shorkot", name: "Shorkot", province: "Punjab" }
+      ];
+      citySel.replaceChildren(...sampleCities.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` })));
       citiesLoaded = true;
-    } catch {
-      citySel.replaceChildren(el("option", { value: info.cityId || "", text: info.cityName || "Current city" }));
+    } else {
+      try {
+        const enabled = (await A.loadCities()).filter(c => c.enabled);
+        citySel.replaceChildren(...enabled.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` })));
+        citiesLoaded = true;
+      } catch {
+        citySel.replaceChildren(el("option", { value: info.cityId || "", text: info.cityName || "Current city" }));
+      }
     }
   }
   if (info.cityId) citySel.value = info.cityId;
 }
+
+$("#accPhotoInput")?.addEventListener("change", async ev => {
+  await handleMemberPhotoUpload(ev.target.files?.[0], $("#accPhotoBtnLabel"));
+  ev.target.value = "";
+});
+$("#dashPhotoInput")?.addEventListener("change", async ev => {
+  await handleMemberPhotoUpload(ev.target.files?.[0], null);
+  ev.target.value = "";
+});
 
 $("#accountForm")?.addEventListener("submit", async event => {
   event.preventDefault();
@@ -559,7 +1462,7 @@ $("#accountForm")?.addEventListener("submit", async event => {
       cityId: $("#accCity").value || undefined
     });
     await loadDashboard();
-    avatar($("#topAvatar"), dash.profile.fullName, dash.profile.photoPath);
+    syncProfileChrome();
     flash("Account details updated.");
   } catch (error) {
     flash(error.message, "error");
@@ -581,10 +1484,22 @@ $("#accResetPwBtn")?.addEventListener("click", async () => {
 // ---------- profile ----------
 function renderProfile() {
   const info = dash.profile;
-  const face = el("span", { class: "ws-avatar", style: "width:72px;height:72px;font-size:1.6rem" });
+  const face = el("span", { class: "ws-avatar", style: "width:80px;height:80px;font-size:1.7rem" });
   avatar(face, info.fullName, info.photoPath);
+  const photoInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+  const photoBtnLabel = el("span", { text: info.photoPath ? "Change Photo" : "Upload Required Photo" });
+  photoInput.addEventListener("change", async ev => {
+    await handleMemberPhotoUpload(ev.target.files?.[0], photoBtnLabel);
+    ev.target.value = "";
+  });
+  const photoBar = el("div", { class: "ws-account-photo-panel", style: "margin-bottom:14px" },
+    face,
+    el("div", { style: "flex:1;min-width:200px" },
+      el("strong", { text: info.fullName || "Member", style: "display:block;font-size:1.08rem;color:var(--deep)" }),
+      el("small", { text: info.photoPath ? "Mandatory profile photo active" : "Profile photo missing — please upload", style: "display:block;color:var(--mute);margin-top:2px" }),
+      el("label", { class: "wbtn ghost small", style: "cursor:pointer;margin-top:10px" }, photoBtnLabel, photoInput)));
   const row = (label, value) => el("li", {}, el("div", {}, el("small", { text: label }), el("b", { text: value || "-" })));
-  $("#profileCard").replaceChildren(face, el("ul", { class: "ws-list" },
+  $("#profileCard").replaceChildren(photoBar, el("ul", { class: "ws-list" },
     row("Name", info.fullName),
     row("Display Alias", info.publicAlias || "Uses first name"),
     row("Email", info.email),
@@ -602,9 +1517,23 @@ $("#searchForm").addEventListener("submit", event => {
   $("#browseQuery").value = $("#globalSearch").value;
   if (location.hash === "#explore") renderBrowse("explore"); else location.hash = "#explore";
 });
-for (const id of ["browseQuery", "browseCategory", "cityFilter"]) {
-  $(`#${id}`).addEventListener("input", () => { if (currentSection in BROWSE) renderBrowse(currentSection); });
+for (const id of ["browseQuery", "browseCategory", "cityFilter", "browseSort"]) {
+  $(`#${id}`)?.addEventListener("input", () => { if (currentSection in BROWSE) renderBrowse(currentSection); });
 }
+$("#browseTypePills")?.addEventListener("click", event => {
+  const btn = event.target.closest("button[data-browse-type]");
+  if (!btn) return;
+  exploreTypeFilter = btn.dataset.browseType || "";
+  renderBrowse("explore");
+});
+$("#browseResetBtn")?.addEventListener("click", () => {
+  exploreTypeFilter = "";
+  $("#browseQuery").value = "";
+  $("#browseCategory").value = "";
+  $("#cityFilter").value = "";
+  if ($("#browseSort")) $("#browseSort").value = "newest";
+  renderBrowse(currentSection in BROWSE ? currentSection : "explore");
+});
 window.addEventListener("hashchange", () => { stopChat(); activeChat = null; $("#chatBox").style.display = "none"; $("#chatEmpty").hidden = false; route(); });
 
 $("#wsContactForm")?.addEventListener("submit", async event => {
@@ -629,7 +1558,7 @@ $("#wsContactForm")?.addEventListener("submit", async event => {
 });
 
 async function start() {
-  const stored = await A.getProfile(user.uid);
+  const stored = isPreview ? { status: "APPROVED", ...previewData.profile } : await A.getProfile(user.uid);
   if (!stored) { location.href = "signup.html?complete=1"; return; }
   if (stored.status === "PENDING") { location.href = "pending.html"; return; }
   if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }
@@ -637,8 +1566,7 @@ async function start() {
   profile = stored;
   await loadDashboard();
   buildNav();
-  $("#topAvatar").textContent = "";
-  avatar($("#topAvatar"), dash.profile.fullName, dash.profile.photoPath);
+  syncProfileChrome();
   const waWrap = $("#wsWhatsappWrap");
   const waBtn = $("#wsWhatsappBtn");
   if (waWrap && waBtn) {
@@ -650,17 +1578,65 @@ async function start() {
   startNotifications();
   $("#loading").hidden = true;
   $("#ws").hidden = false;
+  document.querySelectorAll('a[href^="lost-found.html?create=1"]').forEach(link => {
+    link.addEventListener("click", e => {
+      e.preventDefault();
+      const type = new URL(link.href, location.origin).searchParams.get("type") || "LOST";
+      openEditPostDialog({
+        id: "__new__",
+        postType: type,
+        category: "Wallet",
+        title: "",
+        cityName: dash?.profile?.cityName || profile?.cityName || "",
+        province: dash?.profile?.province || profile?.province || "",
+        approximateLocation: "",
+        description: ""
+      });
+    });
+  });
+  if (isPreview) {
+    if ($("#wsPreviewBar")) $("#wsPreviewBar").hidden = false;
+    document.querySelectorAll('a[href="profile.html#alerts"]').forEach(link => {
+      link.addEventListener("click", e => { e.preventDefault(); location.hash = "#notifications"; });
+    });
+  }
+  const urlParams = new URLSearchParams(location.search);
+  if (urlParams.get("create") === "1") {
+    const type = urlParams.get("type") === "FOUND" ? "FOUND" : "LOST";
+    openEditPostDialog({
+      id: "__new__",
+      postType: type,
+      category: "Wallet",
+      title: "",
+      cityName: dash?.profile?.cityName || profile?.cityName || "",
+      province: dash?.profile?.province || profile?.province || "",
+      approximateLocation: "",
+      description: ""
+    });
+  }
   route();
-  listTimer = setInterval(() => { if (!document.hidden) refreshConversations(); }, 20000);
+  if (!isPreview) {
+    listTimer = setInterval(() => { if (!document.hidden) refreshConversations(); }, 20000);
+  }
 }
 
-onAuthStateChanged(auth, async signedIn => {
-  if (!signedIn) { location.href = "login.html"; return; }
-  user = signedIn;
-  try { await start(); }
-  catch (error) {
-    $("#loading").textContent = error.status === 403
-      ? "Your account is not approved for the member workspace yet."
-      : "Could not open your workspace. Please refresh the page.";
-  }
-});
+if (isPreview) {
+  user = {
+    uid: "preview-member",
+    email: previewData.profile.email,
+    emailVerified: true,
+    getIdToken: async () => ""
+  };
+  start().catch(() => { $("#loading").textContent = "Could not load workspace preview."; });
+} else {
+  onAuthStateChanged(auth, async signedIn => {
+    if (!signedIn) { location.href = "login.html"; return; }
+    user = signedIn;
+    try { await start(); }
+    catch (error) {
+      $("#loading").textContent = error.status === 403
+        ? "Your account is not approved for the member workspace yet."
+        : "Could not open your workspace. Please refresh the page.";
+    }
+  });
+}

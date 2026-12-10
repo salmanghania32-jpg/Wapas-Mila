@@ -6,7 +6,59 @@ import * as A from "./auth.js";
 import "./pwa.js";
 
 const $ = selector => document.querySelector(selector);
+const isPreview = new URLSearchParams(location.search).get("preview") === "1";
 let currentUser = null;
+
+const previewState = {
+  profile: {
+    fullName: "Usman Tariq",
+    email: "usman.tariq@example.com",
+    mobile: "923001234567",
+    cityName: "Lahore",
+    province: "Punjab",
+    provider: "password",
+    profilePhotoPath: "assets/avatars/usman.jpg",
+    status: "PENDING"
+  },
+  account: {
+    fullName: "Usman Tariq",
+    email: "usman.tariq@example.com",
+    mobile: "923001234567",
+    cityName: "Lahore",
+    province: "Punjab",
+    provider: "password",
+    submittedAt: Date.now() - 1000 * 60 * 60 * 5,
+    infoRequested: true,
+    infoRequestedReason: "Please confirm your Lahore neighborhood or reply with a quick note so our team can approve your account."
+  },
+  requests: [
+    {
+      id: "preview-req-1",
+      status: "IN_REVIEW",
+      createdAt: Date.now() - 1000 * 60 * 95,
+      message: "Assalam-o-Alaikum, I live in Gulberg III, Lahore and registered to return a found student bag.",
+      replies: [
+        { from: "ADMIN", at: Date.now() - 1000 * 60 * 40, message: "Thank you Usman! Your account is in the final verification queue today." }
+      ]
+    }
+  ],
+  notifications: [
+    {
+      id: "preview-notif-1",
+      title: "Admin replied to your review request",
+      message: "Your verification is in the final queue today. You will receive an email once approved.",
+      createdAt: Date.now() - 1000 * 60 * 40,
+      read: false
+    },
+    {
+      id: "preview-notif-2",
+      title: "Registration received",
+      message: "Welcome to Wapas Mila! Email verification complete.",
+      createdAt: Date.now() - 1000 * 60 * 60 * 5,
+      read: true
+    }
+  ]
+};
 
 function say(message, type = "info") {
   const box = $("#msg");
@@ -16,6 +68,40 @@ function say(message, type = "info") {
 }
 
 async function api(path, method = "GET", body) {
+  if (isPreview) {
+    if (path === "/account/status") {
+      return {
+        account: previewState.account,
+        review: { canRequest: previewState.requests.length < 3, maxMessageLength: 500, requests: previewState.requests },
+        notifications: previewState.notifications
+      };
+    }
+    if (path === "/account/review-requests" && method === "POST") {
+      const message = String(body?.message || "").trim();
+      if (message.length < 5) throw new Error("Please write at least 5 characters.");
+      previewState.requests.unshift({
+        id: "preview-req-" + Date.now(),
+        status: "OPEN",
+        createdAt: Date.now(),
+        message,
+        replies: []
+      });
+      return { ok: true };
+    }
+    const followMatch = /^\/account\/review-requests\/([^/]+)\/followup$/.exec(path);
+    if (followMatch && method === "POST") {
+      const target = previewState.requests.find(r => r.id === decodeURIComponent(followMatch[1]));
+      if (target) target.replies.push({ from: "MEMBER", at: Date.now(), message: String(body?.message || "").trim() });
+      return { ok: true };
+    }
+    const readMatch = /^\/notifications\/([^/]+)\/read$/.exec(path);
+    if (readMatch && method === "POST") {
+      const notif = previewState.notifications.find(n => n.id === decodeURIComponent(readMatch[1]));
+      if (notif) notif.read = true;
+      return { ok: true };
+    }
+    return { ok: true };
+  }
   const token = await currentUser.getIdToken();
   const response = await fetch(`${API_BASE}/api${path}`, {
     method,
@@ -65,7 +151,8 @@ function renderNotifications(notifications = []) {
     list.append(empty);
     return;
   }
-  for (const n of notifications) {
+  const ordered = [...notifications].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  for (const n of ordered) {
     const li = document.createElement("li");
     li.className = `pending-notif-item${n.read ? "" : " unread"}`;
     const copy = document.createElement("div");
@@ -102,7 +189,8 @@ function renderRequests(requests) {
   const list = $("#requestList");
   list.replaceChildren();
   $("#requestHistory").hidden = !requests.length;
-  for (const request of requests) {
+  const orderedRequests = [...requests].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  for (const request of orderedRequests) {
     const item = document.createElement("li");
     const head = document.createElement("strong");
     head.textContent = `${STATUS_TEXT[request.status] || request.status} · Submitted ${dateText(request.createdAt)}`;
@@ -205,7 +293,7 @@ function showAccountStatus(profile, account = {}) {
 }
 
 async function load() {
-  const profile = await A.getProfile(currentUser.uid);
+  const profile = isPreview ? previewState.profile : await A.getProfile(currentUser.uid);
   if (!profile) { location.href = "signup.html?complete=1"; return; }
   let data = null;
   try {
@@ -244,6 +332,7 @@ async function load() {
     adminNotice.hidden = true;
   }
 
+  renderPendingPhoto(profile);
   updateProgress(account);
   $("#verifyNote").hidden = currentUser.emailVerified;
   renderRequests(data?.review?.requests || []);
@@ -312,15 +401,95 @@ $("#resendBtn").addEventListener("click", async () => {
 });
 
 async function handleLogout() {
+  if (isPreview) { location.href = "index.html"; return; }
   await A.logout();
   location.href = "login.html";
 }
 $("#logoutBtn").addEventListener("click", handleLogout);
 $("#topLogoutBtn")?.addEventListener("click", handleLogout);
 
-onAuthStateChanged(auth, async user => {
-  if (!user) { location.href = "login.html"; return; }
-  currentUser = user;
-  try { await load(); }
-  catch { $("#loading").textContent = "Could not load your account. Please refresh the page."; }
+let pendingPhotoUrl = null;
+async function renderPendingPhoto(profile) {
+  const name = profile?.fullName || "Member";
+  if ($("#pendingMemberName")) $("#pendingMemberName").textContent = name;
+  const img = $("#pendingAvatarImg");
+  const initial = $("#pendingAvatarInitial");
+  const statusEl = $("#pendingPhotoStatus");
+  const btnLabel = $("#pendingPhotoBtnLabel");
+  if (initial) initial.textContent = name.trim().charAt(0).toUpperCase() || "?";
+  const path = profile?.profilePhotoPath || "";
+  if (!path) {
+    if (img) img.hidden = true;
+    if (initial) initial.hidden = false;
+    if (statusEl) statusEl.textContent = "Profile photo required — upload a clear photo for faster Admin approval.";
+    if (btnLabel) btnLabel.textContent = "Upload Required Photo";
+    return;
+  }
+  if (statusEl) statusEl.textContent = "Mandatory profile photo attached for Admin verification.";
+  if (btnLabel) btnLabel.textContent = "Change Photo";
+  if (path.startsWith("assets/") || path.startsWith("blob:") || path.startsWith("data:")) {
+    if (img) { img.src = path; img.hidden = false; }
+    if (initial) initial.hidden = true;
+    return;
+  }
+  try {
+    const { readProfilePhoto } = await import("./profile-photos.js");
+    const blob = await readProfilePhoto(path);
+    if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
+    pendingPhotoUrl = URL.createObjectURL(blob);
+    if (img) { img.src = pendingPhotoUrl; img.hidden = false; }
+    if (initial) initial.hidden = true;
+  } catch { /* fallback to initial */ }
+}
+
+$("#pendingPhotoInput")?.addEventListener("change", async ev => {
+  const file = ev.target.files?.[0];
+  if (!file) return;
+  const btnLabel = $("#pendingPhotoBtnLabel");
+  try {
+    if (btnLabel) btnLabel.textContent = "Uploading...";
+    if (isPreview) {
+      if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
+      pendingPhotoUrl = URL.createObjectURL(file);
+      previewState.profile.profilePhotoPath = pendingPhotoUrl;
+      await renderPendingPhoto(previewState.profile);
+      say("Profile photo updated in preview.", "success");
+      return;
+    }
+    const photoPath = await A.uploadProfilePhoto(currentUser, file);
+    const p = await A.getProfile(currentUser.uid);
+    await api("/account/profile", "POST", { fullName: p?.fullName || currentUser.displayName || "Member", photoPath });
+    if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
+    pendingPhotoUrl = URL.createObjectURL(file);
+    if ($("#pendingAvatarImg")) { $("#pendingAvatarImg").src = pendingPhotoUrl; $("#pendingAvatarImg").hidden = false; }
+    if ($("#pendingAvatarInitial")) $("#pendingAvatarInitial").hidden = true;
+    if ($("#pendingPhotoStatus")) $("#pendingPhotoStatus").textContent = "Mandatory profile photo updated.";
+    say("Profile photo uploaded successfully.", "success");
+  } catch (err) {
+    say(A.friendlyError(err), "error");
+  } finally {
+    if (btnLabel) btnLabel.textContent = "Change Photo";
+    ev.target.value = "";
+  }
 });
+
+if (isPreview) {
+  if ($("#pendingPreviewBar")) $("#pendingPreviewBar").hidden = false;
+  if ($("#topLogoutBtn")) $("#topLogoutBtn").textContent = "Exit Preview";
+  if ($("#logoutBtn")) $("#logoutBtn").textContent = "Exit Preview";
+  currentUser = {
+    uid: "preview-pending",
+    email: previewState.profile.email,
+    emailVerified: true,
+    reload: async () => {},
+    getIdToken: async () => ""
+  };
+  load().catch(() => { $("#loading").textContent = "Could not load preview."; });
+} else {
+  onAuthStateChanged(auth, async user => {
+    if (!user) { location.href = "login.html"; return; }
+    currentUser = user;
+    try { await load(); }
+    catch { $("#loading").textContent = "Could not load your account. Please refresh the page."; }
+  });
+}

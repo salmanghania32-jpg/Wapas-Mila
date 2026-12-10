@@ -10,9 +10,9 @@ import nodemailer from "nodemailer";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import path from "path";
 import { fileURLToPath } from "url";
-import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp } from "./firebaseAdmin.js";
+import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp, FIREBASE_PROJECT_ID } from "./firebaseAdmin.js";
 import { verifyCode } from "./codeHash.js";
-import { cityId, PROVINCES } from "../public/cities.js";
+import { cityId, PROVINCES, COUNTRY, CITY_DATA } from "../public/cities.js";
 import { isPubliclyVisiblePost, matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch } from "./domain.js";
 import {
   REVIEW_LIMITS, REVIEW_OPEN_STATUSES, REVIEW_ADMIN_STATUSES, EMAIL_MAX_ATTEMPTS,
@@ -33,11 +33,16 @@ if (!process.env.ADMIN_SESSION_MINUTES) {
 
 const rawOwnerEmail = String(process.env.OWNER_EMAIL || "").trim().toLowerCase();
 const OWNER_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawOwnerEmail) ? rawOwnerEmail : "";
+const SCRYPT_HASH_PATTERN = /^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/i;
 const rawAdminHash = String(process.env.ADMIN_CODE_HASH || "");
-const ADMIN_HASH_VALID = /^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/i.test(rawAdminHash);
-const adminUnlockReady = adminConfigured && Boolean(OWNER_EMAIL) && ADMIN_HASH_VALID;
+const rawIdCardHash = String(process.env.ADMIN_ID_CARD_HASH || "");
+const rawFavThingHash = String(process.env.ADMIN_FAV_THING_HASH || "");
+const ADMIN_HASH_VALID = SCRYPT_HASH_PATTERN.test(rawAdminHash);
+const ADMIN_PAIR_VALID = SCRYPT_HASH_PATTERN.test(rawIdCardHash) && SCRYPT_HASH_PATTERN.test(rawFavThingHash);
+const ADMIN_SECRET_VALID = ADMIN_PAIR_VALID || ADMIN_HASH_VALID;
+const adminUnlockReady = adminConfigured && Boolean(OWNER_EMAIL) && ADMIN_SECRET_VALID;
 if (!adminUnlockReady) {
-  console.warn("INFO: Admin panel unlock is disabled until OWNER_EMAIL, ADMIN_CODE_HASH, and Firebase Admin credentials are configured.");
+  console.warn("INFO: Admin panel unlock is disabled until OWNER_EMAIL, admin security hashes, and Firebase Admin credentials are configured.");
 }
 
 const SESSION_MS = sessionMinutes * 60 * 1000;
@@ -77,11 +82,11 @@ app.use((req, res, next) => {
     "object-src 'none'",
     "form-action 'self'",
     "script-src 'self' https://www.gstatic.com https://apis.google.com",
-    "style-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com",
-    "font-src 'self' data:",
-    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://firebasestorage.googleapis.com",
-    "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://firebasestorage.googleapis.com https://apis.google.com https://accounts.google.com https://www.gstatic.com https://*.cloudfunctions.net",
+    "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com",
     "worker-src 'self'",
     "manifest-src 'self'"
   ].join("; "));
@@ -91,7 +96,109 @@ app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
 });
-app.get("/api/health", (req, res) => res.json({ ok: true, provinces: PROVINCES.length, adminConfigured }));
+app.get("/api/health", (req, res) => res.json({
+  ok: true,
+  provinces: PROVINCES.length,
+  adminConfigured,
+  ownerEmailConfigured: Boolean(OWNER_EMAIL),
+  adminCodeConfigured: ADMIN_SECRET_VALID,
+  adminUnlockReady
+}));
+
+function decodeRestValue(val) {
+  if (!val || typeof val !== "object") return null;
+  if ("nullValue" in val) return null;
+  if ("booleanValue" in val) return Boolean(val.booleanValue);
+  if ("stringValue" in val) return String(val.stringValue);
+  if ("integerValue" in val) return Number(val.integerValue);
+  if ("doubleValue" in val) return Number(val.doubleValue);
+  if ("timestampValue" in val) {
+    const ms = Date.parse(val.timestampValue);
+    return Number.isFinite(ms) ? Timestamp.fromMillis(ms) : null;
+  }
+  if ("arrayValue" in val) return (val.arrayValue.values || []).map(decodeRestValue);
+  if ("mapValue" in val) return decodeRestFields(val.mapValue.fields || {});
+  return null;
+}
+
+function decodeRestFields(fields = {}) {
+  return Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, decodeRestValue(v)]));
+}
+
+async function fetchProfileViaRest(uid, idToken) {
+  if (!uid || !idToken) return null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents/users/${encodeURIComponent(uid)}`;
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${idToken}` } });
+    if (!response.ok) return null;
+    const docData = await response.json();
+    if (!docData?.fields) return null;
+    const profile = decodeRestFields(docData.fields);
+    await adminDb.doc("users/" + uid).set(profile, { merge: true }).catch(() => {});
+    return profile;
+  } catch {
+    return null;
+  }
+}
+
+async function getProfileWithFallback(uid, idToken) {
+  const snap = await adminDb.doc("users/" + uid).get();
+  if (snap.exists) return snap.data();
+  if (!adminConfigured && idToken) {
+    return fetchProfileViaRest(uid, idToken);
+  }
+  return null;
+}
+
+app.get("/api/public/signup-bootstrap", async (_req, res) => {
+  try {
+    if (adminConfigured) {
+      const [citiesSnap, settingsSnap] = await Promise.all([
+        adminDb.collection("cities").get(),
+        adminDb.doc("website_settings/public").get()
+      ]);
+      return res.json({
+        ok: true,
+        cities: citiesSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        settings: settingsSnap.exists ? settingsSnap.data() : { registrationOpen: true, countries: { [COUNTRY]: true } }
+      });
+    }
+    const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents`;
+    const [citiesRes, settingsRes] = await Promise.all([
+      fetch(`${base}/cities?pageSize=200`).catch(() => null),
+      fetch(`${base}/website_settings/public`).catch(() => null)
+    ]);
+    let cities = [];
+    if (citiesRes?.ok) {
+      const payload = await citiesRes.json().catch(() => ({}));
+      cities = (payload.documents || []).map(d => ({
+        id: String(d.name || "").split("/").pop(),
+        ...decodeRestFields(d.fields || {})
+      }));
+    }
+    if (!cities.length) {
+      for (const [province, names] of Object.entries(CITY_DATA)) {
+        for (const name of names) {
+          cities.push({
+            id: cityId(COUNTRY, province, name),
+            name,
+            province,
+            country: COUNTRY,
+            enabled: ["Shorkot", "Lahore", "Karachi", "Islamabad"].includes(name)
+          });
+        }
+      }
+    }
+    let settings = { registrationOpen: true, countries: { [COUNTRY]: true } };
+    if (settingsRes?.ok) {
+      const sDoc = await settingsRes.json().catch(() => null);
+      if (sDoc?.fields) settings = decodeRestFields(sDoc.fields);
+    }
+    res.json({ ok: true, cities, settings });
+  } catch {
+    res.json({ ok: true, cities: [], settings: { registrationOpen: true, countries: { [COUNTRY]: true } } });
+  }
+});
 
 const memoryRateLimits = new Map();
 function rateLimit(maxRequests, windowMs, scope) {
@@ -217,6 +324,11 @@ app.post("/api/admin/unlock", async (req, res) => {
 
   try {
     if (!adminUnlockReady) {
+      if (!adminConfigured && Boolean(OWNER_EMAIL) && ADMIN_SECRET_VALID) {
+        return res.status(503).json({
+          error: "Firebase Admin credentials (FIREBASE_SERVICE_ACCOUNT_JSON) are required on the server to unlock the dashboard."
+        });
+      }
       return res.status(503).json({ error: "Admin panel is not configured on this server yet." });
     }
     const owner = await getOwner();
@@ -224,11 +336,19 @@ app.post("/api/admin/unlock", async (req, res) => {
 
     const isOwner = decoded.uid === owner.uid && decoded.email_verified === true &&
       String(decoded.email || "").toLowerCase() === OWNER_EMAIL;
-    // Same answer for "not owner" and "wrong code" so nothing is revealed.
-    if (!isOwner || !verifyCode(req.body?.code, process.env.ADMIN_CODE_HASH)) {
+
+    const normalizedIdCard = String(req.body?.idCard || "").replace(/[\s-]+/g, "").trim();
+    const normalizedFavThing = String(req.body?.favoriteThing || "").trim().toLowerCase();
+    const pairValid = ADMIN_PAIR_VALID
+      && verifyCode(normalizedIdCard, rawIdCardHash)
+      && verifyCode(normalizedFavThing, rawFavThingHash);
+    const codeValid = ADMIN_HASH_VALID && verifyCode(req.body?.code, rawAdminHash);
+
+    // Same answer for "not owner" and "wrong credentials" so nothing is revealed.
+    if (!isOwner || (!pairValid && !codeValid)) {
       noteFailure(key);
-      if (isOwner) await writeLog({ uid: decoded.uid, email: decoded.email }, "ADMIN_UNLOCK_FAILED", "admin", decoded.uid, "Wrong access code");
-      return res.status(403).json({ error: "Access denied." });
+      if (isOwner) await writeLog({ uid: decoded.uid, email: decoded.email }, "ADMIN_UNLOCK_FAILED", "admin", decoded.uid, "Wrong security verification");
+      return res.status(403).json({ error: "Access denied. Check your ID card number and favourite thing." });
     }
 
     attempts.delete(key);
@@ -458,9 +578,9 @@ app.post("/api/admin/pending-review-requests/:id/reply", requireAdmin, async (re
 // ---------- shared member verification ----------
 async function requireApproved(req, res, next) {
   try {
-    const decoded = await adminAuth.verifyIdToken(bearer(req), true);
-    const snap = await adminDb.doc("users/" + decoded.uid).get();
-    const profile = snap.exists ? snap.data() : null;
+    const token = bearer(req);
+    const decoded = await adminAuth.verifyIdToken(token, true);
+    const profile = await getProfileWithFallback(decoded.uid, token);
     if (!profile || profile.status !== "APPROVED" || decoded.email_verified !== true) {
       return res.status(403).json({ error: "An approved and verified account is required." });
     }
@@ -887,9 +1007,12 @@ app.get("/api/public/posts", requireApproved, async (req, res) => {
       .limit(100)
       .get();
     const visibleDocuments = await filterPublicPosts(snapshot.docs);
+    const posts = visibleDocuments
+      .map(document => publicPost(document.id, document.data()))
+      .sort((a, b) => toMs(b.publishedAt) - toMs(a.publishedAt));
     res.json({
       ok: true,
-      posts: visibleDocuments.map(document => publicPost(document.id, document.data()))
+      posts
     });
   } catch (e) {
     console.error(e);
@@ -1367,14 +1490,15 @@ app.post("/api/returns/:postId/confirm", requireApproved, async (req, res) => {
 
 async function requireAccount(req, res, next) {
   try {
-    const decoded = await adminAuth.verifyIdToken(bearer(req), true);
-    const snap = await adminDb.doc("users/" + decoded.uid).get();
-    if (!snap.exists) return res.status(403).json({ error: "Please finish creating your account first." });
+    const token = bearer(req);
+    const decoded = await adminAuth.verifyIdToken(token, true);
+    const profile = await getProfileWithFallback(decoded.uid, token);
+    if (!profile) return res.status(403).json({ error: "Please finish creating your account first." });
     req.account = {
       uid: decoded.uid,
-      email: decoded.email || snap.data().email || "",
+      email: decoded.email || profile.email || "",
       emailVerified: decoded.email_verified === true,
-      profile: snap.data()
+      profile
     };
     next();
   } catch {
@@ -2007,6 +2131,9 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
     if (publicAlias === null) return res.status(400).json({ error: "Display alias must be 50 characters or fewer." });
     const updates = { fullName, updatedAt: FieldValue.serverTimestamp() };
     if (req.body?.publicAlias !== undefined) updates.publicAlias = publicAlias;
+    const expectedPhotoPath = `profile-photos/${req.account.uid}/avatar.jpg`;
+    const photoPath = req.body?.photoPath === expectedPhotoPath ? expectedPhotoPath : undefined;
+    if (photoPath) updates.profilePhotoPath = photoPath;
     if (req.body?.cityId) {
       const citySnap = await adminDb.doc(`cities/${req.body.cityId}`).get();
       if (!citySnap.exists || !citySnap.data().enabled) return res.status(400).json({ error: "Selected city is not currently available." });
@@ -2018,9 +2145,12 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
     }
     await adminDb.doc(`users/${req.account.uid}`).update(updates);
     await adminDb.doc(`profile_cards/${req.account.uid}`).set({
-      uid: req.account.uid, displayName: fullName, updatedAt: FieldValue.serverTimestamp()
+      uid: req.account.uid,
+      displayName: fullName,
+      ...(photoPath ? { photoPath } : {}),
+      updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
-    res.json({ ok: true, fullName });
+    res.json({ ok: true, fullName, ...(photoPath ? { photoPath } : {}) });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not update your profile." });
@@ -2398,11 +2528,14 @@ app.get("/api/me/dashboard", requireApproved, async (req, res) => {
       },
       activity,
       conversations: conversations.slice(0, 4),
-      gallery: visibleGallery.map(d => publicPost(d.id, d.data())).map(post => ({
-        id: post.id, postType: post.postType, title: post.title, cityName: post.cityName,
-        category: post.category, photoCount: post.photoCount,
-        photoUrl: post.photoCount > 0 ? `/api/public/posts/${encodeURIComponent(post.id)}/photos/0` : ""
-      }))
+      gallery: visibleGallery
+        .map(d => publicPost(d.id, d.data()))
+        .sort((a, b) => toMs(b.publishedAt) - toMs(a.publishedAt))
+        .map(post => ({
+          id: post.id, postType: post.postType, title: post.title, cityName: post.cityName,
+          category: post.category, photoCount: post.photoCount, publishedAt: post.publishedAt,
+          photoUrl: post.photoCount > 0 ? `/api/public/posts/${encodeURIComponent(post.id)}/photos/0` : ""
+        }))
     });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not load your dashboard." }); }
 });
@@ -2604,9 +2737,9 @@ const escapeHtmlText = value => String(value ?? "")
 
 async function requireSignedIn(req, res, next) {
   try {
-    const decoded = await adminAuth.verifyIdToken(bearer(req), true);
-    const snap = await adminDb.doc("users/" + decoded.uid).get().catch(() => null);
-    const profile = snap && snap.exists ? snap.data() : null;
+    const token = bearer(req);
+    const decoded = await adminAuth.verifyIdToken(token, true);
+    const profile = await getProfileWithFallback(decoded.uid, token).catch(() => null);
     req.authUser = {
       uid: decoded.uid,
       email: decoded.email || profile?.email || "",
@@ -2729,7 +2862,13 @@ app.post("/api/admin/contact-messages/:id/reply", requireAdmin, async (req, res)
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not save reply." }); }
 });
 
-// ---------- website files ----------
+// ---------- website files + private stealth admin portal routes ----------
+const adminHtmlPath = path.join(__dirname, "..", "public", "admin.html");
+app.get(["/admin.html", "/admin-portal", "/staff-portal"], (_req, res) => {
+  res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(adminHtmlPath);
+});
 app.use(express.static(path.join(__dirname, "..", "public")));
 
 if (!process.env.VERCEL) {

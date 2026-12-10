@@ -4,8 +4,8 @@
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
 import { createAdminExtras } from "./admin-extras.js";
 import {
-  onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider,
-  sendPasswordResetEmail, signOut
+  onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
+  GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   collection, doc, getDoc, getDocs, getCountFromServer, query, where, orderBy, limit
@@ -137,16 +137,27 @@ const extras = createAdminExtras({
 });
 
 function adminError(e) {
+  const host = typeof location !== "undefined" ? location.hostname : "this domain";
   const map = {
-    "auth/invalid-credential": "Wrong email or password.", "auth/wrong-password": "Wrong email or password.",
-    "auth/user-not-found": "Wrong email or password.", "auth/too-many-requests": "Too many attempts. Wait a few minutes.",
-    "auth/popup-closed-by-user": "Google sign-in window was closed."
+    "auth/invalid-credential": "Wrong email or password. If your account uses Google Sign-In or doesn't have a password yet, click 'Verify with Google Workspace' above or click 'Reset credentials' to set a password.",
+    "auth/wrong-password": "Wrong password. Try 'Reset credentials' or 'Verify with Google Workspace' above.",
+    "auth/user-not-found": "No Firebase account found for this email yet. Create/sign in on Signup or use Google Sign-In first.",
+    "auth/too-many-requests": "Too many attempts. Wait a few minutes before retrying.",
+    "auth/popup-closed-by-user": "Google sign-in window was closed before completing.",
+    "auth/cancelled-popup-request": "Google sign-in request was cancelled.",
+    "auth/popup-blocked": "Browser blocked the pop-up. Allow pop-ups for this site or sign in with credentials below.",
+    "auth/internal-error": "Google sign-in could not complete in this window. Allow pop-ups or use credentials below.",
+    "auth/network-request-failed": "Network connection failed while contacting Firebase Auth. Please retry.",
+    "auth/unauthorized-domain": `Domain "${host}" is not authorized in Firebase Auth. Authorize "${host}" in Firebase Console > Authentication > Settings > Authorized domains, or sign in with Email & Password.`,
+    "auth/user-disabled": "This administrator account has been disabled."
   };
-  return map[e?.code] || e?.message || "Something went wrong.";
+  return map[e?.code] || e?.message || "Authentication failed.";
 }
 
 // ---------- sign-in & strict admin identity check ----------
 const ADMIN_OWNER_EMAIL = "salmanghania32@gmail.com";
+
+getRedirectResult(auth).catch(() => null);
 
 $("#adminPassToggle")?.addEventListener("click", () => {
   const input = $("#aPass");
@@ -158,38 +169,99 @@ $("#adminPassToggle")?.addEventListener("click", () => {
   btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
 });
 
+function bindRevealToggle(inputId, toggleId, showLabel, hideLabel) {
+  $(toggleId)?.addEventListener("click", () => {
+    const input = $(inputId);
+    const btn = $(toggleId);
+    if (!input || !btn) return;
+    const reveal = input.type === "password";
+    input.type = reveal ? "text" : "password";
+    btn.textContent = reveal ? "Hide" : "Show";
+    btn.setAttribute("aria-label", reveal ? hideLabel : showLabel);
+  });
+}
+bindRevealToggle("#adminIdCard", "#adminIdCardToggle", "Show ID card number", "Hide ID card number");
+bindRevealToggle("#adminFavThing", "#adminFavThingToggle", "Show favourite thing", "Hide favourite thing");
+
+function formatCnic(raw) {
+  const digits = String(raw || "").replace(/\D+/g, "").slice(0, 13);
+  if (digits.length <= 5) return digits;
+  if (digits.length <= 12) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  return `${digits.slice(0, 5)}-${digits.slice(5, 12)}-${digits.slice(12)}`;
+}
+
+$("#adminIdCard")?.addEventListener("input", e => {
+  const el = e.target;
+  const raw = el.value;
+  const pos = el.selectionStart ?? raw.length;
+  const digitsBefore = raw.slice(0, pos).replace(/\D+/g, "").length;
+  const formatted = formatCnic(raw);
+  if (formatted !== raw) {
+    el.value = formatted;
+    let nextPos = 0;
+    let seen = 0;
+    while (nextPos < formatted.length && seen < digitsBefore) {
+      if (/\d/.test(formatted[nextPos])) seen += 1;
+      nextPos += 1;
+    }
+    el.setSelectionRange(nextPos, nextPos);
+  }
+});
+
 $("#adminForgotLink")?.addEventListener("click", () => {
   const box = $("#adminForgotBox");
   if (!box) return;
   box.hidden = !box.hidden;
-  if ($("#adminResetEmail")) $("#adminResetEmail").value = $("#aEmail")?.value.trim() || ADMIN_OWNER_EMAIL;
+  if ($("#adminResetEmail")) $("#adminResetEmail").value = $("#aEmail")?.value.trim() || "";
 });
 
 $("#adminResetBtn")?.addEventListener("click", async () => {
   const email = $("#adminResetEmail")?.value.trim() || "";
   const btn = $("#adminResetBtn");
-  if (!email) return notice($("#msgSignin"), "Enter your administrator email address.", "error");
+  if (!email) return notice($("#msgSignin"), "Enter your operator email address.", "error");
   btn.disabled = true;
   try { await sendPasswordResetEmail(auth, email); } catch { /* generic message */ }
   finally { btn.disabled = false; }
-  notice($("#msgSignin"), "If this email is registered, a password reset link has been sent. Check your inbox and Spam folder.", "success");
+  notice($("#msgSignin"), "If this operator email is registered, a password reset link has been sent.", "success");
 });
 
 $("#adminLoginForm").addEventListener("submit", async e => {
   e.preventDefault();
+  $("#msgSignin").hidden = true;
   const btn = $("#aLoginBtn");
-  btn.disabled = true; btn.textContent = "Signing in...";
-  try { await signInWithEmailAndPassword(auth, $("#aEmail").value.trim(), $("#aPass").value); }
+  const email = $("#aEmail").value.trim();
+  const pass = $("#aPass").value;
+  if (!email || !pass) return notice($("#msgSignin"), "Enter your operator email and password.", "error");
+  btn.disabled = true; btn.textContent = "Verifying identity...";
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email, pass);
+    if (cred?.user) {
+      await cred.user.reload().catch(() => {});
+      await handleAdminAuthState(cred.user);
+    }
+  }
   catch (err) { notice($("#msgSignin"), adminError(err), "error"); }
-  finally { btn.disabled = false; btn.textContent = "Sign in with Gmail & Password"; }
+  finally { btn.disabled = false; btn.innerHTML = 'Continue to Verification <span aria-hidden="true">→</span>'; }
 });
 
 $("#adminGoogleBtn")?.addEventListener("click", async () => {
   const btn = $("#adminGoogleBtn");
+  $("#msgSignin").hidden = true;
   btn.disabled = true;
-  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
-  catch (err) { notice($("#msgSignin"), adminError(err), "error"); }
-  finally { btn.disabled = false; }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    const inIframe = (() => { try { return window.self !== window.top; } catch { return true; } })();
+    if (!inIframe && (err?.code === "auth/popup-blocked" || err?.code === "auth/operation-not-supported-in-this-environment")) {
+      await signInWithRedirect(auth, provider).catch(e2 => notice($("#msgSignin"), adminError(e2), "error"));
+      return;
+    }
+    notice($("#msgSignin"), adminError(err), "error");
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 $("#codeSignOut").addEventListener("click", () => signOut(auth));
@@ -198,10 +270,49 @@ $("#notAdminSignOut")?.addEventListener("click", () => signOut(auth));
 $("#adminAccLogoutBtn")?.addEventListener("click", () => signOut(auth));
 $("#adminSettingsLockBtn")?.addEventListener("click", () => signOut(auth));
 
-onAuthStateChanged(auth, async user => {
+async function checkServerAdminStatus() {
+  const note = $("#adminServerNote");
+  if (note) note.hidden = true;
+}
+
+$("#adminResendVerifyBtn")?.addEventListener("click", async () => {
+  const user = auth.currentUser;
+  if (!user) return;
+  const btn = $("#adminResendVerifyBtn");
+  btn.disabled = true;
+  try {
+    await sendEmailVerification(user);
+    notice($("#msgSignin"), `Verification email sent to ${user.email}. Check Inbox & Spam, click the link, then click "I've verified — Check again".`, "success");
+  } catch (err) {
+    notice($("#msgSignin"), adminError(err), "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#adminRefreshVerifyBtn")?.addEventListener("click", async () => {
+  const user = auth.currentUser;
+  if (!user) return;
+  const btn = $("#adminRefreshVerifyBtn");
+  btn.disabled = true;
+  try {
+    await user.reload();
+    await user.getIdToken(true);
+    await handleAdminAuthState(auth.currentUser);
+  } catch (err) {
+    notice($("#msgSignin"), adminError(err), "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function handleAdminAuthState(user) {
   currentUser = user;
   clearTimeout(lockTimer);
+  if ($("#adminVerifyActions")) $("#adminVerifyActions").hidden = true;
   $("#notAdminActions").hidden = true;
+  $("#msgSignin").hidden = true;
+  $("#msgCode").hidden = true;
   if (!user) return showView("signin");
   const res = await user.getIdTokenResult();
   const isClaimedAdmin = res.claims.superAdmin === true || res.claims.admin === true;
@@ -209,10 +320,17 @@ onAuthStateChanged(auth, async user => {
   if (!isClaimedAdmin) {
     try { profileRole = String((await getDoc(doc(db, "users", user.uid))).data()?.role || "").toLowerCase(); } catch { /* ignore */ }
   }
-  const isOwnerEmail = user.emailVerified && String(user.email || "").toLowerCase() === ADMIN_OWNER_EMAIL;
+  const emailLower = String(user.email || "").toLowerCase();
+  if (emailLower === ADMIN_OWNER_EMAIL && !user.emailVerified && !isClaimedAdmin) {
+    notice($("#msgSignin"), "Please verify your email address first (check Inbox & Spam), or send a verification link below, then click \"I've verified — Check again\".", "warn");
+    if ($("#adminVerifyActions")) $("#adminVerifyActions").hidden = false;
+    $("#notAdminActions").hidden = false;
+    return showView("signin");
+  }
+  const isOwnerEmail = user.emailVerified && emailLower === ADMIN_OWNER_EMAIL;
   const hasAdminRole = isClaimedAdmin || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole) || isOwnerEmail;
   if (!hasAdminRole) {
-    notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have Administrator permissions.`, "error");
+    notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have operations clearance.`, "error");
     $("#notAdminActions").hidden = false;
     return showView("signin");
   }
@@ -220,19 +338,29 @@ onAuthStateChanged(auth, async user => {
   if (unlocked) return enterDashboard(Number(res.claims.unlockUntil));
   $("#codeWho").textContent = user.email;
   showView("code");
-});
+  checkServerAdminStatus();
+}
 
-// ---------- access code ----------
+onAuthStateChanged(auth, handleAdminAuthState);
+
+// ---------- security verification ----------
 $("#codeForm").addEventListener("submit", async e => {
   e.preventDefault();
+  $("#msgCode").hidden = true;
+  const idCard = $("#adminIdCard")?.value.trim() || "";
+  const favoriteThing = $("#adminFavThing")?.value.trim() || "";
+  if (!idCard || !favoriteThing) {
+    return notice($("#msgCode"), "Enter both your ID card number and favourite thing.", "error");
+  }
   const btn = $("#codeBtn"); btn.disabled = true; btn.textContent = "Verifying...";
   try {
-    const out = await api("/unlock", "POST", { code: $("#accessCode").value });
-    $("#accessCode").value = "";
+    const out = await api("/unlock", "POST", { idCard, favoriteThing });
+    if ($("#adminIdCard")) $("#adminIdCard").value = "";
+    if ($("#adminFavThing")) $("#adminFavThing").value = "";
     await currentUser.getIdToken(true);
     enterDashboard(out.unlockUntil);
   } catch (err) { notice($("#msgCode"), err.message, "error"); }
-  finally { btn.disabled = false; btn.textContent = "Unlock admin panel"; }
+  finally { btn.disabled = false; btn.textContent = "Unlock Operations Console"; }
 });
 
 // ---------- dashboard shell + sidebar ----------
@@ -472,14 +600,37 @@ $("#exportOverview").addEventListener("click", () => {
   downloadCsv("wapas-mila-overview.csv", [["Metric", "Count"], ...overviewExportRows]);
 });
 
-// ---------- reason dialog helper ----------
-function askReason({ title, hint, required = false, submitText = "Confirm", danger = false }) {
+// ---------- reason & confirm dialog helpers ----------
+function adminConfirm({ title = "Confirm Action", text, okText = "Confirm", danger = false }) {
+  return new Promise(resolve => {
+    const dialog = $("#adminConfirmDialog");
+    $("#adminConfirmTitle").textContent = title;
+    $("#adminConfirmText").textContent = text;
+    const okBtn = $("#adminConfirmOk");
+    const cancelBtn = $("#adminConfirmCancel");
+    okBtn.textContent = okText;
+    okBtn.className = "btn btn-sm " + (danger ? "btn-danger" : "");
+    const cleanup = () => {
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      dialog.removeEventListener("cancel", onCancel);
+    };
+    const onOk = () => { cleanup(); dialog.close(); resolve(true); };
+    const onCancel = () => { cleanup(); dialog.close(); resolve(false); };
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+  });
+}
+
+function askReason({ title, hint, required = false, defaultValue = "", submitText = "Confirm", danger = false }) {
   return new Promise(resolve => {
     const dialog = $("#reasonDialog");
     $("#reasonDialogTitle").textContent = title;
     $("#reasonDialogHint").textContent = hint;
     const input = $("#reasonDialogInput");
-    input.value = "";
+    input.value = defaultValue;
     input.required = required;
     const sub = $("#reasonDialogSubmit");
     sub.textContent = submitText;
@@ -493,7 +644,7 @@ function askReason({ title, hint, required = false, submitText = "Confirm", dang
     const onSubmit = ev => {
       ev.preventDefault();
       const val = input.value.trim();
-      if (required && val.length < 5) { toast("Please enter at least 5 characters.", true); return; }
+      if (required && val.length < 1) { toast("Please enter a value.", true); return; }
       cleanup();
       dialog.close();
       resolve(val);
@@ -578,7 +729,7 @@ async function userAction(u, action) {
     if (reason) body = { reason };
   } else {
     const label = { approve: "Approve", unblock: "Unblock" }[action] || action;
-    if (!confirm(`${label} ${u.fullName} (${u.email})?`)) return;
+    if (!(await adminConfirm({ title: `${label} Member`, text: `${label} ${u.fullName} (${u.email})?`, okText: label }))) return;
   }
 
   try {
@@ -734,7 +885,8 @@ $("#postEditForm").addEventListener("submit", async event => {
 });
 
 async function postAction(id, action) {
-  if (!confirm(`${action[0].toUpperCase() + action.slice(1)} this post?`)) return;
+  const label = action[0].toUpperCase() + action.slice(1);
+  if (!(await adminConfirm({ title: `${label} Post`, text: `${label} this post?`, okText: label, danger: action === "remove" || action === "reject" }))) return;
   try {
     const result = await api(`/posts/${id}/${action}`, "POST");
     toast(result.notificationWarning || "Post action completed");
@@ -743,8 +895,15 @@ async function postAction(id, action) {
   catch (e) { toast(e.message, true); }
 }
 async function extendPost(id) {
-  const days = Number(prompt("Extend by how many days?", "14"));
-  if (!days) return;
+  const raw = await askReason({
+    title: "Extend Listing Expiry",
+    hint: "Enter the number of days to extend this post (1 to 90).",
+    required: true,
+    defaultValue: "14",
+    submitText: "Extend"
+  });
+  const days = Number(raw);
+  if (!days || days < 1) return;
   try { await api(`/posts/${id}/extend`, "POST", { days }); toast("Expiry extended"); await Promise.all([loadPosts(), loadExpired(), loadLogs()]); }
   catch (e) { toast(e.message, true); }
 }
@@ -869,7 +1028,7 @@ async function loadSafety() {
   appeals.docs.forEach(d => {
     const a = d.data();
     const act = async action => {
-      if (!confirm(`Mark this appeal ${action}ed?`)) return;
+      if (!(await adminConfirm({ title: "Review Appeal", text: `Mark this appeal ${action}ed?`, okText: action === "approve" ? "Approve" : "Reject", danger: action === "reject" }))) return;
       try { await api(`/appeals/${d.id}/${action}`, "POST"); toast("Appeal reviewed"); await Promise.all([loadSafety(), loadLogs()]); }
       catch (e) { toast(e.message, true); }
     };
@@ -968,7 +1127,8 @@ function renderCities() {
 $("#citySearch").addEventListener("input", renderCities);
 
 async function toggleCity(c) {
-  if (!confirm(`${c.enabled ? "Disable" : "Enable"} ${c.name}?`)) return;
+  const action = c.enabled ? "Disable" : "Enable";
+  if (!(await adminConfirm({ title: `${action} City`, text: `${action} ${c.name}?`, okText: action, danger: c.enabled }))) return;
   try { await api(`/cities/${c.id}/toggle`, "POST", { enabled: !c.enabled }); toast(`${c.name} ${c.enabled ? "disabled" : "enabled"}`); await Promise.all([loadCities(), loadStats(), loadLogs()]); }
   catch (e) { toast(e.message, true); }
 }

@@ -90,9 +90,9 @@ function updateHomeAuthViews(user, profile, isAdm) {
     subtitle = `${user.email || ADMIN_EMAIL} · Admin Control Panel`;
     badgeClass = "badge-APPROVED";
     badgeLabel = "ADMIN";
-    primaryHref = "admin.html";
-    primaryLabel = "Open Admin Panel";
-    if (sideLogin) { sideLogin.href = "admin.html"; sideLogin.querySelector("span").textContent = "Admin Panel"; }
+    primaryHref = "admin-portal";
+    primaryLabel = "Open Operations Portal";
+    if (sideLogin) { sideLogin.href = "admin-portal"; sideLogin.querySelector("span").textContent = "Operations Portal"; }
     if (sideSignup) sideSignup.hidden = true;
   } else if (!profile) {
     title = "Complete Your Registration";
@@ -171,6 +171,15 @@ function updateHomeAuthViews(user, profile, isAdm) {
   }
 }
 
+async function fetchProfileSafe(uid) {
+  try {
+    const profile = await A.getProfile(uid);
+    return { profile, error: null };
+  } catch (error) {
+    return { profile: null, error };
+  }
+}
+
 function buildNav(user) {
   const nav = $("#navLinks");
   if (nav) {
@@ -200,19 +209,23 @@ function buildNav(user) {
     if (page === "home") updateHomeAuthViews(null, null, false);
     return;
   }
-  Promise.all([A.getProfile(user.uid).catch(() => null), user.getIdTokenResult().catch(() => ({ claims: {} }))]).then(([p, tok]) => {
+  Promise.all([fetchProfileSafe(user.uid), user.getIdTokenResult().catch(() => ({ claims: {} }))]).then(([{ profile: p, error }, tok]) => {
     const claims = tok?.claims || {};
     const isAdm = (p && ADMIN_ROLES.has(String(p.role || "").toLowerCase()))
       || claims.superAdmin === true || claims.admin === true
       || (user.emailVerified && String(user.email || "").toLowerCase() === ADMIN_EMAIL);
     currentAuthProfile = p;
     currentIsAdmin = isAdm;
+    if (error && !isAdm) {
+      if (page === "home") updateHomeAuthViews(user, null, false);
+      return;
+    }
     if (nav) {
       const dashLink = nav.querySelector('a[href="profile.html"]');
       if (dashLink) {
         if (isAdm) {
-          dashLink.textContent = "Admin Panel";
-          dashLink.href = "admin.html";
+          dashLink.textContent = "Operations";
+          dashLink.href = "admin-portal";
         } else if (p && p.status === "APPROVED" && user.emailVerified) {
           dashLink.textContent = "Member Workspace";
           dashLink.href = "workspace.html";
@@ -264,10 +277,13 @@ function safeNextTarget(raw) {
   return "";
 }
 async function afterLogin(user, msgEl) {
-  const profile = await A.getProfile(user.uid).catch(() => null);
-  if (await isAdminAccount(user, profile)) {
-    notice(msgEl, "Admin account detected. Opening the Admin Panel...", "info");
-    setTimeout(() => (location.href = "admin.html"), 350);
+  const { profile, error } = await fetchProfileSafe(user.uid);
+  if (String(user.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(user, profile)) {
+    location.href = "admin-portal";
+    return;
+  }
+  if (error) {
+    notice(msgEl, A.friendlyError(error), "error");
     return;
   }
   if (!profile) { location.href = "signup.html?complete=1"; return; }
@@ -289,7 +305,12 @@ let authBusy = false;
 async function googleLogin(msgEl, btn) {
   if (authBusy) return;
   authBusy = true;
-  try { busy(btn, true, "Connecting to Google..."); const u = await A.loginWithGoogle(); await afterLogin(u, msgEl); }
+  try {
+    busy(btn, true, "Connecting to Google...");
+    const u = await A.loginWithGoogle();
+    if (!u) return;
+    await afterLogin(u, msgEl);
+  }
   catch (e) {
     console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(e));
     notice(msgEl, A.friendlyError(e), "error");
@@ -310,7 +331,12 @@ function renderShowcaseCards(container, items, { emptyText, isReturn = false }) 
     container.appendChild(empty);
     return;
   }
-  items.forEach(item => {
+  const sorted = [...items].sort((a, b) => {
+    const aTs = isReturn ? (a.verifiedAt || 0) : (a.publishedAt || 0);
+    const bTs = isReturn ? (b.verifiedAt || 0) : (b.publishedAt || 0);
+    return bTs - aTs;
+  });
+  sorted.forEach(item => {
     const card = document.createElement("article");
     card.className = "showcase-card";
     const top = document.createElement("div");
@@ -426,7 +452,15 @@ async function initHome() {
       location.href = `login.html?next=${encodeURIComponent(href)}`;
       return;
     }
-    const profile = currentAuthProfile ?? await A.getProfile(user.uid).catch(() => null);
+    let profile = currentAuthProfile;
+    if (!profile) {
+      const res = await fetchProfileSafe(user.uid);
+      if (res.error && !currentIsAdmin) {
+        notice($("#msg"), A.friendlyError(res.error), "error");
+        return;
+      }
+      profile = res.profile;
+    }
     if (currentIsAdmin || await isAdminAccount(user, profile)) {
       location.href = href;
       return;
@@ -511,10 +545,16 @@ async function initSignup() {
     settings = cachedBootstrap.settings;
   }
 
+  await A.consumeGoogleRedirect();
+
   if (completing) {
     user = await authReady;
     if (!user) { location.href = "login.html"; return; }
-    const existingProfile = await A.getProfile(user.uid);
+    const { profile: existingProfile, error } = await fetchProfileSafe(user.uid);
+    if (error) {
+      notice(msg, A.friendlyError(error), "error");
+      return;
+    }
     if (existingProfile) { await afterLogin(user, msg); return; }
     document.querySelectorAll(".pw-only").forEach(e => e.remove());
     $("#pageTitle").textContent = "Complete your profile";
@@ -527,7 +567,11 @@ async function initSignup() {
     $("#googleBtn")?.addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
     authReady.then(async signedIn => {
       if (!signedIn) return;
-      const existingProfile = await A.getProfile(signedIn.uid).catch(() => null);
+      const { profile: existingProfile, error } = await fetchProfileSafe(signedIn.uid);
+      if (error) {
+        notice(msg, A.friendlyError(error), "error");
+        return;
+      }
       if (!existingProfile && !(await isAdminAccount(signedIn, null))) {
         location.href = "signup.html?complete=1";
       } else if (existingProfile) {
@@ -566,8 +610,8 @@ async function initSignup() {
     if (submit.disabled) notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
   }
 
-  countrySel.addEventListener("change", fillProvinces);
-  provSel.addEventListener("change", fillCities);
+  countrySel.addEventListener("change", () => fillProvinces());
+  provSel.addEventListener("change", () => fillCities());
   if (cachedBootstrap) applyBootstrap(cachedBootstrap);
   else {
     countrySel.replaceChildren(option(COUNTRY, COUNTRY));
@@ -576,25 +620,28 @@ async function initSignup() {
   const bootstrapPromise = A.refreshSignupBootstrap().then(data => {
     applyBootstrap(data);
     bootstrapVerified = true;
+    bootstrapError = null;
   }).catch(error => {
     bootstrapError = error;
     if (!cachedBootstrap) {
-      notice(msg, "Could not load the city list. Check your Firebase setup (README steps 6-10).", "error");
+      notice(msg, A.friendlyError(error), "error");
     }
   });
 
-  const photoInput = $("#profilePhoto"), photoPreview = $("#profilePhotoPreview");
+  const photoInput = $("#profilePhoto"), photoPreview = $("#profilePhotoPreview"), photoPlaceholder = $("#signupAvatarPlaceholder");
   let previewUrl = null;
   photoInput.addEventListener("change", () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
     photoPreview.hidden = true;
+    if (photoPlaceholder) photoPlaceholder.hidden = false;
     const file = photoInput.files[0];
     if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type)
       || file.size > 10 * 1024 * 1024) return;
     previewUrl = URL.createObjectURL(file);
     photoPreview.src = previewUrl;
     photoPreview.hidden = false;
+    if (photoPlaceholder) photoPlaceholder.hidden = true;
   });
   window.addEventListener("pagehide", () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -663,9 +710,14 @@ async function initSignup() {
         location.href = "pending.html";
       } else {
         await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
-        notice(msg, "Account created! We sent a verification link to your email (check Spam too). " + A.STATUS_MESSAGES.PENDING, "success");
+        notice(msg, "Account created! We sent a verification link to your email (check Spam too). Redirecting to approval status...", "success");
+        const statusLink = document.createElement("a");
+        statusLink.href = "pending.html";
+        statusLink.textContent = " Open Approval Status →";
+        statusLink.style.fontWeight = "700";
+        msg.appendChild(statusLink);
         form.querySelectorAll("input,select,button").forEach(x => (x.disabled = true));
-        setTimeout(() => (location.href = "pending.html"), 2500);
+        setTimeout(() => (location.href = "pending.html"), 1800);
       }
     } catch (err) {
       notice(msg, A.friendlyError(err), "error");
@@ -677,16 +729,13 @@ async function initSignup() {
 // =====================================================================
 // LOGIN
 // =====================================================================
-function initLogin() {
+async function initLogin() {
   const form = $("#loginForm"), msg = $("#msg"), btn = $("#submitBtn");
   const q = new URLSearchParams(location.search);
   if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
   if (q.get("logout")) notice(msg, "You have been logged out.", "info");
-  if (q.get("admin") === "1") {
-    const kicker = document.querySelector(".auth-kicker"), title = document.querySelector(".auth-card-heading h2");
-    if (kicker) kicker.textContent = "ADMINISTRATOR";
-    if (title) title.textContent = "Admin sign in";
-  }
+
+  await A.consumeGoogleRedirect();
 
   form.addEventListener("submit", async e => {
     e.preventDefault(); msg.hidden = true;
@@ -701,15 +750,25 @@ function initLogin() {
   $("#googleBtn").addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
 
   authReady.then(async signedIn => {
-    if (!signedIn || q.get("blocked") || q.get("logout") || q.get("admin") === "1") return;
-    const p = await A.getProfile(signedIn.uid).catch(() => null);
-    if (await isAdminAccount(signedIn, p)) {
-      notice(msg, "You are signed in as Administrator. Opening Admin Panel...", "info");
-      setTimeout(() => (location.href = "admin.html"), 350);
-    } else if (p && p.status === "PENDING") {
+    if (!signedIn || q.get("blocked") || q.get("logout")) return;
+    const { profile: p, error } = await fetchProfileSafe(signedIn.uid);
+    if (String(signedIn.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(signedIn, p)) {
+      location.href = "admin-portal";
+      return;
+    }
+    if (error) {
+      notice(msg, A.friendlyError(error), "error");
+      return;
+    }
+    if (!p) {
+      location.href = "signup.html?complete=1";
+    } else if (p.status === "PENDING") {
       location.href = "pending.html";
-    } else if (p && p.status === "APPROVED" && signedIn.emailVerified) {
-      location.href = "workspace.html";
+    } else if (p.status === "APPROVED" && signedIn.emailVerified) {
+      const nextTarget = safeNextTarget(q.get("next"));
+      location.href = nextTarget || "workspace.html";
+    } else {
+      location.href = "profile.html";
     }
   });
 
@@ -732,7 +791,12 @@ async function initProfile() {
   const user = await authReady;
   if (!user) { location.href = "login.html"; return; }
   const box = $("#profileBox"), msg = $("#msg");
-  const profile = await A.getProfile(user.uid);
+  const { profile, error } = await fetchProfileSafe(user.uid);
+  if (error) {
+    $("#loading").hidden = true;
+    notice(msg, A.friendlyError(error), "error");
+    return;
+  }
   if (!profile) { location.href = "signup.html?complete=1"; return; }
   if (profile.status === "BLOCKED") { await A.logout(); location.href = "login.html?blocked=1"; return; }
   if (profile.status === "PENDING") { location.href = "pending.html"; return; }
@@ -742,6 +806,53 @@ async function initProfile() {
   const badge = $("#pStatus"); badge.textContent = profile.status; badge.className = "badge badge-" + profile.status;
   const type = { APPROVED: "success", PENDING: "warn", REJECTED: "error" }[profile.status] || "info";
   notice(msg, A.STATUS_MESSAGES[profile.status] || "", type);
+
+  const pAvatarImg = $("#pAvatarImg"), pAvatarInitial = $("#pAvatarInitial");
+  const pPhotoInput = $("#pPhotoInput"), pPhotoBtnText = $("#pPhotoBtnText"), pPhotoHint = $("#pPhotoHint");
+  if (pAvatarInitial) pAvatarInitial.textContent = (profile.fullName || "?").trim().charAt(0).toUpperCase();
+  const loadMemberPhoto = async path => {
+    if (!path || !pAvatarImg) return;
+    try {
+      const { readProfilePhoto } = await import("./profile-photos.js");
+      const blob = await readProfilePhoto(path);
+      pAvatarImg.src = URL.createObjectURL(blob);
+      pAvatarImg.hidden = false;
+      if (pAvatarInitial) pAvatarInitial.hidden = true;
+    } catch { /* fallback to initial */ }
+  };
+  if (profile.profilePhotoPath) {
+    loadMemberPhoto(profile.profilePhotoPath);
+  } else {
+    if (pPhotoBtnText) pPhotoBtnText.textContent = "Upload Required Photo";
+    if (pPhotoHint) pPhotoHint.textContent = "Profile photo missing — please upload a photo to complete your profile.";
+  }
+  pPhotoInput?.addEventListener("change", async ev => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    try {
+      if (pPhotoBtnText) pPhotoBtnText.textContent = "Uploading...";
+      const photoPath = await A.uploadProfilePhoto(user, file);
+      const token = await user.getIdToken();
+      await fetch("/api/account/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ fullName: profile.fullName, photoPath })
+      });
+      profile.profilePhotoPath = photoPath;
+      if (pAvatarImg) {
+        pAvatarImg.src = URL.createObjectURL(file);
+        pAvatarImg.hidden = false;
+        if (pAvatarInitial) pAvatarInitial.hidden = true;
+      }
+      if (pPhotoHint) pPhotoHint.textContent = "Profile photo updated.";
+      notice(msg, "Profile photo updated successfully.", "success");
+    } catch (err) {
+      notice(msg, A.friendlyError(err), "error");
+    } finally {
+      if (pPhotoBtnText) pPhotoBtnText.textContent = "Update Profile Photo";
+      ev.target.value = "";
+    }
+  });
 
   const fields = {
     dEmail: user.email, dMobile: A.formatMobile(profile.mobile) || "-",

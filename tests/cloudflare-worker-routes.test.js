@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { apiRouteInventory, handleRequest } from "../cloudflare-workers/app.js";
 import { FirestoreTimestamp } from "../cloudflare-workers/firebase-rest.js";
+import { hashCode } from "../server/codeHash.js";
 
 const now = Date.now();
 const future = FirestoreTimestamp.fromMillis(now + 7 * 24 * 60 * 60 * 1000);
@@ -287,7 +288,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 72);
+  assert.equal(apiRouteInventory.length, 73);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -397,4 +398,44 @@ test("home showcase exposes sanitized public feed without PII and member routes 
   const contactData = await contactRes.json();
   assert.equal(contactData.recipientEmail, "owner@example.test");
 });
+
+test("admin unlock validates hashed ID card number and favourite thing pair", async () => {
+  const env = {
+    OWNER_EMAIL: "owner@example.test",
+    ADMIN_SESSION_MINUTES: "60",
+    ADMIN_ID_CARD_HASH: hashCode("123456789012"),
+    ADMIN_FAV_THING_HASH: hashCode("coffee")
+  };
+  const adapter = new MemoryAdapter(env);
+  adapter.verifyIdToken = async () => ({ uid: "admin-1", email: "owner@example.test", email_verified: true });
+  adapter.documents = new Map([
+    ["website_settings/owner", document("website_settings/owner", { uid: "admin-1", email: "owner@example.test" })]
+  ]);
+  adapter.setCustomUserClaims = async () => {};
+
+  const badRes = await handleRequest(
+    new Request("https://worker.test/api/admin/unlock", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ idCard: "123456789012", favoriteThing: "tea" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(badRes.status, 403);
+
+  const okRes = await handleRequest(
+    new Request("https://worker.test/api/admin/unlock", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ idCard: "1234-5678901-2", favoriteThing: "Coffee" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.ok, true);
+});
+
 
