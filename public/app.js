@@ -1,4 +1,5 @@
-// Page controllers for: index, signup, login, profile
+// Shared page controllers for Wapas Mila authentication and account navigation.
+// Final admin authorization is always enforced on the server; this file only controls UI routing.
 import { auth, configured } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -8,114 +9,165 @@ import "./pwa.js";
 import "./i18n.js";
 
 const page = document.body.dataset.page;
-const $ = (s, r = document) => r.querySelector(s);
+const $ = (selector, root = document) => root.querySelector(selector);
 
-// ---------- small UI helpers ----------
-function notice(el, msg, type = "info") { if (!el) return; el.className = "alert alert-" + type; el.textContent = msg; el.hidden = false; }
-function busy(btn, on, text) {
-  if (!btn) return;
-  if (on) { btn.dataset.label = btn.textContent; btn.textContent = text || "Please wait..."; btn.disabled = true; }
-  else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; }
+function notice(element, message, type = "info") {
+  if (!element) return;
+  element.className = `alert alert-${type}`;
+  element.textContent = message;
+  element.hidden = false;
 }
+
+function busy(button, on, text) {
+  if (!button) return;
+  if (on) {
+    button.dataset.label = button.textContent;
+    button.textContent = text || "Please wait...";
+    button.disabled = true;
+  } else {
+    button.textContent = button.dataset.label || button.textContent;
+    button.disabled = false;
+  }
+}
+
 function option(value, text, disabled = false) {
-  const o = document.createElement("option"); o.value = value; o.textContent = text; o.disabled = disabled; return o;
+  const element = document.createElement("option");
+  element.value = value;
+  element.textContent = text;
+  element.disabled = disabled;
+  return element;
 }
 
-// ---------- config warning + navigation ----------
-if (!configured) {
-  const b = $("#configBanner");
-  if (b) { b.hidden = false; b.textContent = "Firebase is not configured yet. Open public/firebase-config.js and paste your Firebase settings (README step 6)."; }
+async function trustedAdminState(user) {
+  if (!user) return false;
+  try {
+    const result = await user.getIdTokenResult(true);
+    return result.claims.superAdmin === true
+      && result.claims.email_verified !== false
+      && Number(result.claims.unlockUntil) > Date.now();
+  } catch {
+    return false;
+  }
 }
-function buildNav(user) {
-  const nav = $("#navLinks"); if (!nav) return;
+
+if (!configured) {
+  const banner = $("#configBanner");
+  if (banner) {
+    banner.hidden = false;
+    banner.textContent = "Firebase is not configured yet. Open public/firebase-config.js and paste the public Firebase web settings.";
+  }
+}
+
+async function buildNav(user) {
+  const nav = $("#navLinks");
+  if (!nav) return;
   nav.innerHTML = "";
-  const link = (text, href, cls) => { const a = document.createElement("a"); a.textContent = text; a.href = href; if (cls) a.className = cls; nav.appendChild(a); };
+  const link = (text, href, cls) => {
+    const anchor = document.createElement("a");
+    anchor.textContent = text;
+    anchor.href = href;
+    if (cls) anchor.className = cls;
+    nav.append(anchor);
+  };
+
   link("Home", "index.html");
   link("About", "about.html");
   link("Lost & Found", "lost-found.html");
   link("Heroes", "heroes.html");
+
   if (user) {
     link("My Workspace", "workspace.html");
     link("My Account", "profile.html");
-    A.getProfile(user.uid).then(p => {
-      if (p && ADMIN_ROLES.has(String(p.role || "").toLowerCase()) && !nav.querySelector('a[href="admin.html"]')) {
-        const a = document.createElement("a"); a.textContent = "Admin Panel"; a.href = "admin.html";
-        const first = nav.querySelector(".btn"); nav.insertBefore(a, first || null);
-      }
-    }).catch(() => {});
-    const b = document.createElement("button");
-    b.className = "btn btn-outline btn-sm"; b.textContent = "Logout";
-    b.onclick = async () => { await A.logout(); location.href = "index.html"; };
-    nav.appendChild(b);
+    if (await trustedAdminState(user)) {
+      const adminLink = document.createElement("a");
+      adminLink.textContent = "Admin Panel";
+      adminLink.href = "admin.html";
+      nav.insertBefore(adminLink, nav.querySelector("button") || null);
+    }
+    const logout = document.createElement("button");
+    logout.className = "btn btn-outline btn-sm";
+    logout.textContent = "Logout";
+    logout.onclick = async () => {
+      await A.logout();
+      location.href = "index.html";
+    };
+    nav.append(logout);
   } else {
     link("Login", "login.html", "btn btn-outline btn-sm");
     link("Sign up", "signup.html", "btn btn-primary btn-sm");
   }
 }
+
 let resolveAuthReady;
 let initialAuthResolved = false;
 const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
+
 onAuthStateChanged(auth, user => {
-  buildNav(user);
+  buildNav(user).catch(() => {});
   if (!initialAuthResolved) {
     initialAuthResolved = true;
     resolveAuthReady(user);
   }
 });
 
-// ---------- shared login flow ----------
-const ADMIN_ROLES = new Set(["admin", "super_admin", "superadmin", "owner"]);
-async function isAdminAccount(user, profile) {
-  if (profile && ADMIN_ROLES.has(String(profile.role || "").toLowerCase())) return true;
-  try {
-    const token = await user.getIdTokenResult();
-    if (token.claims.superAdmin === true || token.claims.admin === true) return true;
-  } catch { /* fall through */ }
-  // Owner/admin accounts are created in Firebase Auth directly and have no member profile.
-  // A password account without a profile is sent to the Admin Panel, which still asks for
-  // the private access code and checks everything on the server.
-  const viaPassword = user.providerData?.some(p => p.providerId === "password");
-  return !profile && viaPassword;
-}
-async function afterLogin(user, msgEl) {
-  const profile = await A.getProfile(user.uid);
-  if (await isAdminAccount(user, profile)) {
-    notice(msgEl, "Admin account detected. Opening the Admin Panel...", "info");
-    setTimeout(() => (location.href = "admin.html"), 500);
+async function afterLogin(user, messageElement) {
+  if (await trustedAdminState(user)) {
+    notice(messageElement, "Admin session detected. Opening the Admin Panel...", "info");
+    setTimeout(() => { location.href = "admin.html"; }, 300);
     return;
   }
-  if (!profile) { location.href = "signup.html?complete=1"; return; }
+
+  const profile = await A.getProfile(user.uid);
+  if (!profile) {
+    location.href = "signup.html?complete=1";
+    return;
+  }
   if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
-    notice(msgEl, A.STATUS_MESSAGES[profile.status], "error");
+    notice(messageElement, A.STATUS_MESSAGES[profile.status], "error");
     await A.logout();
     return;
   }
-  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
-  // Approved + verified members open the all-in-one workspace; unverified ones finish verification on My Account.
+  if (profile.status === "PENDING") {
+    location.href = "pending.html";
+    return;
+  }
   location.href = profile.status === "APPROVED" && user.emailVerified ? "workspace.html" : "profile.html";
 }
-async function googleLogin(msgEl, btn) {
-  try { busy(btn, true); const u = await A.loginWithGoogle(); await afterLogin(u, msgEl); }
-  catch (e) {
-    console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(e));
-    notice(msgEl, A.friendlyError(e), "error");
+
+async function googleLogin(messageElement, button) {
+  try {
+    busy(button, true);
+    const user = await A.loginWithGoogle();
+    await afterLogin(user, messageElement);
+  } catch (error) {
+    console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(error));
+    notice(messageElement, A.friendlyError(error), "error");
+  } finally {
+    busy(button, false);
   }
-  finally { busy(btn, false); }
 }
 
-// =====================================================================
-// HOME
-// =====================================================================
 async function initHome() {
-  const box = $("#cityList");
+  const cityList = $("#cityList");
   try {
-    const cities = (await A.loadCities()).filter(c => c.enabled);
-    box.innerHTML = "";
-    if (!cities.length) { box.textContent = "No city is open yet. Please check back soon."; }
-    cities.forEach(c => { const s = document.createElement("span"); s.className = "chip"; s.textContent = `${c.name}, ${c.country}`; box.appendChild(s); });
+    const cities = (await A.loadCities()).filter(city => city.enabled);
+    cityList.innerHTML = "";
+    if (!cities.length) {
+      cityList.textContent = "No city is open yet. Please check back soon.";
+      return;
+    }
+    cities.forEach(city => {
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.textContent = `${city.name}, ${city.country}`;
+      cityList.append(chip);
+    });
   } catch {
-    box.textContent = configured ? "Could not load cities. Check Firestore rules and seed step (README)." : "Waiting for Firebase setup.";
+    cityList.textContent = configured
+      ? "Could not load cities. Check Firebase configuration."
+      : "Waiting for Firebase setup.";
   }
+
   $("#googleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#googleBtn")));
   $("#homeSearchForm")?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -127,152 +179,169 @@ async function initHome() {
       return;
     }
     const term = $("#homeSearch")?.value.trim() || "";
-    location.href = "lost-found.html" + (term ? "?search=" + encodeURIComponent(term) : "");
+    location.href = "lost-found.html" + (term ? `?search=${encodeURIComponent(term)}` : "");
   });
 }
 
-// =====================================================================
-// SIGNUP (also used for "complete your profile" after Google login)
-// =====================================================================
 async function initSignup() {
-  const form = $("#signupForm"), msg = $("#msg"), submit = $("#submitBtn");
+  const form = $("#signupForm");
+  const message = $("#msg");
+  const submit = $("#submitBtn");
   const completing = new URLSearchParams(location.search).get("complete") === "1";
-  const countrySel = $("#country"), provSel = $("#province"), citySel = $("#city");
-  let cities = [], settings = null, user = null;
-  let bootstrapVerified = false, bootstrapError = null;
-  const cachedBootstrap = A.getSignupBootstrapCache();
-  if (cachedBootstrap) {
-    cities = cachedBootstrap.cities;
-    settings = cachedBootstrap.settings;
+  const countrySelect = $("#country");
+  const provinceSelect = $("#province");
+  const citySelect = $("#city");
+  let cities = [];
+  let settings = null;
+  let user = null;
+
+  const cached = A.getSignupBootstrapCache();
+  if (cached) {
+    cities = cached.cities;
+    settings = cached.settings;
   }
 
   if (completing) {
     user = await authReady;
-    if (!user) { location.href = "login.html"; return; }
-    if (await A.getProfile(user.uid)) { location.href = "profile.html"; return; }
-    document.querySelectorAll(".pw-only").forEach(e => e.remove());
+    if (!user) {
+      location.href = "login.html";
+      return;
+    }
+    if (await A.getProfile(user.uid)) {
+      location.href = "profile.html";
+      return;
+    }
+    document.querySelectorAll(".pw-only").forEach(element => element.remove());
     $("#pageTitle").textContent = "Complete your profile";
-    $("#pageSub").textContent = "Signed in with Google. Please add the remaining details to finish registration.";
-    $("#email").value = user.email || ""; $("#email").readOnly = true;
+    $("#pageSub").textContent = "Signed in with Google. Add the remaining details to finish registration.";
+    $("#email").value = user.email || "";
+    $("#email").readOnly = true;
     $("#fullName").value = user.displayName || "";
-    $("#googleBlock").remove();
+    $("#googleBlock")?.remove();
     submit.textContent = "Finish registration";
   } else {
-    $("#googleBtn").addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
+    $("#googleBtn")?.addEventListener("click", () => googleLogin(message, $("#googleBtn")));
   }
 
-  function fillCities(preferredCity = citySel.value) {
-    const available = cities.filter(c => c.country === countrySel.value && c.province === provSel.value)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    citySel.replaceChildren(option("", "Select city"));
-    available.forEach(c => citySel.appendChild(option(c.id, c.enabled ? c.name : `${c.name} (not available yet)`, !c.enabled)));
-    if (available.some(c => c.enabled && c.id === preferredCity)) citySel.value = preferredCity;
+  function fillCities(preferredCity = citySelect.value) {
+    const available = cities
+      .filter(city => city.country === countrySelect.value && city.province === provinceSelect.value)
+      .sort((left, right) => left.name.localeCompare(right.name));
+    citySelect.replaceChildren(option("", "Select city"));
+    available.forEach(city => citySelect.append(option(city.id, city.enabled ? city.name : `${city.name} (not available yet)`, !city.enabled)));
+    if (available.some(city => city.enabled && city.id === preferredCity)) citySelect.value = preferredCity;
   }
-  function fillProvinces(preferredProvince = provSel.value, preferredCity = citySel.value) {
-    const inCountry = cities.filter(c => c.country === countrySel.value);
-    const provinces = [...new Set(inCountry.map(c => c.province))];
-    const list = provinces.length ? provinces : (countrySel.value === COUNTRY ? PROVINCES : []);
-    provSel.replaceChildren(option("", "Select province"));
-    list.forEach(p => provSel.appendChild(option(p, p)));
-    if (list.includes(preferredProvince)) provSel.value = preferredProvince;
+
+  function fillProvinces(preferredProvince = provinceSelect.value, preferredCity = citySelect.value) {
+    const provinces = [...new Set(cities.filter(city => city.country === countrySelect.value).map(city => city.province))];
+    const list = provinces.length ? provinces : (countrySelect.value === COUNTRY ? PROVINCES : []);
+    provinceSelect.replaceChildren(option("", "Select province"));
+    list.forEach(province => provinceSelect.append(option(province, province)));
+    if (list.includes(preferredProvince)) provinceSelect.value = preferredProvince;
     fillCities(preferredCity);
   }
+
   function applyBootstrap(data) {
-    const selection = { country: countrySel.value, province: provSel.value, city: citySel.value };
+    const selection = { country: countrySelect.value, province: provinceSelect.value, city: citySelect.value };
     cities = data.cities;
     settings = data.settings;
     const openCountries = Object.entries(settings?.countries || { [COUNTRY]: true })
-      .filter(([, enabled]) => enabled).map(([name]) => name);
+      .filter(([, enabled]) => enabled)
+      .map(([name]) => name);
     const countries = openCountries.length ? openCountries : [COUNTRY];
-    countrySel.replaceChildren(...countries.map(country => option(country, country)));
-    countrySel.value = countries.includes(selection.country) ? selection.country : countries[0];
+    countrySelect.replaceChildren(...countries.map(country => option(country, country)));
+    countrySelect.value = countries.includes(selection.country) ? selection.country : countries[0];
     fillProvinces(selection.province, selection.city);
     submit.disabled = settings?.registrationOpen === false;
-    if (submit.disabled) notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
+    if (submit.disabled) notice(message, "New registrations are temporarily closed by the Admin.", "warn");
   }
 
-  countrySel.addEventListener("change", fillProvinces);
-  provSel.addEventListener("change", fillCities);
-  if (cachedBootstrap) applyBootstrap(cachedBootstrap);
+  countrySelect.addEventListener("change", () => fillProvinces());
+  provinceSelect.addEventListener("change", () => fillCities());
+
+  if (cached) applyBootstrap(cached);
   else {
-    countrySel.replaceChildren(option(COUNTRY, COUNTRY));
+    countrySelect.replaceChildren(option(COUNTRY, COUNTRY));
     fillProvinces();
   }
-  const bootstrapPromise = A.refreshSignupBootstrap().then(data => {
-    applyBootstrap(data);
-    bootstrapVerified = true;
-  }).catch(error => {
-    bootstrapError = error;
-    if (!cachedBootstrap) {
-      notice(msg, "Could not load the city list. Check your Firebase setup (README steps 6-10).", "error");
+
+  let bootstrapVerified = false;
+  let bootstrapError = null;
+  const bootstrapPromise = A.refreshSignupBootstrap()
+    .then(data => { applyBootstrap(data); bootstrapVerified = true; })
+    .catch(error => { bootstrapError = error; });
+
+  const photoInput = $("#profilePhoto");
+  const photoPreview = $("#profilePhotoPreview");
+  let previewUrl = null;
+  photoInput?.addEventListener("change", () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    if (photoPreview) photoPreview.hidden = true;
+    const file = photoInput.files[0];
+    if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) return;
+    previewUrl = URL.createObjectURL(file);
+    if (photoPreview) {
+      photoPreview.src = previewUrl;
+      photoPreview.hidden = false;
     }
   });
 
-  const photoInput = $("#profilePhoto"), photoPreview = $("#profilePhotoPreview");
-  let previewUrl = null;
-  photoInput.addEventListener("change", () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = null;
-    photoPreview.hidden = true;
-    const file = photoInput.files[0];
-    if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type)
-      || file.size > 10 * 1024 * 1024) return;
-    previewUrl = URL.createObjectURL(file);
-    photoPreview.src = previewUrl;
-    photoPreview.hidden = false;
-  });
-  window.addEventListener("pagehide", () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-  }, { once: true });
-
-  const pw = $("#password"), bar = $("#meterBar"), pwHint = $("#pwHint");
-  pw?.addEventListener("input", () => {
-    const s = A.passwordScore(pw.value);
-    bar.style.width = (s / 5 * 100) + "%";
-    bar.style.background = s <= 2 ? "#c62828" : s <= 3 ? "#ef6c00" : "#2E7D32";
-    const issues = A.passwordIssues(pw.value);
-    pwHint.textContent = issues.length ? "Needs: " + issues.join(", ") : "Strong password";
+  const password = $("#password");
+  const meter = $("#meterBar");
+  const passwordHint = $("#pwHint");
+  password?.addEventListener("input", () => {
+    const score = A.passwordScore(password.value);
+    if (meter) {
+      meter.style.width = `${score / 5 * 100}%`;
+      meter.style.background = score <= 2 ? "#c62828" : score <= 3 ? "#ef6c00" : "#2E7D32";
+    }
+    const issues = A.passwordIssues(password.value);
+    if (passwordHint) passwordHint.textContent = issues.length ? `Needs: ${issues.join(", ")}` : "Strong password";
   });
 
-  form.addEventListener("submit", async e => {
-    e.preventDefault();
-    msg.hidden = true;
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    message.hidden = true;
     if (!bootstrapVerified && !bootstrapError) {
       busy(submit, true, "Checking registration...");
       await bootstrapPromise;
       busy(submit, false);
     }
-    if (bootstrapError) {
-      return notice(msg, "Could not verify the current city list and registration status. Please refresh and try again.", "error");
-    }
-    if (settings?.registrationOpen === false) {
-      submit.disabled = true;
-      return notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
-    }
+    if (bootstrapError) return notice(message, "Could not verify the registration status. Please refresh and try again.", "error");
+    if (settings?.registrationOpen === false) return notice(message, "New registrations are temporarily closed by the Admin.", "warn");
+
     const fullName = $("#fullName").value.replace(/\s+/g, " ").trim();
     const email = $("#email").value.trim();
     const mobile = A.normalizePkMobile($("#mobile").value);
-    const cityId = citySel.value;
-    const city = cities.find(c => c.id === cityId);
+    const cityId = citySelect.value;
+    const city = cities.find(candidate => candidate.id === cityId);
     const photoFile = photoInput.files[0];
     const errors = [];
     if (fullName.length < 3) errors.push("Enter your full name.");
     if (!A.isEmail(email)) errors.push("Enter a valid email address.");
-    if (!mobile) errors.push("Enter a valid Pakistani mobile number, e.g. 0300 1234567.");
-    if (!provSel.value) errors.push("Select your province.");
-    if (!city) errors.push("Select your city.");
-    else if (!city.enabled) errors.push("This city is not available yet. Please choose an available city.");
+    if (!mobile) errors.push("Enter a valid Pakistani mobile number.");
+    if (!provinceSelect.value) errors.push("Select your province.");
+    if (!city || !city.enabled) errors.push("Select an available city.");
     if (!photoFile) errors.push("Choose a profile photo.");
     else if (!["image/jpeg", "image/png", "image/webp"].includes(photoFile.type)) errors.push("Choose a JPG, PNG or WebP profile photo.");
     else if (photoFile.size > 10 * 1024 * 1024) errors.push("The profile photo must be 10 MB or smaller.");
     if (!completing) {
-      const issues = A.passwordIssues(pw.value);
-      if (issues.length) errors.push("Password needs: " + issues.join(", ") + ".");
-      if (pw.value !== $("#confirm").value) errors.push("Passwords do not match.");
+      const issues = A.passwordIssues(password.value);
+      if (issues.length) errors.push(`Password needs: ${issues.join(", ")}.`);
+      if (password.value !== $("#confirm").value) errors.push("Passwords do not match.");
     }
-    if (errors.length) return notice(msg, errors.join(" "), "error");
+    if (errors.length) return notice(message, errors.join(" "), "error");
 
-    const data = { fullName, mobile, country: countrySel.value, province: provSel.value, cityId, cityName: city.name };
+    const data = {
+      fullName,
+      mobile,
+      country: countrySelect.value,
+      province: provinceSelect.value,
+      cityId,
+      cityName: city.name
+    };
+
     try {
       busy(submit, true, "Creating account...");
       if (completing) {
@@ -280,107 +349,127 @@ async function initSignup() {
         try {
           await A.createProfile(user, data, user.providerData[0]?.providerId === "google.com" ? "google" : "password", photoPath);
         } catch (error) {
-          await A.deleteProfilePhoto(user.uid).catch(() => {
-            console.warn("[Wapas Mila] Could not clean up an incomplete profile photo upload.");
-          });
+          await A.deleteProfilePhoto(user.uid).catch(() => {});
           throw error;
         }
         location.href = "profile.html";
       } else {
-        await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
-        notice(msg, "Account created! We sent a verification link to your email (check Spam too). " + A.STATUS_MESSAGES.PENDING, "success");
-        form.querySelectorAll("input,select,button").forEach(x => (x.disabled = true));
-        setTimeout(() => (location.href = "profile.html"), 3500);
+        await A.registerWithEmail({ email, password: password.value, photoFile, ...data });
+        notice(message, `Account created. Verify the email sent to ${email}; new accounts remain pending.`, "success");
+        form.querySelectorAll("input,select,button").forEach(element => { element.disabled = true; });
+        setTimeout(() => { location.href = "profile.html"; }, 3500);
       }
-    } catch (err) {
-      notice(msg, A.friendlyError(err), "error");
+    } catch (error) {
+      notice(message, A.friendlyError(error), "error");
       busy(submit, false);
     }
   });
 }
 
-// =====================================================================
-// LOGIN
-// =====================================================================
 function initLogin() {
-  const form = $("#loginForm"), msg = $("#msg"), btn = $("#submitBtn");
-  const q = new URLSearchParams(location.search);
-  if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
-  if (q.get("logout")) notice(msg, "You have been logged out.", "info");
-  if (q.get("admin") === "1") {
-    const kicker = document.querySelector(".auth-kicker"), title = document.querySelector(".auth-card-heading h2");
-    if (kicker) kicker.textContent = "ADMINISTRATOR";
-    if (title) title.textContent = "Admin sign in";
-  }
+  const form = $("#loginForm");
+  const message = $("#msg");
+  const submit = $("#submitBtn");
+  const query = new URLSearchParams(location.search);
+  if (query.get("blocked")) notice(message, A.STATUS_MESSAGES.BLOCKED, "error");
+  if (query.get("logout") === "1") notice(message, "You have been logged out.", "info");
 
-  form.addEventListener("submit", async e => {
-    e.preventDefault(); msg.hidden = true;
-    const email = $("#email").value.trim(), password = $("#password").value;
-    if (!A.isEmail(email) || !password) return notice(msg, "Enter your email and password.", "error");
-    try { busy(btn, true, "Logging in..."); const u = await A.loginWithEmail(email, password); await afterLogin(u, msg); }
-    catch (err) { notice(msg, A.friendlyError(err), "error"); }
-    finally { busy(btn, false); }
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    message.hidden = true;
+    const email = $("#email").value.trim();
+    const password = $("#password").value;
+    if (!A.isEmail(email) || !password) return notice(message, "Enter your email and password.", "error");
+    try {
+      busy(submit, true, "Logging in...");
+      const user = await A.loginWithEmail(email, password);
+      await afterLogin(user, message);
+    } catch (error) {
+      notice(message, A.friendlyError(error), "error");
+    } finally {
+      busy(submit, false);
+    }
   });
-  $("#googleBtn").addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
+
+  $("#googleBtn")?.addEventListener("click", () => googleLogin(message, $("#googleBtn")));
 
   const forgot = $("#forgotBox");
-  $("#forgotLink").addEventListener("click", () => { forgot.hidden = !forgot.hidden; $("#resetEmail").value = $("#email").value; });
-  $("#resetBtn").addEventListener("click", async () => {
+  $("#forgotLink")?.addEventListener("click", () => {
+    if (forgot) forgot.hidden = !forgot.hidden;
+    const resetEmail = $("#resetEmail");
+    if (resetEmail) resetEmail.value = $("#email").value;
+  });
+  $("#resetBtn")?.addEventListener("click", async () => {
     const email = $("#resetEmail").value.trim();
-    if (!A.isEmail(email)) return notice(msg, "Enter the email you registered with.", "error");
-    try { await A.resetPassword(email); } catch { /* same message either way */ }
-    notice(msg, "If this email is registered, a password-reset link has been sent. Check your inbox and Spam folder.", "success");
+    if (!A.isEmail(email)) return notice(message, "Enter the email you registered with.", "error");
+    try { await A.resetPassword(email); } catch { /* Do not disclose account existence. */ }
+    notice(message, "If this email is registered, a password-reset link has been sent.", "success");
   });
 }
 
-// =====================================================================
-// PROFILE (the protected area: only APPROVED + verified users see the member section)
-// =====================================================================
 async function initProfile() {
   const user = await authReady;
-  if (!user) { location.href = "login.html"; return; }
-  const box = $("#profileBox"), msg = $("#msg");
+  if (!user) {
+    location.href = "login.html";
+    return;
+  }
+  const box = $("#profileBox");
+  const message = $("#msg");
   const profile = await A.getProfile(user.uid);
-  if (!profile) { location.href = "signup.html?complete=1"; return; }
-  if (profile.status === "BLOCKED") { await A.logout(); location.href = "login.html?blocked=1"; return; }
-  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+  if (!profile) {
+    location.href = "signup.html?complete=1";
+    return;
+  }
+  if (profile.status === "BLOCKED") {
+    await A.logout();
+    location.href = "login.html?blocked=1";
+    return;
+  }
+  if (profile.status === "PENDING") {
+    location.href = "pending.html";
+    return;
+  }
 
-  $("#loading").hidden = true; box.hidden = false;
+  $("#loading").hidden = true;
+  box.hidden = false;
   $("#pName").textContent = profile.fullName;
-  const badge = $("#pStatus"); badge.textContent = profile.status; badge.className = "badge badge-" + profile.status;
-  const type = { APPROVED: "success", PENDING: "warn", REJECTED: "error" }[profile.status] || "info";
-  notice(msg, A.STATUS_MESSAGES[profile.status] || "", type);
+  const badge = $("#pStatus");
+  badge.textContent = profile.status;
+  badge.className = `badge badge-${profile.status}`;
+  notice(message, A.STATUS_MESSAGES[profile.status] || "", profile.status === "APPROVED" ? "success" : "info");
 
   const fields = {
-    dEmail: user.email, dMobile: A.formatMobile(profile.mobile) || "-",
+    dEmail: user.email,
+    dMobile: A.formatMobile(profile.mobile) || "-",
     dCity: `${profile.cityName}, ${profile.province}, ${profile.country}`,
     dEmailVerified: user.emailVerified ? "Verified" : "Not verified yet",
     dJoined: profile.createdAt?.toDate ? profile.createdAt.toDate().toLocaleDateString() : "-"
   };
-  for (const [id, v] of Object.entries(fields)) $("#" + id).textContent = v;
+  Object.entries(fields).forEach(([id, value]) => { $("#" + id).textContent = value; });
 
   if (!user.emailVerified) {
-    const warn = $("#verifyBox"); warn.hidden = false;
+    $("#verifyBox").hidden = false;
     $("#resendBtn").onclick = async () => {
-      try { await A.resendVerification(user); notice($("#verifyMsg"), "Verification email sent. Check your inbox and Spam.", "success"); }
-      catch (e) { notice($("#verifyMsg"), A.friendlyError(e), "error"); }
+      try {
+        await A.resendVerification(user);
+        notice($("#verifyMsg"), "Verification email sent. Check inbox and Spam.", "success");
+      } catch (error) {
+        notice($("#verifyMsg"), A.friendlyError(error), "error");
+      }
     };
     $("#refreshBtn").onclick = async () => { await user.reload(); location.reload(); };
   }
 
-  const hasMemberAccess = A.canAccess(user, profile);
-  $("#memberArea").hidden = !hasMemberAccess;
-  if (hasMemberAccess) {
+  const memberAccess = A.canAccess(user, profile);
+  $("#memberArea").hidden = !memberAccess;
+  if (memberAccess) {
     try {
       const { loadMemberDashboard } = await import("./member-dashboard.js");
-      loadMemberDashboard(user, profile).catch(error => {
-        notice($("#memberDashboardMessage"), error.message || "Could not load your member dashboard.", "error");
-      });
+      await loadMemberDashboard(user, profile);
     } catch (error) {
-      notice($("#memberDashboardMessage"), error.message || "Could not load your member dashboard.", "error");
+      notice($("#memberDashboardMessage"), error.message || "Could not load the member dashboard.", "error");
     }
   }
 }
 
-// ---------- start ----------
 ({ home: initHome, signup: initSignup, login: initLogin, profile: initProfile })[page]?.();
