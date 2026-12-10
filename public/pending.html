@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="workspace.css?v=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2E7D32">
+<meta name="robots" content="noindex">
+<title>Account Under Review - Wapas Mila</title>
+</head>
+<body data-page="pending" class="ws-body">
+<div id="configBanner" class="config-banner" hidden></div>
+<main class="pending-wrap">
+  <section class="pending-card" aria-live="polite">
+    <a class="pending-brand" href="index.html"><img src="assets/logo.svg" alt="" width="44" height="44"><span>Wapas Mila</span></a>
+    <p id="loading">Loading your account...</p>
+    <div id="pendingBox" hidden>
+      <span class="pending-badge" id="statusBadge">Pending Approval</span>
+      <h1>Your Account Is Under Review</h1>
+      <p class="pending-lead">Thank you for joining Wapas Mila. Our Admin team is reviewing your account. You will receive an email when your account is approved.</p>
+      <dl class="pending-facts">
+        <div><dt>Status</dt><dd id="factStatus">Pending Approval</dd></div>
+        <div><dt>Application submitted</dt><dd id="factDate">-</dd></div>
+        <div><dt>Account email</dt><dd id="factEmail">-</dd></div>
+      </dl>
+      <div id="verifyNote" class="alert alert-warn" hidden>
+        Please verify your email address too (check Spam). <button class="btn btn-outline btn-sm" id="resendBtn" type="button">Resend verification email</button>
+      </div>
+      <div id="msg" class="alert" hidden role="status"></div>
+      <div class="pending-actions">
+        <button class="btn" id="refreshBtn" type="button">Refresh Status</button>
+        <button class="btn btn-outline" id="reviewBtn" type="button">Request Account Review</button>
+        <button class="btn btn-outline" id="logoutBtn" type="button">Logout</button>
+      </div>
+      <form id="reviewForm" class="pending-review" hidden>
+        <h2>Request Account Review</h2>
+        <p class="sub">Send a polite note to our Admin team. A message is optional.</p>
+        <label for="reviewMessage">Message (optional)</label>
+        <textarea id="reviewMessage" rows="4" maxlength="500" placeholder="For example: I registered with my real name and city."></textarea>
+        <div class="pending-counter"><span id="reviewCount">0</span>/500</div>
+        <div class="pending-actions">
+          <button class="btn" id="reviewSend" type="submit">Send Request</button>
+          <button class="btn btn-outline" id="reviewCancel" type="button">Cancel</button>
+        </div>
+      </form>
+      <section id="requestHistory" class="pending-history" hidden>
+        <h2>Your review requests</h2>
+        <ul id="requestList"></ul>
+      </section>
+    </div>
+  </section>
+</main>
+<script type="module" src="pending.js?v=1"></script>
+</body>
+</html>

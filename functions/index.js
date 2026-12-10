@@ -151,6 +151,13 @@ exports.purgeExpiredPrivateData = onSchedule({
     const postId = data.postId || archivedPost.id;
     const privateRef = db.doc("lost_found_private/" + postId);
     const publicRef = db.doc("lost_found_posts/" + postId);
+    // A verified return is a permanent historical record: keep its photos and private data.
+    // Only the expiry-archive entry (a purge queue marker) is removed.
+    const guardSnapshot = await publicRef.get();
+    if (guardSnapshot.exists && (guardSnapshot.data().status === "RETURNED" || guardSnapshot.data().returnedAt)) {
+      await archivedPost.ref.delete();
+      continue;
+    }
     await privateRef.delete();
     if (data.ownerId) {
       const [files] = await bucket.getFiles({ prefix: `lost-found/${data.ownerId}/${postId}/` });

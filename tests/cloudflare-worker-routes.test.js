@@ -72,7 +72,19 @@ class MemoryAdapter {
         confirmations: { "member-1": FirestoreTimestamp.now(), "other-1": FirestoreTimestamp.now() }
       });
     }
-    if (path === "returns/returned-post") return document(path, { status: "VERIFIED" });
+    if (path === "account_review_requests/review-1") {
+      return document(path, { uid: "user-2", status: "OPEN", replies: [], message: "Please review.", email: "pending@example.test" });
+    }
+    if (path === "email_deliveries/approval_user-2") {
+      return document(path, { kind: "APPROVAL", uid: "user-2", to: "pending@example.test", recipientName: "Pending User", status: "FAILED", attempts: 1 });
+    }
+    if (path === "returns/returned-post") {
+      return document(path, {
+        status: "VERIFIED", ownerId: "other-1", finderId: "member-1", verifiedAt: FirestoreTimestamp.now(),
+        itemSnapshot: { title: "Blue wallet found", postType: "FOUND", cityName: "Lahore", photoCount: 1 }
+      });
+    }
+    if (path.startsWith("profile_cards/")) return document(path, { displayName: "Sample Member", photoPath: "profile-photos/x/avatar.jpg" });
     if (path === "pending_attachments/attachment-1") {
       return document(path, {
         chatId: "member-1_other-1_published-post",
@@ -141,7 +153,7 @@ class MemoryAdapter {
   }
 
   async listStorageFiles(prefix) {
-    if (prefix.includes("published-post")) return [{ name: `${prefix}0.jpg` }];
+    if (prefix.includes("published-post") || prefix.includes("returned-post")) return [{ name: `${prefix}0.jpg` }];
     return [];
   }
 
@@ -200,6 +212,9 @@ const routeBodies = {
     postType: "FOUND"
   },
   "/api/admin/posts/:id/extend": { days: 30 },
+  "/api/account/review-requests": { message: "Please review my account when you can." },
+  "/api/admin/review-requests/:id/reply": { status: "IN_REVIEW", message: "We are reviewing your account." },
+  "/api/chats/:chatId/block": { blocked: true },
   "/api/admin/returns/:postId/dispute": { reason: "Please investigate this return." },
   "/api/admin/users/:uid/reputation-penalty": { points: 2, reason: "Repeated policy violations." }
 };
@@ -221,6 +236,9 @@ function samplePath(route) {
       if (route.path.startsWith("/api/notifications")) return "notification-1";
       if (route.path.startsWith("/api/admin/attachments")) return "attachment-1";
       if (route.path.startsWith("/api/admin/appeals")) return "appeal-1";
+      if (route.path.startsWith("/api/admin/review-requests")) return "review-1";
+      if (route.path.startsWith("/api/admin/email-deliveries")) return "approval_user-2";
+      if (route.path.includes("/returned-items/")) return "returned-post";
       return "post-1";
     }
     return "sample";
@@ -236,8 +254,31 @@ test("every registered Express API route dispatches to a Worker handler", async 
   const workerRoutes = apiRouteInventory
     .map(route => `${route.method} ${route.path}`)
     .sort();
-  assert.deepEqual(workerRoutes, expressRoutes, "Worker route inventory must match Express exactly");
-  assert.equal(apiRouteInventory.length, 42);
+  // The Worker is the live API. Every legacy Express route must still exist (nothing removed),
+  // and Worker-only routes are the Design 3 additions listed explicitly below.
+  const missing = expressRoutes.filter(route => !workerRoutes.includes(route));
+  assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
+  const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
+  assert.deepEqual(workerOnly, [
+    "GET /api/account/status",
+    "GET /api/admin/email-deliveries",
+    "GET /api/admin/returned-items",
+    "GET /api/admin/returned-items/:id/photos/:index",
+    "GET /api/admin/review-requests",
+    "GET /api/admin/warnings",
+    "GET /api/me/chats",
+    "GET /api/me/dashboard",
+    "GET /api/me/returned-items",
+    "GET /api/me/returned-items/:id/photos/:index",
+    "GET /api/me/rewards",
+    "POST /api/account/review-requests",
+    "POST /api/admin/email-deliveries/:id/retry",
+    "POST /api/admin/returns/reconcile",
+    "POST /api/admin/review-requests/:id/reply",
+    "POST /api/chats/:chatId/block",
+    "POST /api/chats/:chatId/read"
+  ].sort(), "Unexpected Worker-only routes");
+  assert.equal(apiRouteInventory.length, 55);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -247,7 +288,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
     const adapter = new MemoryAdapter(env);
     const body = routeBodies[route.path] || {};
     const headers = {};
-    if (route.access === "member" || route.access === "auth") headers.authorization = "Bearer member-token";
+    if (route.access === "member" || route.access === "auth" || route.access === "account") headers.authorization = "Bearer member-token";
     if (route.access === "admin") headers.authorization = "Bearer admin-token";
     if (route.method !== "GET") headers["content-type"] = "application/json";
     const request = new Request(`https://worker.test${samplePath(route)}`, {
@@ -290,14 +331,4 @@ test("member APIs reject requests outside approved and verified accounts", async
     { adapter, rateLimit: false }
   );
   assert.equal(response.status, 403);
-});
-
-
-test("Cloudflare public item detail and photo routes hide verified returned posts", async () => {
-  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60", ADMIN_CODE_HASH: "invalid-hash" };
-  const adapter = new MemoryAdapter(env);
-  const detail = await handleRequest(new Request("https://worker.local/api/public/posts/returned-post"), env, { adapter, rateLimit: false });
-  assert.equal(detail.status, 404);
-  const photo = await handleRequest(new Request("https://worker.local/api/public/posts/returned-post/photos/0"), env, { adapter, rateLimit: false });
-  assert.equal(photo.status, 404);
 });

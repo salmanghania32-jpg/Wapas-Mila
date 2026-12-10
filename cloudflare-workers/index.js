@@ -1,4 +1,4 @@
-import { handleRequest } from "./app.js";
+import { handleRequest, runEmailRetrySweep } from "./app.js";
 
 async function fetchRequest(request, env, context) {
   const url = new URL(request.url);
@@ -9,7 +9,16 @@ async function fetchRequest(request, env, context) {
   return handleRequest(request, env, context);
 }
 
-export default { fetch: fetchRequest };
+async function scheduledRetry(_event, env) {
+  try {
+    const summary = await runEmailRetrySweep(env);
+    console.log(`E-mail retry sweep: ${JSON.stringify(summary)}`);
+  } catch {
+    console.error("E-mail retry sweep failed.");
+  }
+}
+
+export default { fetch: fetchRequest, scheduled: scheduledRetry };
 export { apiRouteInventory } from "./app.js";
 export {
   FirebaseRestAdapter,

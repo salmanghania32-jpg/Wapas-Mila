@@ -9,6 +9,10 @@
     "html_handling": "none",
     "run_worker_first": ["/api", "/api/*"]
   },
+  // Retries approval e-mails that failed or were waiting for e-mail setup (every 15 minutes).
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
   "observability": {
     "enabled": true
   },

@@ -1,1 +1,1 @@
-export { apiRouteInventory, handleRequest } from "./routes.js";
+export { apiRouteInventory, handleRequest, runEmailRetrySweep } from "./routes.js";

@@ -165,7 +165,9 @@ test("Worker Auth, Firestore, and Storage REST paths integrate with local Fireba
     publishedAt: { timestampValue: publishedAt.toISOString() },
     expiryDate: { timestampValue: expiryDate.toISOString() }
   });
-  const listing = await handleRequest(new Request("https://worker.test/api/public/posts"), env, { rateLimit: false });
+  const listing = await handleRequest(new Request("https://worker.test/api/public/posts", {
+    headers: { authorization: `Bearer ${signIn.idToken}` }
+  }), env, { rateLimit: false });
   assert.equal(listing.status, 200, await listing.clone().text());
   const listed = (await listing.json()).posts.find(post => post.id === postId);
   assert.ok(listed);

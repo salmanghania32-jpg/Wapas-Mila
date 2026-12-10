@@ -80,6 +80,8 @@ service cloud.firestore {
     match /admin_logs/{logId} { allow read: if isAdmin(); allow write: if false; }
     match /website_settings/{docId} { allow read: if docId == 'public' || isAdmin(); allow write: if false; }
 
+    // A RETURNED post keeps its document; this rule already limits reads to the owner and Admin,
+    // and the public API only ever serves status == APPROVED posts that have no returnedAt.
     match /lost_found_posts/{postId} {
       allow read: if isAdmin()
         || (approvedUser() && resource.data.ownerId == request.auth.uid);
@@ -126,6 +128,13 @@ service cloud.firestore {
     match /approved_rewards/{rewardId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow write: if false; }
     match /certificates/{certificateId} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); allow write: if false; }
     match /heroes/{uid} { allow read: if true; allow write: if false; }
+
+    // Design 3 collections. Every write happens through the Worker API (Admin SDK / service account),
+    // never from the browser. Members reach their own review requests through GET /api/account/status.
+    match /account_review_requests/{requestId} { allow read: if isAdmin(); allow write: if false; }
+    match /account_review_state/{uid} { allow read: if false; allow write: if false; }
+    match /email_deliveries/{deliveryId} { allow read: if isAdmin(); allow write: if false; }
+    match /user_blocks/{blockId} { allow read: if false; allow write: if false; }
 
     match /{document=**} { allow read, write: if false; }
   }

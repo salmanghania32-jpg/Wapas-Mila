@@ -1,7 +1,6 @@
 import scryptModule from "scrypt-js";
 import { cityId, PROVINCES } from "../public/cities.js";
 import {
-  isPubliclyVisiblePost,
   matchesSavedSearch,
   ownsNotification,
   resolveReturnParties,
@@ -13,6 +12,22 @@ import {
   FirestoreFieldValue,
   FirestoreTimestamp
 } from "./firebase-rest.js";
+import {
+  EMAIL_MAX_ATTEMPTS,
+  REVIEW_ADMIN_STATUSES,
+  REVIEW_LIMITS,
+  approvalEmail,
+  buildMemberReturnedItem,
+  canMarkReturned,
+  classifyEmailHttpFailure,
+  emailDeliveryId,
+  evaluateReviewEligibility,
+  heroSummary,
+  itemSnapshotFrom,
+  retryDelayMs,
+  shouldAttempt
+} from "./workspace-logic.js";
+import { unreadCount } from "../public/chat-receipts.js";
 
 const CATEGORIES = ["Mobile", "Wallet", "ID Card", "Keys", "Bag", "Laptop", "Watch", "Jewellery", "Documents", "Pets", "Other"];
 const POST_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -102,7 +117,6 @@ function routeParams(pathname, route) {
 
 function contentViolation(value) {
   const normalized = String(value || "").toLowerCase()
-    .replace(/[٠-٩۰-۹]/g, digit => String("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(digit) % 10))
     .replace(/[^a-z0-9]/g, "")
     .replace(/zero/g, "0").replace(/one/g, "1").replace(/two/g, "2").replace(/three/g, "3")
     .replace(/four/g, "4").replace(/five/g, "5").replace(/six/g, "6").replace(/seven/g, "7")
@@ -147,21 +161,10 @@ function publicPost(id, data) {
   };
 }
 
-async function isPublicPost(db, postId, post, now = Date.now()) {
-  if (!post || post.status !== "APPROVED" || toMillis(post.expiryDate) <= now) return false;
-  const returnRecord = await readDocument(db, `returns/${postId}`);
-  return isPubliclyVisiblePost(post, returnRecord, now);
-}
-
-async function filterPublicPosts(db, documents, now = Date.now()) {
-  const candidates = documents.map(document => ({
-    id: uidFromDocument(document),
-    data: document.fields
-  }));
-  const visibility = await Promise.all(candidates.map(candidate =>
-    isPublicPost(db, candidate.id, candidate.data, now)
-  ));
-  return candidates.filter((candidate, index) => visibility[index]);
+function isPublicPost(post, now = Date.now()) {
+  // A returned item must never be public: check the status AND the returnedAt marker so a post
+  // whose status was not migrated yet still stays hidden.
+  return post?.status === "APPROVED" && !post.returnedAt && toMillis(post.expiryDate) > now;
 }
 
 function validPushToken(token) {
@@ -259,6 +262,32 @@ async function verifyMember(request, db) {
     return { response: apiError("Please sign in again.", 401) };
   }
   return { member: { uid: decoded.uid, email: decoded.email || "", profile }, decoded };
+}
+
+// Any signed-in user who has a profile, whatever its status. Used only for the pending-approval
+// page and review requests; it grants NO access to member features (those use verifyMember).
+async function verifyAccount(request, db) {
+  let decoded;
+  try {
+    decoded = await db.verifyIdToken(getBearer(request), { checkRevoked: true });
+  } catch {
+    return { response: apiError("Please sign in again.", 401) };
+  }
+  try {
+    const profile = await readDocument(db, `users/${decoded.uid}`);
+    if (!profile) return { response: apiError("Please finish creating your account first.", 403) };
+    return {
+      account: {
+        uid: decoded.uid,
+        email: decoded.email || profile.email || "",
+        emailVerified: decoded.email_verified === true,
+        profile
+      }
+    };
+  } catch (error) {
+    cleanError(error, "Account authorization");
+    return { response: apiError("Please sign in again.", 401) };
+  }
 }
 
 async function verifyAdmin(request, db, env) {
@@ -386,9 +415,9 @@ async function findCandidateMatches(db, post) {
     ],
     limit: 200
   });
-  const visibleCandidates = await filterPublicPosts(db, candidates);
-  return visibleCandidates
-    .filter(candidate => candidate.data.ownerId !== post.ownerId)
+  return candidates
+    .map(document => ({ id: uidFromDocument(document), data: document.fields }))
+    .filter(candidate => candidate.data.ownerId !== post.ownerId && isPublicPost(candidate.data))
     .map(candidate => ({ ...candidate, score: scoreMatch(post, candidate.data) }))
     .filter(match => match.score >= 38)
     .sort((left, right) => right.score - left.score)
@@ -481,7 +510,7 @@ register("POST", "/api/admin/unlock", "public", async context => {
   }
 });
 
-register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, admin, db }) => {
+register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, admin, db, env }) => {
   const transitions = {
     approve: { from: ["PENDING", "REJECTED"], to: "APPROVED", log: "USER_APPROVED" },
     reject: { from: ["PENDING"], to: "REJECTED", log: "USER_REJECTED" },
@@ -511,9 +540,13 @@ register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, admi
     }
     await db.updateDocument(path, update);
     if (params.action === "block") await db.revokeRefreshTokens(params.uid);
-    const approvalEmail = params.action === "approve" ? "unavailable-worker" : undefined;
-    await writeLog(db, admin, transition.log, "user", params.uid, `${user.fullName} <${user.email}>: ${user.status} -> ${update.status}; approval email: ${approvalEmail || "not-applicable"}`);
-    return json({ ok: true, status: update.status, approvalEmail });
+    await writeLog(db, admin, transition.log, "user", params.uid, `${user.fullName} <${user.email}>: ${user.status} -> ${update.status}`);
+    let email = null;
+    if (params.action === "approve") {
+      // The approval itself is already saved; follow-up work must never turn it into an error.
+      email = await afterApproval(db, env, params.uid, user);
+    }
+    return json({ ok: true, status: update.status, ...(email ? { email } : {}) });
   } catch (error) {
     cleanError(error, "Admin user status update");
     return apiError("Could not update the user.");
@@ -662,7 +695,7 @@ register("POST", "/api/posts/:id/report", "member", async ({ params, body, membe
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const post = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!post || !(await isPublicPost(db, params.id, post))) return apiError("Post not found.", 404);
+    if (!post || !isPublicPost(post)) return apiError("Post not found.", 404);
     const reason = text(body.reason, 5, 500);
     if (!reason) return apiError("Please explain the report.", 400);
     await db.addDocument("reports", {
@@ -700,11 +733,11 @@ register("POST", "/api/posts/:id/upload-url", "member", async ({ params, body, m
   }
 });
 
-register("GET", "/api/public/posts/:id", "public", async ({ params, db }) => {
+register("GET", "/api/public/posts/:id", "member", async ({ params, db }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const data = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!data || !(await isPublicPost(db, params.id, data))) return apiError("Post not found.", 404);
+    if (!data || !isPublicPost(data)) return apiError("Post not found.", 404);
     const post = publicPost(params.id, data);
     post.photos = [];
     if (post.photoCount > 0) {
@@ -725,7 +758,7 @@ register("GET", "/api/public/posts/:id", "public", async ({ params, db }) => {
   }
 });
 
-register("GET", "/api/public/posts", "public", async ({ db }) => {
+register("GET", "/api/public/posts", "member", async ({ db }) => {
   try {
     const documents = await db.queryCollection("lost_found_posts", {
       filters: [
@@ -735,10 +768,11 @@ register("GET", "/api/public/posts", "public", async ({ db }) => {
       orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
       limit: 100
     });
-    const visiblePosts = await filterPublicPosts(db, documents);
     return json({
       ok: true,
-      posts: visiblePosts.map(document => publicPost(document.id, document.data))
+      posts: documents
+        .filter(document => isPublicPost(document.fields))
+        .map(document => publicPost(uidFromDocument(document), document.fields))
         .sort((left, right) => toMillis(right.publishedAt) - toMillis(left.publishedAt))
     });
   } catch (error) {
@@ -747,32 +781,39 @@ register("GET", "/api/public/posts", "public", async ({ db }) => {
   }
 });
 
+// Shared by the public photo route and the private returned-item history routes, so photos are
+// always validated the same way (type, size and magic-byte signature) before they are served.
+async function postPhotoResponse(db, post, postId, indexParam, cacheControl) {
+  if (!POST_ID.test(postId) || !/^\d$/.test(String(indexParam))) return apiError("Photo not found.", 404);
+  const index = Number(indexParam);
+  if (index >= Math.min(5, Number(post.photoCount) || 0)) return apiError("Photo not found.", 404);
+  const files = await db.listStorageFiles(`lost-found/${post.ownerId}/${postId}/`);
+  const file = files.find(item => {
+    const name = item.name.split("/").pop();
+    return /^(0|1|2|3|4)\.(jpg|png|webp)$/i.test(name) && Number.parseInt(name, 10) === index;
+  });
+  if (!file) return apiError("Photo not found.", 404);
+  const metadata = await db.getStorageMetadata(file.name);
+  if (!["image/jpeg", "image/png", "image/webp"].includes(metadata.contentType)
+      || Number(metadata.size) > 5 * 1024 * 1024) return apiError("This photo cannot be displayed.", 415);
+  const image = await db.readStorageObject(file.name);
+  if (!validImageSignature(image.bytes, metadata.contentType)) return apiError("This photo cannot be displayed.", 415);
+  return new Response(image.bytes, {
+    headers: {
+      "Content-Type": metadata.contentType,
+      "Cache-Control": cacheControl,
+      "Content-Disposition": "inline",
+      "X-Content-Type-Options": "nosniff"
+    }
+  });
+}
+
 register("GET", "/api/public/posts/:id/photos/:index", "public", async ({ params, db }) => {
   try {
     if (!POST_ID.test(params.id) || !/^\d$/.test(params.index)) return apiError("Photo not found.", 404);
     const post = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!post || !(await isPublicPost(db, params.id, post))) return apiError("Photo not found.", 404);
-    const index = Number(params.index);
-    if (index >= Math.min(5, Number(post.photoCount) || 0)) return apiError("Photo not found.", 404);
-    const files = await db.listStorageFiles(`lost-found/${post.ownerId}/${params.id}/`);
-    const file = files.find(item => {
-      const name = item.name.split("/").pop();
-      return /^(0|1|2|3|4)\.(jpg|png|webp)$/i.test(name) && Number.parseInt(name, 10) === index;
-    });
-    if (!file) return apiError("Photo not found.", 404);
-    const metadata = await db.getStorageMetadata(file.name);
-    if (!["image/jpeg", "image/png", "image/webp"].includes(metadata.contentType)
-        || Number(metadata.size) > 5 * 1024 * 1024) return apiError("This photo cannot be displayed.", 415);
-    const image = await db.readStorageObject(file.name);
-    if (!validImageSignature(image.bytes, metadata.contentType)) return apiError("This photo cannot be displayed.", 415);
-    return new Response(image.bytes, {
-      headers: {
-        "Content-Type": metadata.contentType,
-        "Cache-Control": "private, max-age=60",
-        "Content-Disposition": "inline",
-        "X-Content-Type-Options": "nosniff"
-      }
-    });
+    if (!post || !isPublicPost(post)) return apiError("Photo not found.", 404);
+    return await postPhotoResponse(db, post, params.id, params.index, "private, max-age=60");
   } catch (error) {
     cleanError(error, "Public post photo");
     return apiError("Could not load this photo.");
@@ -914,7 +955,7 @@ register("GET", "/api/posts/:id/matches", "member", async ({ params, member, db 
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const post = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!post || post.ownerId !== member.uid || !(await isPublicPost(db, params.id, post))) return apiError("Post not found.", 404);
+    if (!post || post.ownerId !== member.uid || !isPublicPost(post)) return apiError("Post not found.", 404);
     const matches = await findCandidateMatches(db, post);
     return json({
       ok: true,
@@ -935,6 +976,10 @@ register("POST", "/api/chats/:chatId/messages", "member", async ({ params, body,
     if (!chat) return apiError("Chat not found.", 404);
     if (!chat.participantIds?.includes(member.uid)) return apiError("You are not a participant in this chat.", 403);
     if (chat.status !== "OPEN") return apiError("This chat is closed or under review.", 403);
+    const recipientId = chat.participantIds.find(id => id !== member.uid) || "";
+    if (recipientId && await isBlockedBetween(db, member.uid, recipientId)) {
+      return apiError("This conversation is unavailable.", 403);
+    }
     if (contentViolation(message)) {
       await db.addDocument("warnings", {
         uid: member.uid, chatId: params.chatId, type: "CONTACT_SHARING",
@@ -947,6 +992,14 @@ register("POST", "/api/chats/:chatId/messages", "member", async ({ params, body,
         updates.accountRestrictedUntil = FirestoreTimestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
       }
       await db.updateDocument(`users/${member.uid}`, updates);
+      if (warnings === 3) {
+        // Repeated violations are surfaced to the Admin moderation queue (Reports & Appeals).
+        await db.addDocument("reports", {
+          targetType: "user", targetId: member.uid, reporterId: "SYSTEM",
+          reason: "Three contact-sharing warnings reached; account restricted for 30 days. Admin review needed.",
+          status: "OPEN", createdAt: FirestoreTimestamp.now()
+        });
+      }
       await db.addDocument("admin_logs", {
         action: "CHAT_VIOLATION", targetType: "user", targetId: member.uid,
         details: `Contact-sharing violation; warning count ${warnings}`,
@@ -963,11 +1016,34 @@ register("POST", "/api/chats/:chatId/messages", "member", async ({ params, body,
       createdAt: FirestoreTimestamp.now()
     });
     const now = FirestoreTimestamp.now();
-    await db.updateDocument(chatPath, {
-      lastMessageAt: now,
-      updatedAt: now,
-      lastMessagePreview: suspicious ? "Message held for Admin review" : message.slice(0, 120)
+    const preview = suspicious ? "Message held for Admin review" : message.slice(0, 120);
+    // Unread counters and receipt timestamps are read-modify-write, so do them in a transaction.
+    await db.runTransaction(async tx => {
+      const snapshot = await tx.getDocument(chatPath);
+      const current = snapshot?.fields || chat;
+      const unread = { ...(current.unread || {}) };
+      if (recipientId) unread[recipientId] = Number(unread[recipientId] || 0) + 1;
+      tx.update(chatPath, {
+        lastMessageAt: now,
+        updatedAt: now,
+        lastMessagePreview: preview,
+        unread,
+        lastReadAt: { ...(current.lastReadAt || {}), [member.uid]: now },
+        lastDeliveredAt: { ...(current.lastDeliveredAt || {}), [member.uid]: now }
+      });
     });
+    if (recipientId) {
+      try {
+        // One rolling "new message" notification per conversation, not one per message.
+        await db.setDocument(`notifications/msg_${await sha256Hex(`${params.chatId}|${recipientId}`)}`, {
+          uid: recipientId, type: "NEW_MESSAGE", chatId: params.chatId,
+          title: "New private message", message: `You have a new message about "${chat.postTitle || "a Lost & Found item"}".`,
+          read: false, createdAt: now
+        });
+      } catch (error) {
+        cleanError(error, "Chat message notification");
+      }
+    }
     return json({ ok: true, suspicious });
   } catch (error) {
     cleanError(error, "Chat message");
@@ -992,6 +1068,9 @@ register("POST", "/api/chats", "member", async ({ body, member, db }) => {
     const recipientAuth = await db.getUser(otherUid);
     if (!recipientAuth.emailVerified || recipientAuth.disabled) {
       return apiError("The post owner cannot currently use chat.", 403);
+    }
+    if (await isBlockedBetween(db, member.uid, otherUid)) {
+      return apiError("This conversation is unavailable.", 403);
     }
     const chatId = [member.uid, otherUid].sort().join("_") + "_" + postId;
     const current = await readDocument(db, `chats/${chatId}`);
@@ -1031,82 +1110,6 @@ register("POST", "/api/chats/:chatId/report", "member", async ({ params, body, m
   } catch (error) {
     cleanError(error, "Chat report");
     return apiError("Could not submit the chat report.");
-  }
-});
-
-register("POST", "/api/account/review-request", "auth", async ({ request, body, db }) => {
-  let decoded;
-  try { decoded = await db.verifyIdToken(getBearer(request), { checkRevoked: true }); }
-  catch { return apiError("Please sign in again.", 401); }
-  try {
-    const profile = await readDocument(db, `users/${decoded.uid}`);
-    if (!profile || profile.status !== "PENDING") return apiError("Only pending accounts can request an approval review.", 403);
-    const reason = text(body.reason, 10, 1000);
-    if (!reason) return apiError("Please explain why your account should be reviewed.", 400);
-    const existing = await db.queryCollection("pending_review_requests", {
-      filters: [fieldFilter("uid", decoded.uid), fieldFilter("status", "OPEN")], limit: 1
-    });
-    if (existing.length) return apiError("You already have a review request waiting for Admin.", 409);
-    const id = await db.addDocument("pending_review_requests", {
-      uid: decoded.uid, name: String(profile.fullName || "").slice(0, 100),
-      email: String(decoded.email || "").slice(0, 254), reason, status: "OPEN",
-      createdAt: FirestoreTimestamp.now(), updatedAt: FirestoreTimestamp.now()
-    });
-    return json({ ok: true, id, status: "OPEN" }, 201);
-  } catch (error) {
-    cleanError(error, "Pending account review request");
-    return apiError("Could not submit your review request.");
-  }
-});
-
-register("GET", "/api/account/review-request", "auth", async ({ request, db }) => {
-  let decoded;
-  try { decoded = await db.verifyIdToken(getBearer(request), { checkRevoked: true }); }
-  catch { return apiError("Please sign in again.", 401); }
-  try {
-    const records = await db.queryCollection("pending_review_requests", {
-      filters: [fieldFilter("uid", decoded.uid)],
-      orderBy: [{ field: "createdAt", direction: "desc" }], limit: 5
-    });
-    return json({ ok: true, requests: records.map(document => ({ id: uidFromDocument(document), ...document.fields })) });
-  } catch (error) {
-    cleanError(error, "Pending account review lookup");
-    return apiError("Could not load your review requests.");
-  }
-});
-
-register("GET", "/api/admin/pending-review-requests", "admin", async ({ db }) => {
-  try {
-    const records = await db.queryCollection("pending_review_requests", {
-      orderBy: [{ field: "createdAt", direction: "desc" }], limit: 200
-    });
-    return json({ ok: true, requests: records.map(document => ({ id: uidFromDocument(document), ...document.fields })) });
-  } catch (error) {
-    cleanError(error, "Admin review request list");
-    return apiError("Could not load pending review requests.");
-  }
-});
-
-register("POST", "/api/admin/pending-review-requests/:id/reply", "admin", async ({ params, body, admin, db }) => {
-  try {
-    const reply = text(body.reply, 2, 1000);
-    if (!reply) return apiError("Write a reply before sending.", 400);
-    const path = `pending_review_requests/${params.id}`;
-    const request = await readDocument(db, path);
-    if (!request) return apiError("Review request not found.", 404);
-    if (request.status !== "OPEN") return apiError("This request has already been answered.", 409);
-    const now = FirestoreTimestamp.now();
-    await db.updateDocument(path, { status: "ANSWERED", adminReply: reply, repliedBy: admin.uid, repliedAt: now, updatedAt: now });
-    const notificationId = `review_${params.id}`;
-    await db.setDocument(`notifications/${notificationId}`, {
-      uid: request.uid, type: "ACCOUNT_REVIEW_REPLY", title: "Admin replied to your approval review",
-      message: reply.slice(0, 300), read: false, createdAt: now
-    });
-    await writeLog(db, admin, "PENDING_REVIEW_REPLIED", "user", request.uid, params.id);
-    return json({ ok: true });
-  } catch (error) {
-    cleanError(error, "Admin review request reply");
-    return apiError("Could not send the reply.");
   }
 });
 
@@ -1303,7 +1306,11 @@ register("POST", "/api/admin/posts/:id/edit", "admin", async ({ params, body, ad
       return apiError("Private contact details or suspicious content are not allowed in public posts.", 400);
     }
     const path = `lost_found_posts/${params.id}`;
-    if (!await readDocument(db, path)) return apiError("Post not found.", 404);
+    const existing = await readDocument(db, path);
+    if (!existing) return apiError("Post not found.", 404);
+    if (existing.status === "RETURNED" || existing.returnedAt) {
+      return apiError("A returned item's historical record cannot be edited.", 409);
+    }
     await db.updateDocument(path, {
       postType: body.postType, title, description, category, brand, color,
       cityName, province, approximateLocation, eventDate, updatedAt: FirestoreTimestamp.now()
@@ -1468,12 +1475,13 @@ register("POST", "/api/admin/returns/:postId/verify", "admin", async ({ params, 
     const month = new Date().toISOString().slice(0, 7);
     const outcome = await db.runTransaction(async tx => {
       const userPath = `users/${finderId}`;
-      const [returnSnapshot, finderSnapshot, heroSnapshot, rewardSnapshot, certificateSnapshot] = await Promise.all([
+      const [returnSnapshot, finderSnapshot, heroSnapshot, rewardSnapshot, certificateSnapshot, postSnapshot] = await Promise.all([
         tx.getDocument(returnPath),
         tx.getDocument(userPath),
         tx.getDocument(`heroes/${finderId}`),
         tx.getDocument(`reward_history/${params.postId}`),
-        tx.getDocument(`certificates/${params.postId}`)
+        tx.getDocument(`certificates/${params.postId}`),
+        tx.getDocument(`lost_found_posts/${params.postId}`)
       ]);
       if (!returnSnapshot) return { statusCode: 404 };
       const current = returnSnapshot.fields;
@@ -1483,6 +1491,8 @@ register("POST", "/api/admin/returns/:postId/verify", "admin", async ({ params, 
           || !current.participantIds?.every(uid => current.confirmations?.[uid])) return { statusCode: 409 };
       if (rewardSnapshot || certificateSnapshot) return { statusCode: 409 };
       if (!finderSnapshot || finderSnapshot.fields.status !== "APPROVED") return { statusCode: 409 };
+      // The post must still be returnable; RETURNED here would mean it was already closed out.
+      if (!postSnapshot || !canMarkReturned(postSnapshot.fields)) return { statusCode: 409 };
       const finder = finderSnapshot.fields;
       const now = FirestoreTimestamp.now();
       const verifiedReturns = Number(finder.verifiedReturns || 0) + 1;
@@ -1496,7 +1506,19 @@ register("POST", "/api/admin/returns/:postId/verify", "admin", async ({ params, 
         displayName: finder.publicAlias || "Wapas Mila Hero",
         verifiedReturns, monthlyStars, reputationScore, month, updatedAt: now
       }, { merge: true });
-      tx.update(returnPath, { status: "VERIFIED", verifiedBy: admin.uid, verifiedAt: now });
+      tx.update(returnPath, {
+        status: "VERIFIED", verifiedBy: admin.uid, verifiedAt: now,
+        itemSnapshot: itemSnapshotFrom(postSnapshot.fields)
+      });
+      // Close the listing: status leaves APPROVED so every public query stops returning it, while
+      // the whole record (photos, private notes, owner) stays in place for private history.
+      tx.update(`lost_found_posts/${params.postId}`, {
+        status: "RETURNED",
+        statusBeforeReturn: postSnapshot.fields.status,
+        returnedAt: now,
+        returnVerifiedBy: admin.uid,
+        updatedAt: now
+      });
       tx.create(`reward_history/${params.postId}`, {
         uid: finderId, type: "VERIFIED_RETURN_STAR", stars: 1,
         month, postId: params.postId, createdAt: now
@@ -1647,6 +1669,799 @@ register("GET", "/api/admin/chats/:chatId", "admin", async ({ params, admin, db 
   }
 });
 
+// =====================================================================================
+// Design 3: pending-approval review requests, approval e-mail, member workspace,
+// private returned-item history, chat read/block state, rewards and Admin read APIs.
+// =====================================================================================
+
+const REVIEW_COLLECTION = "account_review_requests";
+const REVIEW_STATE = "account_review_state";
+const EMAIL_COLLECTION = "email_deliveries";
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function memberReviewView(id, data) {
+  return {
+    id,
+    status: data.status,
+    message: data.message || "",
+    createdAt: toMillis(data.createdAt),
+    updatedAt: toMillis(data.updatedAt),
+    // Replies deliberately carry no Admin identity or contact details.
+    replies: (Array.isArray(data.replies) ? data.replies : []).map(reply => ({
+      message: reply?.message || "",
+      status: reply?.status || "",
+      at: toMillis(reply?.at)
+    }))
+  };
+}
+
+async function isBlockedBetween(db, firstUid, secondUid) {
+  if (!firstUid || !secondUid) return false;
+  const [forward, backward] = await Promise.all([
+    db.getDocument(`user_blocks/${firstUid}__${secondUid}`),
+    db.getDocument(`user_blocks/${secondUid}__${firstUid}`)
+  ]);
+  return Boolean(forward || backward);
+}
+
+// ---------------------------------------------------------------------------
+// Approval e-mail: one delivery document per user, claimed with a short lease so two
+// concurrent calls can never both send. A SENT delivery is never sent again.
+// ---------------------------------------------------------------------------
+async function sendEmail(db, env, message) {
+  const apiKey = String(env.EMAIL_API_KEY || "").trim();
+  const from = String(env.EMAIL_FROM || "").trim();
+  if (!apiKey || !from) return { ok: false, code: "NOT_CONFIGURED", retryable: true };
+  const doFetch = typeof db.fetch === "function" ? db.fetch.bind(db) : globalThis.fetch.bind(globalThis);
+  let response;
+  try {
+    response = await doFetch(String(env.EMAIL_API_URL || "https://api.resend.com/emails"), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json",
+        "idempotency-key": message.idempotencyKey
+      },
+      body: JSON.stringify({ from, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
+      signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(10_000) : undefined
+    });
+  } catch {
+    return { ok: false, code: "NETWORK", retryable: true };
+  }
+  if (!response.ok) return classifyEmailHttpFailure(response.status);
+  let providerMessageId = "";
+  try {
+    const data = await response.json();
+    providerMessageId = String(data?.id || data?.messageId || "").slice(0, 128);
+  } catch {
+    // The provider accepted the message; the id is only informational.
+  }
+  return { ok: true, providerMessageId };
+}
+
+async function deliverEmail(db, env, deliveryId, { force = false } = {}) {
+  const path = `${EMAIL_COLLECTION}/${deliveryId}`;
+  const startedAt = Date.now();
+  const claim = await db.runTransaction(async tx => {
+    const snapshot = await tx.getDocument(path);
+    if (!snapshot) return { skipped: "MISSING" };
+    const delivery = snapshot.fields;
+    const decision = shouldAttempt({
+      status: delivery.status,
+      attempts: delivery.attempts,
+      nextRetryAtMs: toMillis(delivery.nextRetryAt),
+      leaseUntilMs: toMillis(delivery.leaseUntil)
+    }, startedAt, { force });
+    if (!decision.attempt) return { skipped: decision.reason, delivery };
+    tx.update(path, {
+      status: "SENDING",
+      leaseUntil: FirestoreTimestamp.fromMillis(startedAt + 2 * 60_000),
+      updatedAt: FirestoreTimestamp.fromMillis(startedAt)
+    });
+    return { delivery };
+  });
+  if (claim.skipped) {
+    return { status: claim.delivery?.status || "MISSING", skipped: claim.skipped };
+  }
+  const delivery = claim.delivery;
+  const siteUrl = String(env.PUBLIC_SITE_URL || "").trim();
+  let loginUrl = "";
+  try {
+    loginUrl = new URL("/login.html", siteUrl).href;
+  } catch {
+    loginUrl = "";
+  }
+  let outcome;
+  if (!loginUrl || !/^https?:$/.test(new URL(loginUrl).protocol)) {
+    outcome = { ok: false, code: "NOT_CONFIGURED", retryable: true };
+  } else {
+    const content = approvalEmail({ name: delivery.recipientName, loginUrl });
+    try {
+      outcome = await sendEmail(db, env, { to: delivery.to, idempotencyKey: deliveryId, ...content });
+    } catch {
+      outcome = { ok: false, code: "UNEXPECTED", retryable: true };
+    }
+  }
+  const finishedAt = FirestoreTimestamp.now();
+  const previousAttempts = Number(delivery.attempts || 0);
+  if (outcome.ok) {
+    await db.updateDocument(path, {
+      status: "SENT", attempts: previousAttempts + 1, sentAt: finishedAt, lastAttemptAt: finishedAt,
+      providerMessageId: outcome.providerMessageId || "", lastError: FirestoreFieldValue.delete(),
+      leaseUntil: FirestoreFieldValue.delete(), nextRetryAt: FirestoreFieldValue.delete(), updatedAt: finishedAt
+    });
+    return { status: "SENT", attempts: previousAttempts + 1 };
+  }
+  if (outcome.code === "NOT_CONFIGURED") {
+    // Not a real attempt: nothing was sent. The sweep retries once the provider is configured.
+    await db.updateDocument(path, {
+      status: "NOT_CONFIGURED", lastError: "NOT_CONFIGURED", lastAttemptAt: finishedAt,
+      leaseUntil: FirestoreFieldValue.delete(),
+      nextRetryAt: FirestoreTimestamp.fromMillis(finishedAt.toMillis() + 15 * 60_000), updatedAt: finishedAt
+    });
+    return { status: "NOT_CONFIGURED", attempts: previousAttempts };
+  }
+  const attempts = previousAttempts + 1;
+  const giveUp = !outcome.retryable || attempts >= EMAIL_MAX_ATTEMPTS;
+  const status = giveUp ? "FAILED_PERMANENT" : "FAILED";
+  await db.updateDocument(path, {
+    status, attempts, lastError: String(outcome.code).slice(0, 40), lastAttemptAt: finishedAt,
+    leaseUntil: FirestoreFieldValue.delete(),
+    ...(giveUp
+      ? { nextRetryAt: FirestoreFieldValue.delete() }
+      : { nextRetryAt: FirestoreTimestamp.fromMillis(finishedAt.toMillis() + retryDelayMs(attempts)) }),
+    updatedAt: finishedAt
+  });
+  return { status, attempts };
+}
+
+async function queueApprovalEmail(db, env, uid, user) {
+  const id = emailDeliveryId("approval", uid);
+  const to = String(user.email || "").trim();
+  const now = FirestoreTimestamp.now();
+  try {
+    await db.createDocument(`${EMAIL_COLLECTION}/${id}`, {
+      kind: "APPROVAL", uid, to,
+      recipientName: String(user.fullName || "").slice(0, 80),
+      status: EMAIL_SHAPE.test(to) ? "QUEUED" : "FAILED_PERMANENT",
+      attempts: 0,
+      ...(EMAIL_SHAPE.test(to) ? {} : { lastError: "INVALID_RECIPIENT" }),
+      createdAt: now, updatedAt: now
+    });
+  } catch (error) {
+    // ALREADY_EXISTS means this member was approved before; deliverEmail() will skip a SENT one.
+    if (!(error?.code === "ALREADY_EXISTS" || error?.status === 409)) throw error;
+  }
+  return deliverEmail(db, env, id);
+}
+
+async function resolveOpenReviewRequest(db, uid) {
+  await db.runTransaction(async tx => {
+    const stateSnapshot = await tx.getDocument(`${REVIEW_STATE}/${uid}`);
+    const openId = stateSnapshot?.fields?.openRequestId;
+    if (!openId) return;
+    const requestSnapshot = await tx.getDocument(`${REVIEW_COLLECTION}/${openId}`);
+    const now = FirestoreTimestamp.now();
+    if (requestSnapshot) {
+      const replies = Array.isArray(requestSnapshot.fields.replies) ? requestSnapshot.fields.replies : [];
+      tx.update(`${REVIEW_COLLECTION}/${openId}`, {
+        status: "RESOLVED", updatedAt: now,
+        replies: [...replies, { message: "Your account has been approved. Welcome to Wapas Mila!", status: "RESOLVED", at: now }]
+      });
+    }
+    tx.set(`${REVIEW_STATE}/${uid}`, { openRequestId: "", updatedAt: now }, { merge: true });
+  });
+}
+
+async function afterApproval(db, env, uid, user) {
+  const result = { status: "UNKNOWN" };
+  try {
+    await createNotificationOnce(db, {
+      uid, type: "ACCOUNT_APPROVED", title: "Your account is approved",
+      message: "Your full member dashboard is now available.", read: false, createdAt: FirestoreTimestamp.now()
+    }, `approved_${uid}`);
+  } catch (error) {
+    cleanError(error, "Approval notification");
+  }
+  try {
+    await resolveOpenReviewRequest(db, uid);
+  } catch (error) {
+    cleanError(error, "Resolve review request on approval");
+  }
+  try {
+    const outcome = await queueApprovalEmail(db, env, uid, user);
+    result.status = outcome.status;
+    if (outcome.skipped) result.skipped = outcome.skipped;
+  } catch (error) {
+    cleanError(error, "Approval e-mail");
+    result.status = "ERROR";
+  }
+  return result;
+}
+
+// Used by the scheduled trigger: retries deliveries that failed or were waiting for e-mail setup.
+export async function runEmailRetrySweep(env, options = {}) {
+  const db = options.adapter || getAdapter(env);
+  const summary = { checked: 0, attempted: 0, sent: 0 };
+  const now = Date.now();
+  for (const status of ["FAILED", "NOT_CONFIGURED", "QUEUED", "SENDING"]) {
+    const documents = await db.queryCollection(EMAIL_COLLECTION, {
+      filters: [fieldFilter("status", status)], limit: 25
+    });
+    for (const document of documents) {
+      summary.checked++;
+      const delivery = document.fields;
+      const decision = shouldAttempt({
+        status: delivery.status, attempts: delivery.attempts,
+        nextRetryAtMs: toMillis(delivery.nextRetryAt), leaseUntilMs: toMillis(delivery.leaseUntil)
+      }, now);
+      if (!decision.attempt) continue;
+      summary.attempted++;
+      const outcome = await deliverEmail(db, env, uidFromDocument(document));
+      if (outcome.status === "SENT") summary.sent++;
+    }
+  }
+  return summary;
+}
+
+// ---------------------------------------------------------------------------
+// Pending-approval page: account status + secure review requests
+// ---------------------------------------------------------------------------
+register("GET", "/api/account/status", "account", async ({ account, db }) => {
+  try {
+    const [state, requests] = await Promise.all([
+      readDocument(db, `${REVIEW_STATE}/${account.uid}`),
+      db.queryCollection(REVIEW_COLLECTION, { filters: [fieldFilter("uid", account.uid)], limit: 20 })
+    ]);
+    const eligibility = evaluateReviewEligibility({
+      status: account.profile.status,
+      state: { openRequestId: state?.openRequestId, lastRequestAtMs: state?.lastRequestAtMs, total: state?.total }
+    });
+    const views = requests
+      .map(document => memberReviewView(uidFromDocument(document), document.fields))
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .slice(0, 5);
+    return json({
+      ok: true,
+      account: {
+        status: account.profile.status,
+        fullName: account.profile.fullName || "",
+        email: account.email,
+        emailVerified: account.emailVerified,
+        submittedAt: toMillis(account.profile.createdAt)
+      },
+      review: {
+        canRequest: eligibility.allowed,
+        reason: eligibility.allowed ? "" : eligibility.message,
+        code: eligibility.code,
+        nextAllowedAt: eligibility.nextAllowedAt || 0,
+        maxMessageLength: REVIEW_LIMITS.maxMessageLength,
+        requests: views
+      }
+    });
+  } catch (error) {
+    cleanError(error, "Account status");
+    return apiError("Could not load your account status.");
+  }
+});
+
+register("POST", "/api/account/review-requests", "account", async ({ account, body, db }) => {
+  try {
+    const message = text(body.message, 0, REVIEW_LIMITS.maxMessageLength);
+    if (message === null) {
+      return apiError(`Please keep your message under ${REVIEW_LIMITS.maxMessageLength} characters.`, 400);
+    }
+    if (message && suspiciousContent(message)) {
+      return apiError("Please keep your message polite and without links.", 400);
+    }
+    const id = crypto.randomUUID();
+    const result = await db.runTransaction(async tx => {
+      const [stateSnapshot, userSnapshot] = await Promise.all([
+        tx.getDocument(`${REVIEW_STATE}/${account.uid}`),
+        tx.getDocument(`users/${account.uid}`)
+      ]);
+      const state = stateSnapshot?.fields || {};
+      const nowMs = Date.now();
+      const eligibility = evaluateReviewEligibility({
+        status: userSnapshot?.fields?.status,
+        state: { openRequestId: state.openRequestId, lastRequestAtMs: state.lastRequestAtMs, total: state.total },
+        now: nowMs
+      });
+      if (!eligibility.allowed) return { eligibility };
+      const now = FirestoreTimestamp.fromMillis(nowMs);
+      tx.create(`${REVIEW_COLLECTION}/${id}`, {
+        uid: account.uid, email: account.email, fullName: userSnapshot.fields.fullName || "",
+        emailVerified: account.emailVerified, message: message || "",
+        status: "OPEN", replies: [], createdAt: now, updatedAt: now
+      });
+      tx.set(`${REVIEW_STATE}/${account.uid}`, {
+        openRequestId: id, lastRequestAtMs: nowMs, total: Number(state.total || 0) + 1, updatedAt: now
+      }, { merge: true });
+      return { created: true };
+    });
+    if (!result.created) {
+      const { eligibility } = result;
+      return json({ error: eligibility.message, code: eligibility.code, nextAllowedAt: eligibility.nextAllowedAt || 0 },
+        eligibility.httpStatus, eligibility.retryAfterSeconds ? { "Retry-After": String(eligibility.retryAfterSeconds) } : {});
+    }
+    return json({ ok: true, id, status: "OPEN" }, 201);
+  } catch (error) {
+    cleanError(error, "Account review request");
+    return apiError("Could not send your review request. Please try again later.");
+  }
+});
+
+register("GET", "/api/admin/review-requests", "admin", async ({ url, db }) => {
+  try {
+    const wanted = url.searchParams.get("status");
+    const documents = await db.queryCollection(REVIEW_COLLECTION, {
+      ...(["OPEN", "IN_REVIEW", "RESOLVED"].includes(wanted) ? { filters: [fieldFilter("status", wanted)] } : {}),
+      limit: 200
+    });
+    const requests = documents
+      .map(document => ({ id: uidFromDocument(document), ...document.fields }))
+      .sort((left, right) => toMillis(right.createdAt) - toMillis(left.createdAt))
+      .map(request => ({
+        ...memberReviewView(request.id, request),
+        uid: request.uid, fullName: request.fullName || "", email: request.email || "",
+        emailVerified: request.emailVerified === true
+      }));
+    return json({ ok: true, requests });
+  } catch (error) {
+    cleanError(error, "Admin review request list");
+    return apiError("Could not load review requests.");
+  }
+});
+
+register("POST", "/api/admin/review-requests/:id/reply", "admin", async ({ params, body, admin, db }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Review request not found.", 404);
+    const status = REVIEW_ADMIN_STATUSES.includes(body.status) ? body.status : null;
+    const reply = text(body.message, 0, 1000);
+    if (reply === null) return apiError("Reply must be 1000 characters or fewer.", 400);
+    if (!status) return apiError("Choose a review status: IN_REVIEW or RESOLVED.", 400);
+    if (!reply && status !== "RESOLVED") return apiError("Write a short reply for the member.", 400);
+    const path = `${REVIEW_COLLECTION}/${params.id}`;
+    const outcome = await db.runTransaction(async tx => {
+      const snapshot = await tx.getDocument(path);
+      if (!snapshot) return { statusCode: 404 };
+      const request = snapshot.fields;
+      const stateSnapshot = await tx.getDocument(`${REVIEW_STATE}/${request.uid}`);
+      const now = FirestoreTimestamp.now();
+      const replies = Array.isArray(request.replies) ? request.replies : [];
+      const entry = {
+        message: reply || "Your review request has been marked as resolved.", status, at: now
+      };
+      tx.update(path, { status, updatedAt: now, repliedBy: admin.uid, replies: [...replies, entry] });
+      if (status === "RESOLVED" && stateSnapshot?.fields?.openRequestId === params.id) {
+        tx.set(`${REVIEW_STATE}/${request.uid}`, { openRequestId: "", updatedAt: now }, { merge: true });
+      }
+      return { request, count: replies.length + 1, now, entry };
+    });
+    if (outcome.statusCode === 404) return apiError("Review request not found.", 404);
+    await writeLog(db, admin, "REVIEW_REQUEST_REPLY", "review_request", params.id, `status ${status}`);
+    try {
+      await createNotificationOnce(db, {
+        uid: outcome.request.uid, type: "REVIEW_REPLY",
+        title: "The Admin team replied to your review request",
+        message: status === "RESOLVED" ? "Your review request was marked resolved." : "Your review request is being looked at.",
+        read: false, createdAt: outcome.now
+      }, `review_${params.id}_${outcome.count}`);
+    } catch (error) {
+      cleanError(error, "Review reply notification");
+    }
+    return json({ ok: true, status });
+  } catch (error) {
+    cleanError(error, "Admin review reply");
+    return apiError("Could not save the reply.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Admin: e-mail delivery tracking, warning history
+// ---------------------------------------------------------------------------
+register("GET", "/api/admin/email-deliveries", "admin", async ({ db }) => {
+  try {
+    const documents = await db.queryCollection(EMAIL_COLLECTION, { limit: 200 });
+    const deliveries = documents
+      .map(document => ({ id: uidFromDocument(document), ...document.fields }))
+      .sort((left, right) => toMillis(right.createdAt) - toMillis(left.createdAt))
+      .map(delivery => ({
+        id: delivery.id, kind: delivery.kind, uid: delivery.uid, to: delivery.to,
+        recipientName: delivery.recipientName || "", status: delivery.status,
+        attempts: Number(delivery.attempts || 0), lastError: delivery.lastError || "",
+        createdAt: toMillis(delivery.createdAt), sentAt: toMillis(delivery.sentAt),
+        lastAttemptAt: toMillis(delivery.lastAttemptAt), nextRetryAt: toMillis(delivery.nextRetryAt)
+      }));
+    return json({ ok: true, deliveries });
+  } catch (error) {
+    cleanError(error, "Admin e-mail delivery list");
+    return apiError("Could not load e-mail deliveries.");
+  }
+});
+
+register("POST", "/api/admin/email-deliveries/:id/retry", "admin", async ({ params, admin, db, env }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Delivery not found.", 404);
+    const outcome = await deliverEmail(db, env, params.id, { force: true });
+    if (outcome.skipped === "MISSING") return apiError("Delivery not found.", 404);
+    await writeLog(db, admin, "EMAIL_RETRY", "email_delivery", params.id, `result ${outcome.status}`);
+    return json({ ok: true, ...outcome });
+  } catch (error) {
+    cleanError(error, "Admin e-mail retry");
+    return apiError("Could not retry this e-mail.");
+  }
+});
+
+register("GET", "/api/admin/warnings", "admin", async ({ url, db }) => {
+  try {
+    const uid = url.searchParams.get("uid");
+    const documents = await db.queryCollection("warnings", {
+      ...(uid && POST_ID.test(uid) ? { filters: [fieldFilter("uid", uid)] } : {}),
+      limit: 200
+    });
+    const names = new Map();
+    const warnings = [];
+    for (const document of documents.sort((a, b) => toMillis(b.fields.createdAt) - toMillis(a.fields.createdAt))) {
+      const data = document.fields;
+      if (!names.has(data.uid)) {
+        const profile = await readDocument(db, `users/${data.uid}`);
+        names.set(data.uid, { fullName: profile?.fullName || "", warningCount: Number(profile?.warningCount || 0),
+          restrictedUntil: toMillis(profile?.accountRestrictedUntil) });
+      }
+      warnings.push({
+        id: uidFromDocument(document), uid: data.uid, chatId: data.chatId || "", type: data.type || "",
+        text: data.text || "", createdAt: toMillis(data.createdAt), ...names.get(data.uid)
+      });
+    }
+    return json({ ok: true, warnings });
+  } catch (error) {
+    cleanError(error, "Admin warning history");
+    return apiError("Could not load warning history.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Returned items: private member history + Admin records
+// ---------------------------------------------------------------------------
+async function displayNameFor(db, uid) {
+  if (!uid) return "";
+  const card = await readDocument(db, `profile_cards/${uid}`);
+  return card?.displayName || "";
+}
+
+async function verifiedReturnsFor(db, uid) {
+  const [asOwner, asFinder] = await Promise.all([
+    db.queryCollection("returns", { filters: [fieldFilter("ownerId", uid), fieldFilter("status", "VERIFIED")], limit: 100 }),
+    db.queryCollection("returns", { filters: [fieldFilter("finderId", uid), fieldFilter("status", "VERIFIED")], limit: 100 })
+  ]);
+  const seen = new Set();
+  return [...asOwner, ...asFinder].filter(document => {
+    const id = uidFromDocument(document);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+register("GET", "/api/me/returned-items", "member", async ({ member, db }) => {
+  try {
+    const records = await verifiedReturnsFor(db, member.uid);
+    const items = [];
+    for (const document of records) {
+      const postId = uidFromDocument(document);
+      const record = document.fields;
+      const post = record.itemSnapshot ? null : await readDocument(db, `lost_found_posts/${postId}`);
+      const counterpartId = record.ownerId === member.uid ? record.finderId : record.ownerId;
+      items.push(buildMemberReturnedItem({
+        postId, record, post, viewerUid: member.uid,
+        counterpartName: await displayNameFor(db, counterpartId), toMillis
+      }));
+    }
+    items.sort((left, right) => right.returnedAt - left.returnedAt);
+    return json({ ok: true, items });
+  } catch (error) {
+    cleanError(error, "Member returned-item history");
+    return apiError("Could not load your returned items.");
+  }
+});
+
+register("GET", "/api/me/returned-items/:id/photos/:index", "member", async ({ params, member, db }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Photo not found.", 404);
+    const record = await readDocument(db, `returns/${params.id}`);
+    // Only the owner or the finder of a VERIFIED return may see its photos.
+    if (!record || record.status !== "VERIFIED" || ![record.ownerId, record.finderId].includes(member.uid)) {
+      return apiError("Photo not found.", 404);
+    }
+    const post = await readDocument(db, `lost_found_posts/${params.id}`);
+    if (!post) return apiError("Photo not found.", 404);
+    return await postPhotoResponse(db, post, params.id, params.index, "private, no-store");
+  } catch (error) {
+    cleanError(error, "Returned item photo");
+    return apiError("Could not load this photo.");
+  }
+});
+
+register("GET", "/api/admin/returned-items", "admin", async ({ db }) => {
+  try {
+    const documents = await db.queryCollection("returns", { filters: [fieldFilter("status", "VERIFIED")], limit: 300 });
+    const items = [];
+    for (const document of documents) {
+      const postId = uidFromDocument(document);
+      const record = document.fields;
+      const [post, owner, finder] = await Promise.all([
+        readDocument(db, `lost_found_posts/${postId}`),
+        readDocument(db, `users/${record.ownerId}`),
+        readDocument(db, `users/${record.finderId}`)
+      ]);
+      const snapshot = record.itemSnapshot || (post ? itemSnapshotFrom(post) : {});
+      items.push({
+        id: postId, badge: "Returned", postStatus: post?.status || "MISSING",
+        title: snapshot.title || "", description: snapshot.description || "", category: snapshot.category || "",
+        postType: snapshot.postType || "", cityName: snapshot.cityName || "", province: snapshot.province || "",
+        eventDate: snapshot.eventDate || "", photoCount: Number(snapshot.photoCount || 0),
+        ownerId: record.ownerId, ownerName: owner?.fullName || "", ownerEmail: owner?.email || "",
+        finderId: record.finderId, finderName: finder?.fullName || "", finderEmail: finder?.email || "",
+        chatId: record.chatId || "", verifiedBy: record.verifiedBy || "",
+        returnedAt: toMillis(record.verifiedAt), snapshotPreserved: Boolean(record.itemSnapshot),
+        stillPublic: post ? isPublicPost(post) : false
+      });
+    }
+    items.sort((left, right) => right.returnedAt - left.returnedAt);
+    return json({ ok: true, items });
+  } catch (error) {
+    cleanError(error, "Admin returned-item records");
+    return apiError("Could not load returned items.");
+  }
+});
+
+register("GET", "/api/admin/returned-items/:id/photos/:index", "admin", async ({ params, db }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Photo not found.", 404);
+    const record = await readDocument(db, `returns/${params.id}`);
+    const post = record ? await readDocument(db, `lost_found_posts/${params.id}`) : null;
+    if (!record || record.status !== "VERIFIED" || !post) return apiError("Photo not found.", 404);
+    return await postPhotoResponse(db, post, params.id, params.index, "private, no-store");
+  } catch (error) {
+    cleanError(error, "Admin returned item photo");
+    return apiError("Could not load this photo.");
+  }
+});
+
+// One-time/idempotent migration for returns verified BEFORE this feature existed: their posts are
+// still APPROVED (public). This closes them out exactly like a new verification does.
+register("POST", "/api/admin/returns/reconcile", "admin", async ({ admin, db }) => {
+  try {
+    const documents = await db.queryCollection("returns", { filters: [fieldFilter("status", "VERIFIED")], limit: 500 });
+    const summary = { checked: documents.length, closed: 0, alreadyReturned: 0, missingPost: 0 };
+    for (const document of documents) {
+      const postId = uidFromDocument(document);
+      const outcome = await db.runTransaction(async tx => {
+        const [postSnapshot, returnSnapshot] = await Promise.all([
+          tx.getDocument(`lost_found_posts/${postId}`), tx.getDocument(`returns/${postId}`)
+        ]);
+        if (!postSnapshot) return "missing";
+        const post = postSnapshot.fields;
+        const record = returnSnapshot.fields;
+        const now = FirestoreTimestamp.now();
+        if (!record.itemSnapshot) tx.update(`returns/${postId}`, { itemSnapshot: itemSnapshotFrom(post) });
+        if (!canMarkReturned(post)) return "already";
+        tx.update(`lost_found_posts/${postId}`, {
+          status: "RETURNED", statusBeforeReturn: post.status,
+          returnedAt: record.verifiedAt || now, returnVerifiedBy: record.verifiedBy || admin.uid, updatedAt: now
+        });
+        return "closed";
+      });
+      if (outcome === "closed") summary.closed++;
+      else if (outcome === "already") summary.alreadyReturned++;
+      else summary.missingPost++;
+    }
+    await writeLog(db, admin, "RETURNS_RECONCILED", "return", "all", JSON.stringify(summary));
+    return json({ ok: true, ...summary });
+  } catch (error) {
+    cleanError(error, "Returned item reconcile");
+    return apiError("Could not reconcile returned items.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Member workspace: conversations, read/delivered state, blocking
+// ---------------------------------------------------------------------------
+async function buildChatSummaries(db, uid, limit = 30) {
+  const chats = await db.queryCollection("chats", {
+    filters: [fieldFilter("participantIds", uid, "ARRAY_CONTAINS")], limit
+  });
+  const summaries = [];
+  for (const document of chats) {
+    const chat = document.fields;
+    const chatId = uidFromDocument(document);
+    const otherUid = (chat.participantIds || []).find(id => id !== uid) || "";
+    const [card, blockedByMe] = await Promise.all([
+      readDocument(db, `profile_cards/${otherUid}`),
+      db.getDocument(`user_blocks/${uid}__${otherUid}`)
+    ]);
+    summaries.push({
+      chatId, postId: chat.postId || "", postTitle: chat.postTitle || "Lost & Found conversation",
+      status: chat.status || "OPEN", otherUid,
+      displayName: card?.displayName || "Wapas Mila member", photoPath: card?.photoPath || "",
+      unread: unreadCount(chat, uid), blockedByMe: Boolean(blockedByMe),
+      lastMessagePreview: chat.lastMessagePreview || "Conversation started",
+      lastMessageAt: toMillis(chat.lastMessageAt) || toMillis(chat.updatedAt) || toMillis(chat.createdAt)
+    });
+  }
+  return summaries.sort((left, right) => right.lastMessageAt - left.lastMessageAt);
+}
+
+async function recordChatReceipts(db, chatId, uid, { read }) {
+  await db.runTransaction(async tx => {
+    const snapshot = await tx.getDocument(`chats/${chatId}`);
+    if (!snapshot || !snapshot.fields.participantIds?.includes(uid)) return;
+    const chat = snapshot.fields;
+    const now = FirestoreTimestamp.now();
+    const update = { lastDeliveredAt: { ...(chat.lastDeliveredAt || {}), [uid]: now } };
+    if (read) {
+      update.lastReadAt = { ...(chat.lastReadAt || {}), [uid]: now };
+      update.unread = { ...(chat.unread || {}), [uid]: 0 };
+    }
+    tx.update(`chats/${chatId}`, update);
+  });
+}
+
+register("GET", "/api/me/chats", "member", async ({ member, db }) => {
+  try {
+    const conversations = await buildChatSummaries(db, member.uid);
+    // Listing the conversations means this member's app has received any waiting messages.
+    for (const conversation of conversations.filter(item => item.unread > 0)) {
+      try {
+        await recordChatReceipts(db, conversation.chatId, member.uid, { read: false });
+      } catch (error) {
+        cleanError(error, "Delivery receipt");
+      }
+    }
+    return json({ ok: true, conversations });
+  } catch (error) {
+    cleanError(error, "Member conversation list");
+    return apiError("Could not load your conversations.");
+  }
+});
+
+register("POST", "/api/chats/:chatId/read", "member", async ({ params, member, db }) => {
+  try {
+    const chat = await readDocument(db, `chats/${params.chatId}`);
+    if (!chat || !chat.participantIds?.includes(member.uid)) {
+      return apiError("You are not a participant in this chat.", 403);
+    }
+    await recordChatReceipts(db, params.chatId, member.uid, { read: true });
+    return json({ ok: true });
+  } catch (error) {
+    cleanError(error, "Chat read receipt");
+    return apiError("Could not update this conversation.");
+  }
+});
+
+register("POST", "/api/chats/:chatId/block", "member", async ({ params, body, member, db }) => {
+  try {
+    const chat = await readDocument(db, `chats/${params.chatId}`);
+    if (!chat || !chat.participantIds?.includes(member.uid)) {
+      return apiError("You are not a participant in this chat.", 403);
+    }
+    const otherUid = chat.participantIds.find(id => id !== member.uid);
+    if (!otherUid) return apiError("Nobody to block in this conversation.", 400);
+    const path = `user_blocks/${member.uid}__${otherUid}`;
+    if (body.blocked === false) {
+      await db.deleteDocument(path);
+      return json({ ok: true, blocked: false });
+    }
+    await db.setDocument(path, {
+      blockerId: member.uid, blockedId: otherUid, chatId: params.chatId, createdAt: FirestoreTimestamp.now()
+    });
+    return json({ ok: true, blocked: true });
+  } catch (error) {
+    cleanError(error, "Chat block");
+    return apiError("Could not update the block setting.");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Member workspace: dashboard + rewards (all numbers come from stored records)
+// ---------------------------------------------------------------------------
+register("GET", "/api/me/dashboard", "member", async ({ member, db }) => {
+  try {
+    const uid = member.uid;
+    const now = FirestoreTimestamp.now();
+    const [posts, notifications, returns, conversations, gallery] = await Promise.all([
+      db.queryCollection("lost_found_posts", { filters: [fieldFilter("ownerId", uid)], limit: 100 }),
+      db.queryCollection("notifications", {
+        filters: [fieldFilter("uid", uid)], orderBy: [{ field: "createdAt", direction: "desc" }], limit: 10
+      }),
+      verifiedReturnsFor(db, uid),
+      buildChatSummaries(db, uid),
+      db.queryCollection("lost_found_posts", {
+        filters: [fieldFilter("status", "APPROVED"), fieldFilter("expiryDate", now, "GREATER_THAN")],
+        orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
+        limit: 12
+      })
+    ]);
+    const ownPosts = posts.map(document => ({ id: uidFromDocument(document), ...document.fields }));
+    const activePosts = ownPosts.filter(post => post.status === "PENDING" || isPublicPost(post)).length;
+    const profile = member.profile;
+    const activity = [
+      ...notifications.map(document => ({
+        type: "NOTIFICATION", title: document.fields.title || "Update", detail: document.fields.message || "",
+        at: toMillis(document.fields.createdAt)
+      })),
+      ...ownPosts.map(post => ({
+        type: "POST", title: `${post.postType === "FOUND" ? "Found" : "Lost"} report: ${post.title || "Untitled"}`,
+        detail: `Status ${post.status}`, at: toMillis(post.updatedAt) || toMillis(post.createdAt),
+        href: post.status === "APPROVED" ? `post.html?id=${encodeURIComponent(post.id)}` : ""
+      })),
+      ...returns.map(document => ({
+        type: "RETURN", title: `Return verified: ${document.fields.itemSnapshot?.title || "item"}`,
+        detail: "Recorded in your return history", at: toMillis(document.fields.verifiedAt)
+      }))
+    ].sort((left, right) => right.at - left.at).slice(0, 10);
+    return json({
+      ok: true,
+      profile: {
+        fullName: profile.fullName || "", cityName: profile.cityName || "", province: profile.province || "",
+        status: profile.status, email: member.email, photoPath: profile.profilePhotoPath || "",
+        memberSince: toMillis(profile.createdAt), approvedAt: toMillis(profile.statusUpdatedAt)
+      },
+      stats: {
+        activePosts,
+        unreadMessages: conversations.reduce((sum, conversation) => sum + conversation.unread, 0),
+        returnedItems: returns.length,
+        stars: Number(profile.monthlyStars || 0),
+        verifiedReturns: Number(profile.verifiedReturns || 0)
+      },
+      activity,
+      conversations: conversations.slice(0, 4),
+      gallery: gallery
+        .filter(document => isPublicPost(document.fields))
+        .map(document => publicPost(uidFromDocument(document), document.fields))
+        .map(post => ({
+          id: post.id, postType: post.postType, title: post.title, cityName: post.cityName,
+          category: post.category, photoCount: post.photoCount,
+          photoUrl: post.photoCount > 0 ? `/api/public/posts/${encodeURIComponent(post.id)}/photos/0` : ""
+        }))
+    });
+  } catch (error) {
+    cleanError(error, "Member dashboard");
+    return apiError("Could not load your dashboard.");
+  }
+});
+
+register("GET", "/api/me/rewards", "member", async ({ member, db }) => {
+  try {
+    const [prizes, history] = await Promise.all([
+      db.queryCollection("approved_rewards", { filters: [fieldFilter("uid", member.uid)], limit: 100 }),
+      db.queryCollection("reward_history", { filters: [fieldFilter("uid", member.uid)], limit: 200 })
+    ]);
+    const summary = heroSummary({
+      monthlyStars: member.profile.monthlyStars,
+      verifiedReturns: member.profile.verifiedReturns,
+      approvedPrizeCount: prizes.length
+    });
+    return json({
+      ok: true,
+      ...summary,
+      reputationScore: Number(member.profile.reputationScore ?? 100),
+      prizes: prizes.map(document => ({
+        id: uidFromDocument(document), month: document.fields.month || "",
+        stars: Number(document.fields.stars || 0), approvedAt: toMillis(document.fields.approvedAt)
+      })).sort((left, right) => right.approvedAt - left.approvedAt),
+      history: history.map(document => ({
+        id: uidFromDocument(document), stars: Number(document.fields.stars || 0), month: document.fields.month || "",
+        postId: document.fields.postId || "", at: toMillis(document.fields.createdAt)
+      })).sort((left, right) => right.at - left.at)
+    });
+  } catch (error) {
+    cleanError(error, "Member rewards");
+    return apiError("Could not load your rewards.");
+  }
+});
+
 const adapterCache = new WeakMap();
 
 function getAdapter(env) {
@@ -1772,6 +2587,10 @@ export async function handleRequest(request, env = {}, options = {}) {
     const result = await verifyMember(request, db);
     if (result.response) return applyHeaders(result.response, request, env);
     context.member = result.member;
+  } else if (match.route.access === "account") {
+    const result = await verifyAccount(request, db);
+    if (result.response) return applyHeaders(result.response, request, env);
+    context.account = result.account;
   } else if (match.route.access === "admin") {
     const result = await verifyAdmin(request, db, env);
     if (result.response) return applyHeaders(result.response, request, env);
