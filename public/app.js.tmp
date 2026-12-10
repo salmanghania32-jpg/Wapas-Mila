@@ -1,0 +1,118 @@
+// Page controllers for: index, signup, login, profile
+import { auth, configured } from "./firebase-config.js";
+import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import * as A from "./auth.js";
+import { COUNTRY, PROVINCES } from "./cities.js";
+import "./pwa.js";
+import "./i18n.js";
+
+const page = document.body.dataset.page;
+const $ = (s, r = document) => r.querySelector(s);
+
+// ---------- small UI helpers ----------
+function notice(el, msg, type = "info") { if (!el) return; el.className = "alert alert-" + type; el.textContent = msg; el.hidden = false; }
+function busy(btn, on, text) {
+  if (!btn) return;
+  if (on) { btn.dataset.label = btn.textContent; btn.textContent = text || "Please wait..."; btn.disabled = true; }
+  else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; }
+}
+function option(value, text, disabled = false) {
+  const o = document.createElement("option"); o.value = value; o.textContent = text; o.disabled = disabled; return o;
+}
+
+// ---------- config warning + navigation ----------
+if (!configured) {
+  const b = $("#configBanner");
+  if (b) { b.hidden = false; b.textContent = "Firebase is not configured yet. Open public/firebase-config.js and paste your Firebase settings (README step 6)."; }
+}
+function buildNav(user) {
+  const nav = $("#navLinks"); if (!nav) return;
+  nav.innerHTML = "";
+  const link = (text, href, cls) => { const a = document.createElement("a"); a.textContent = text; a.href = href; if (cls) a.className = cls; nav.appendChild(a); };
+  link("Home", "index.html");
+  link("About", "about.html");
+  link("Lost & Found", "lost-found.html");
+  link("Heroes", "heroes.html");
+  if (user) {
+    link("My Workspace", "workspace.html");
+    link("My Account", "profile.html");
+    user.getIdTokenResult().then(result => {
+      if ((result.claims.superAdmin === true || result.claims.admin === true)
+          && !nav.querySelector('a[href="admin.html"]')) {
+        const a = document.createElement("a"); a.textContent = "Admin Panel"; a.href = "admin.html";
+        const first = nav.querySelector(".btn"); nav.insertBefore(a, first || null);
+      }
+    }).catch(() => {});
+    const b = document.createElement("button");
+    b.className = "btn btn-outline btn-sm"; b.textContent = "Logout";
+    b.onclick = async () => { await A.logout(); location.href = "index.html"; };
+    nav.appendChild(b);
+  } else {
+    link("Login", "login.html", "btn btn-outline btn-sm");
+    link("Sign up", "signup.html", "btn btn-primary btn-sm");
+  }
+}
+let resolveAuthReady;
+let initialAuthResolved = false;
+const authReady = new Promise(resolve => { resolveAuthReady = resolve; });
+onAuthStateChanged(auth, user => {
+  buildNav(user);
+  if (!initialAuthResolved) {
+    initialAuthResolved = true;
+    resolveAuthReady(user);
+  }
+});
+
+// ---------- shared login flow ----------
+async function isAdminAccount(user) {
+  try {
+    const token = await user.getIdTokenResult();
+    return token.claims.superAdmin === true || token.claims.admin === true;
+  } catch {
+    return false;
+  }
+}
+async function afterLogin(user, msgEl) {
+  const profile = await A.getProfile(user.uid);
+  if (await isAdminAccount(user)) {
+    notice(msgEl, "Admin account detected. Opening the Admin Panel...", "info");
+    setTimeout(() => (location.href = "admin.html"), 500);
+    return;
+  }
+  if (!profile) { location.href = "signup.html?complete=1"; return; }
+  if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
+    notice(msgEl, A.STATUS_MESSAGES[profile.status], "error");
+    await A.logout();
+    return;
+  }
+  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+  location.href = profile.status === "APPROVED" && user.emailVerified ? "workspace.html" : "profile.html";
+}
+async function googleLogin(msgEl, btn) {
+  try { busy(btn, true); const u = await A.loginWithGoogle(); await afterLogin(u, msgEl); }
+  catch (e) {
+    console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(e));
+    notice(msgEl, A.friendlyError(e), "error");
+  }
+  finally { busy(btn, false); }
+}
+
+// =====================================================================
+// HOME
+// =====================================================================
+async function initHome() {
+  const box = $("#cityList");
+  try {
+    const cities = (await A.loadCities()).filter(c => c.enabled);
+    box.innerHTML = "";
+    if (!cities.length) { box.textContent = "No city is open yet. Please check back soon."; }
+    cities.forEach(c => { const s = document.createElement("span"); s.className = "chip"; s.textContent = `${c.name}, ${c.country}`; box.appendChild(s); });
+  } catch {
+    box.textContent = configured ? "Could not load cities. Check Firestore rules and seed step (README)." : "Waiting for Firebase setup.";
+  }
+  $("#googleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#googleBtn")));
+  $("#homeSearchForm")?.addEventListener("submit", async event => {
+    event.preventEvent();
+  });
+}
