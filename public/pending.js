@@ -407,26 +407,7 @@ function watchPendingProfile(user) {
   }
 }
 
-async function load() {
-  const profile = isPreview ? previewState.profile : await A.getProfile(currentUser.uid);
-  if (!profile) { location.replace("signup.html?complete=1"); return; }
-  let data = null;
-  try {
-    data = await api("/account/status");
-  } catch {
-    data = null;
-  }
-  if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
-    if (profile.status === "REJECTED") stopWatchers();
-    showAccountStatus(profile, data?.account || {}, data?.appeals || []);
-    renderNotifications(data?.notifications || []);
-    return;
-  }
-  if ($("#appealSection")) $("#appealSection").hidden = true;
-  if (profile.status === "APPROVED") {
-    await handleApprovedTransition();
-    return;
-  }
+function paintPendingView(profile, data = null) {
   const account = data?.account || {};
   $("#loading").hidden = true;
   $("#pendingBox").hidden = false;
@@ -440,6 +421,34 @@ async function load() {
   $("#factCity").textContent = [account.cityName || profile.cityName, account.province || profile.province].filter(Boolean).join(", ") || "-";
   $("#factProvider").textContent = (account.provider || profile.provider) === "google" ? "Google Account" : "Email & Password";
   $("#factDate").textContent = dateText(account.submittedAt || profile.createdAt?.toMillis?.() || 0);
+  renderPendingPhoto(profile);
+  updateProgress(account);
+  $("#verifyNote").hidden = currentUser.emailVerified;
+}
+
+async function load() {
+  const hint = isPreview ? null : A.peekProfileHint(currentUser.uid);
+  if (hint && hint.status === "PENDING") {
+    paintPendingView(hint, null);
+  }
+  const [profile, data] = await Promise.all([
+    isPreview ? Promise.resolve(previewState.profile) : A.getProfile(currentUser.uid),
+    api("/account/status").catch(() => null)
+  ]);
+  if (!profile) { location.replace("signup.html?complete=1"); return; }
+  if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
+    if (profile.status === "REJECTED") stopWatchers();
+    showAccountStatus(profile, data?.account || {}, data?.appeals || []);
+    renderNotifications(data?.notifications || []);
+    return;
+  }
+  if ($("#appealSection")) $("#appealSection").hidden = true;
+  if (profile.status === "APPROVED") {
+    await handleApprovedTransition();
+    return;
+  }
+  const account = data?.account || {};
+  paintPendingView(profile, data);
 
   const adminNotice = $("#adminNoticeBox");
   if (account.infoRequested && account.infoRequestedReason) {

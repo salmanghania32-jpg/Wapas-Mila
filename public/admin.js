@@ -241,7 +241,7 @@ $("#adminLoginForm").addEventListener("submit", async e => {
   btn.disabled = true; btn.textContent = "Verifying identity...";
   try {
     const cred = await signInWithEmailAndPassword(auth, email, pass);
-    if (cred?.user) {
+    if (cred?.user && !cred.user.emailVerified) {
       await cred.user.reload().catch(() => {});
       await handleAdminAuthState(cred.user);
     }
@@ -276,15 +276,25 @@ $("#notAdminSignOut")?.addEventListener("click", () => signOut(auth));
 $("#adminAccLogoutBtn")?.addEventListener("click", () => signOut(auth));
 $("#adminSettingsLockBtn")?.addEventListener("click", () => signOut(auth));
 
+let serverHealthPromise = null;
+function fetchServerAdminHealth(force = false) {
+  if (!serverHealthPromise || force) {
+    serverHealthPromise = fetch(`${API_BASE}/api/health`, { cache: "no-store" })
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+  return serverHealthPromise;
+}
+fetchServerAdminHealth();
+
 async function checkServerAdminStatus() {
   const note = $("#adminServerNote");
   const pairWrap = $("#adminPairWrap");
   const codeWrap = $("#adminSingleCodeWrap");
   if (note) note.hidden = true;
   try {
-    const r = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
-    if (!r.ok) return;
-    const h = await r.json();
+    const h = await fetchServerAdminHealth();
+    if (!h) return;
     if (!h.adminPairConfigured && h.adminPasscodeConfigured) {
       serverAdminMode = "code";
       if (pairWrap) pairWrap.hidden = true;
@@ -296,11 +306,14 @@ async function checkServerAdminStatus() {
     }
     if (h.adminUnlockReady === false && note) {
       const missing = [];
-      if (h.adminConfigured === false) missing.push("Firebase Admin credentials (FIREBASE_SERVICE_ACCOUNT_JSON)");
+      if (h.adminConfigured === false) missing.push("FIREBASE_SERVICE_ACCOUNT_JSON");
       if (!h.ownerEmailConfigured) missing.push("OWNER_EMAIL");
-      if (!h.adminCodeConfigured) missing.push("Admin verification hashes (ADMIN_ID_CARD_HASH & ADMIN_FAV_THING_HASH, or ADMIN_CODE_HASH)");
+      if (!h.adminCodeConfigured) missing.push("ADMIN_ID_CARD_HASH & ADMIN_FAV_THING_HASH (or ADMIN_CODE_HASH)");
+      const where = h.runtime === "cloudflare-workers"
+        ? "Cloudflare Dashboard -> Workers & Pages -> wapas-mila -> Settings -> Variables and Secrets"
+        : "your hosting environment variables / .env";
       note.textContent = missing.length
-        ? `Server setup incomplete: add ${missing.join(", ")} in your hosting environment variables / .env before unlocking.`
+        ? `Server setup incomplete: add ${missing.join(", ")} in ${where} before unlocking.`
         : "Admin panel unlock is not configured on this server yet.";
       note.hidden = false;
     }
@@ -349,19 +362,19 @@ async function handleAdminAuthState(user) {
     if (!user) return showView("signin");
     const res = await user.getIdTokenResult();
     const isClaimedAdmin = res.claims.superAdmin === true || res.claims.admin === true;
-    let profileRole = "";
-    if (!isClaimedAdmin) {
-      try { profileRole = String((await getDoc(doc(db, "users", user.uid))).data()?.role || "").toLowerCase(); } catch { /* ignore */ }
-    }
     const emailLower = String(user.email || "").toLowerCase();
+    const isOwnerEmail = user.emailVerified && emailLower === ADMIN_OWNER_EMAIL;
     if (emailLower === ADMIN_OWNER_EMAIL && !user.emailVerified && !isClaimedAdmin) {
       notice($("#msgSignin"), "Please verify your email address first (check Inbox & Spam), or send a verification link below, then click \"I've verified — Check again\".", "warn");
       if ($("#adminVerifyActions")) $("#adminVerifyActions").hidden = false;
       $("#notAdminActions").hidden = false;
       return showView("signin");
     }
-    const isOwnerEmail = user.emailVerified && emailLower === ADMIN_OWNER_EMAIL;
-    const hasAdminRole = isClaimedAdmin || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole) || isOwnerEmail;
+    let profileRole = "";
+    if (!isClaimedAdmin && !isOwnerEmail) {
+      try { profileRole = String((await getDoc(doc(db, "users", user.uid))).data()?.role || "").toLowerCase(); } catch { /* ignore */ }
+    }
+    const hasAdminRole = isClaimedAdmin || isOwnerEmail || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole);
     if (!hasAdminRole) {
       notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have operations clearance. Sign in with the authorized owner account or switch accounts below.`, "error");
       $("#notAdminActions").hidden = false;
@@ -460,10 +473,26 @@ function enterDashboard(unlockUntil) {
 }
 
 async function refreshAll() {
+  const safe = p => Promise.resolve(p).catch(e => toast(e.message, true));
   await Promise.all([
-    loadStats(), loadPending(), loadUsers(), loadPosts(), loadExpired(),
-    loadSafety(), loadAdminHeroes(), loadCities(), loadSettings(), loadLogs(), extras.loadAll()
-  ].map(p => p.catch(e => toast(e.message, true))));
+    safe(loadStats()),
+    safe(loadPending()),
+    extras.loadContactMessages ? safe(extras.loadContactMessages()) : Promise.resolve()
+  ]);
+  await Promise.all([
+    safe(loadUsers()),
+    safe(loadPosts()),
+    safe(loadExpired()),
+    safe(loadSafety()),
+    safe(loadAdminHeroes()),
+    safe(loadCities()),
+    safe(loadSettings()),
+    safe(loadLogs()),
+    extras.loadReviews ? safe(extras.loadReviews()) : Promise.resolve(),
+    extras.loadReturned ? safe(extras.loadReturned()) : Promise.resolve(),
+    extras.loadEmails ? safe(extras.loadEmails()) : Promise.resolve(),
+    extras.loadWarnings ? safe(extras.loadWarnings()) : Promise.resolve()
+  ]);
 }
 
 // ---------- overview stats & visual charts ----------

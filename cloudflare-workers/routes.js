@@ -425,6 +425,20 @@ async function getOwner(db, env) {
   return owner;
 }
 
+const publicSettingsCache = new WeakMap();
+
+async function readPublicSettingsCached(db) {
+  if (!(db instanceof FirebaseRestAdapter)) {
+    return readDocument(db, "website_settings/public");
+  }
+  const now = Date.now();
+  const cached = publicSettingsCache.get(db);
+  if (cached && now - cached.at < 30_000) return cached.data;
+  const settings = await readDocument(db, "website_settings/public");
+  publicSettingsCache.set(db, { at: now, data: settings });
+  return settings;
+}
+
 async function verifyMember(request, db) {
   let decoded;
   try {
@@ -434,11 +448,14 @@ async function verifyMember(request, db) {
   }
   let profile;
   try {
-    profile = await readDocument(db, `users/${decoded.uid}`);
+    const [loadedProfile, settings] = await Promise.all([
+      readDocument(db, `users/${decoded.uid}`),
+      readPublicSettingsCached(db)
+    ]);
+    profile = loadedProfile;
     if (!profile || profile.status !== "APPROVED" || decoded.email_verified !== true) {
       return { response: apiError("An approved and verified account is required.", 403) };
     }
-    const settings = await readDocument(db, "website_settings/public");
     if (settings?.maintenanceMode === true) {
       return { response: apiError("Wapas Mila is temporarily in maintenance mode.", 503) };
     }
@@ -516,9 +533,22 @@ async function verifyAdmin(request, db, env) {
   }
 }
 
+const memoryRateLimits = new Map();
+let ephemeralRateLimitKey = "";
+
+function getRateLimitKey(env) {
+  const configured = String(env.RATE_LIMIT_HMAC_KEY || "");
+  if (configured.length >= 32) return configured;
+  if (!ephemeralRateLimitKey) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    ephemeralRateLimitKey = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return ephemeralRateLimitKey;
+}
+
 async function rateLimit(request, db, env, maxRequests, windowMs, scope) {
-  const key = String(env.RATE_LIMIT_HMAC_KEY || "");
-  if (key.length < 32) return apiError("API rate limiting is not configured on this server.", 503);
+  const key = getRateLimitKey(env);
   const now = Date.now();
   const windowStart = Math.floor(now / windowMs) * windowMs;
   const resetAt = windowStart + windowMs;
@@ -526,6 +556,36 @@ async function rateLimit(request, db, env, maxRequests, windowMs, scope) {
   const cryptoKey = await crypto.subtle.importKey("raw", utf8.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = await crypto.subtle.sign("HMAC", cryptoKey, utf8.encode(`${scope}|${identity}|${windowStart}`));
   const id = Array.from(new Uint8Array(mac), byte => byte.toString(16).padStart(2, "0")).join("");
+
+  const checkMemoryRateLimit = () => {
+    const entry = memoryRateLimits.get(id);
+    const count = entry && entry.resetAt > now ? entry.count : 0;
+    if (count >= maxRequests) {
+      return json(
+        { error: "Too many requests. Please wait and try again." },
+        429,
+        { "Retry-After": String(Math.max(1, Math.ceil((resetAt - now) / 1000))) }
+      );
+    }
+    memoryRateLimits.set(id, { count: count + 1, resetAt });
+    if (memoryRateLimits.size > 5000) {
+      for (const [entryKey, val] of memoryRateLimits) {
+        if (val.resetAt <= now) memoryRateLimits.delete(entryKey);
+      }
+    }
+    return null;
+  };
+
+  const hasSharedRateStore = Boolean(
+    scope !== "api"
+    && (env.FIREBASE_SERVICE_ACCOUNT_JSON
+      || env.FIRESTORE_EMULATOR_HOST
+      || !(db instanceof FirebaseRestAdapter))
+  );
+  if (!hasSharedRateStore) {
+    return checkMemoryRateLimit();
+  }
+
   try {
     const allowed = await db.runTransaction(async tx => {
       const current = await tx.getDocument(`api_rate_limits/${id}`);
@@ -547,7 +607,7 @@ async function rateLimit(request, db, env, maxRequests, windowMs, scope) {
     return null;
   } catch (error) {
     cleanError(error, "Shared API rate limiter");
-    return apiError("API rate limiting is temporarily unavailable.", 503);
+    return checkMemoryRateLimit();
   }
 }
 
@@ -668,11 +728,29 @@ async function sha256Hex(value) {
 
 register("POST", "/api/admin/unlock", "public", async context => {
   const { request, body, db, env } = context;
+  const token = getBearer(request);
+  if (!token) return apiError("Please sign in first.", 401);
+  if (db instanceof FirebaseRestAdapter && !env.FIREBASE_SERVICE_ACCOUNT_JSON && !env.FIREBASE_CLIENT_EMAIL && !env.FIRESTORE_EMULATOR_HOST) {
+    return apiError("Server setup incomplete: add FIREBASE_SERVICE_ACCOUNT_JSON in Cloudflare Worker Settings -> Variables and Secrets before unlocking.", 503);
+  }
   let decoded;
   try {
-    decoded = await db.verifyIdToken(getBearer(request), { checkRevoked: true });
-  } catch {
+    decoded = await db.verifyIdToken(token, { checkRevoked: true });
+  } catch (error) {
+    const msg = String(error?.message || "");
+    if (msg.includes("FIREBASE_SERVICE_ACCOUNT_JSON") || msg.includes("FIREBASE_PROJECT_ID")) {
+      return apiError("Server setup incomplete: add FIREBASE_SERVICE_ACCOUNT_JSON and FIREBASE_PROJECT_ID in Cloudflare Worker Settings -> Variables and Secrets before unlocking.", 503);
+    }
     return apiError("Please sign in first.", 401);
+  }
+  const hasOwnerEmail = Boolean(String(env.OWNER_EMAIL || "").trim());
+  const hasPairSecret = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
+  const hasCodeSecret = Boolean(env.ADMIN_CODE_HASH);
+  if (!hasOwnerEmail) {
+    return apiError("Server setup incomplete: add OWNER_EMAIL in your server/Worker environment variables before unlocking.", 503);
+  }
+  if (!hasPairSecret && !hasCodeSecret) {
+    return apiError("Server setup incomplete: add ADMIN_ID_CARD_HASH & ADMIN_FAV_THING_HASH (or ADMIN_CODE_HASH) in your server/Worker Secrets before unlocking.", 503);
   }
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const key = `${decoded.uid}|${ip}`;
@@ -715,8 +793,10 @@ register("POST", "/api/admin/unlock", "public", async context => {
     const rawSessionMinutes = Number(env.ADMIN_SESSION_MINUTES);
     const sessionMinutes = Number.isFinite(rawSessionMinutes) && rawSessionMinutes >= 5 ? rawSessionMinutes : 120;
     const unlockUntil = Date.now() + sessionMinutes * 60 * 1000;
-    await db.setCustomUserClaims(decoded.uid, { superAdmin: true, unlockUntil });
-    await writeLog(db, { uid: decoded.uid, email: decoded.email }, "ADMIN_UNLOCKED", "admin", decoded.uid, "Admin panel unlocked");
+    await Promise.all([
+      db.setCustomUserClaims(decoded.uid, { superAdmin: true, unlockUntil }),
+      writeLog(db, { uid: decoded.uid, email: decoded.email }, "ADMIN_UNLOCKED", "admin", decoded.uid, "Admin panel unlocked")
+    ]);
     return json({ ok: true, unlockUntil });
   } catch (error) {
     cleanError(error, "Admin unlock");
@@ -906,6 +986,7 @@ register("PUT", "/api/admin/settings", "admin", async ({ body, admin, db }) => {
       update.countries = countries;
     }
     await db.setDocument("website_settings/public", update, { merge: true });
+    publicSettingsCache.delete(db);
     await writeLog(db, admin, "SETTINGS_CHANGED", "settings", "public",
       JSON.stringify({ registrationOpen: update.registrationOpen, countries: update.countries }).slice(0, 280));
     return json({ ok: true });
@@ -3036,25 +3117,28 @@ register("POST", "/api/public/check-registration", "public", async ({ request, b
     let emailAvailable = true;
     let mobileAvailable = true;
 
+    const checks = [];
     if (emailValid) {
-      const [usersByEmail, authUser] = await Promise.all([
+      checks.push(Promise.all([
         db.queryCollection("users", { filters: [fieldFilter("email", rawEmail)], limit: 5 }).catch(() => []),
         typeof db.getUserByEmail === "function" ? db.getUserByEmail(rawEmail).catch(() => null) : Promise.resolve(null)
-      ]);
-      const profileExistsForOther = usersByEmail.some(doc => uidFromDocument(doc) !== callerUid);
-      const authExistsForOther = Boolean(authUser && authUser.uid !== callerUid);
-      if (profileExistsForOther || authExistsForOther) emailAvailable = false;
+      ]).then(([usersByEmail, authUser]) => {
+        const profileExistsForOther = usersByEmail.some(doc => uidFromDocument(doc) !== callerUid);
+        const authExistsForOther = Boolean(authUser && authUser.uid !== callerUid);
+        if (profileExistsForOther || authExistsForOther) emailAvailable = false;
+      }));
     }
-
     if (mobile) {
-      const [phoneDoc, usersByMobile] = await Promise.all([
+      checks.push(Promise.all([
         db.getDocument(`phones/${mobile}`).catch(() => null),
         db.queryCollection("users", { filters: [fieldFilter("mobile", mobile)], limit: 5 }).catch(() => [])
-      ]);
-      const phoneTaken = Boolean(phoneDoc && phoneDoc.fields?.uid !== callerUid);
-      const userHasMobile = usersByMobile.some(doc => uidFromDocument(doc) !== callerUid);
-      if (phoneTaken || userHasMobile) mobileAvailable = false;
+      ]).then(([phoneDoc, usersByMobile]) => {
+        const phoneTaken = Boolean(phoneDoc && phoneDoc.fields?.uid !== callerUid);
+        const userHasMobile = usersByMobile.some(doc => uidFromDocument(doc) !== callerUid);
+        if (phoneTaken || userHasMobile) mobileAvailable = false;
+      }));
     }
+    if (checks.length) await Promise.all(checks);
 
     return json({ ok: true, emailAvailable, mobileAvailable, serverChecked: true });
   } catch (error) {
@@ -3934,11 +4018,12 @@ export async function handleRequest(request, env = {}, options = {}) {
     const hasOwner = Boolean(String(env.OWNER_EMAIL || "").trim());
     const hasPair = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
     const hasCode = Boolean(env.ADMIN_CODE_HASH);
-    const hasService = Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON || env.FIREBASE_CLIENT_EMAIL);
+    const hasService = Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON || env.FIREBASE_CLIENT_EMAIL || env.FIRESTORE_EMULATOR_HOST);
     return applyHeaders(json({
       ok: true,
       provinces: PROVINCES.length,
       runtime: "cloudflare-workers",
+      adminConfigured: hasService,
       ownerEmailConfigured: hasOwner,
       adminPairConfigured: hasPair,
       adminPasscodeConfigured: hasCode,

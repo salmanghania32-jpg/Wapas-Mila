@@ -1893,6 +1893,9 @@ window.addEventListener("wm:support-sent", () => {
 });
 
 async function start() {
+  const hint = isPreview ? null : A.peekProfileHint(user.uid);
+  const canPrefetchDash = isPreview || (hint?.status === "APPROVED" && user.emailVerified);
+  const dashPrefetch = canPrefetchDash ? loadDashboard() : null;
   const stored = isPreview ? { status: "APPROVED", ...previewData.profile } : await A.getProfile(user.uid);
   if (!stored) { location.href = "signup.html?complete=1"; return; }
   if (stored.status === "PENDING" || stored.status === "BLOCKED") { location.replace("pending.html"); return; }
@@ -1911,7 +1914,7 @@ async function start() {
       }
     }).catch(() => {});
   }
-  await loadDashboard();
+  await (dashPrefetch || loadDashboard());
   buildNav();
   syncProfileChrome();
   const waWrap = $("#wsWhatsappWrap");

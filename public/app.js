@@ -364,10 +364,6 @@ async function afterLogin(user, msgEl, options = {}) {
     await A.logout();
     return;
   }
-  if (options.fromSignup && msgEl) {
-    notice(msgEl, "This Gmail account is already registered on Wapas Mila. Opening your existing account...", "info");
-    await new Promise(resolve => setTimeout(resolve, 700));
-  }
   if (profile.status === "PENDING") { location.replace("pending.html"); return; }
   const nextTarget = safeNextTarget(new URLSearchParams(location.search).get("next"));
   if (profile.status === "APPROVED" && user.emailVerified) {
@@ -889,7 +885,7 @@ async function initHome() {
 // =====================================================================
 async function initSignup() {
   initDailyAuthPhoto();
-  initLocationVpnGuard({ requireLocation: false }).catch(() => {});
+  setTimeout(() => initLocationVpnGuard({ requireLocation: false }).catch(() => {}), 900);
   const form = $("#signupForm"), msg = $("#msg"), submit = $("#submitBtn");
   const completing = new URLSearchParams(location.search).get("complete") === "1";
   const countrySel = $("#country"), provSel = $("#province"), citySel = $("#city");
@@ -902,7 +898,7 @@ async function initSignup() {
     settings = cachedBootstrap.settings;
   }
 
-  await A.consumeGoogleRedirect();
+  A.consumeGoogleRedirect().catch(() => null);
 
   const emailEl = $("#email"), emailHint = $("#emailHint");
   const mobileEl = $("#mobile"), mobileHint = $("#mobileHint");
@@ -1072,6 +1068,9 @@ async function initSignup() {
     photoPreview.src = previewUrl;
     photoPreview.hidden = false;
     if (photoPlaceholder) photoPlaceholder.hidden = true;
+    import("./profile-photos.js")
+      .then(m => { m.warmProfilePhotoStorage(); return m.precompressProfilePhoto(file); })
+      .catch(() => {});
   });
   window.addEventListener("pagehide", () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -1095,12 +1094,13 @@ async function initSignup() {
   });
   confirmEl?.addEventListener("input", updateConfirmHint);
 
-  let emailCheckTimer = null, emailCheckSeq = 0, lastCheckedEmail = "", lastEmailAvailable = true;
-  let mobileCheckTimer = null, mobileCheckSeq = 0, lastCheckedMobile = "", lastMobileAvailable = true;
+  let emailCheckTimer = null, emailCheckSeq = 0, lastCheckedEmail = "", lastEmailAvailable = true, lastEmailCheckAt = 0;
+  let mobileCheckTimer = null, mobileCheckSeq = 0, lastCheckedMobile = "", lastMobileAvailable = true, lastMobileCheckAt = 0;
 
   const applyEmailAvailability = (cleanEmail, available, serverChecked) => {
     lastCheckedEmail = cleanEmail;
     lastEmailAvailable = available;
+    lastEmailCheckAt = Date.now();
     if (!available) {
       emailEl?.setAttribute("aria-invalid", "true");
       if (emailHint) {
@@ -1121,6 +1121,7 @@ async function initSignup() {
   const applyMobileAvailability = (normalized, available, serverChecked) => {
     lastCheckedMobile = normalized;
     lastMobileAvailable = available;
+    lastMobileCheckAt = Date.now();
     if (!available) {
       mobileEl?.setAttribute("aria-invalid", "true");
       if (mobileHint) {
@@ -1142,7 +1143,7 @@ async function initSignup() {
     if (!emailEl || emailEl.readOnly) return true;
     const cleanEmail = String(rawVal || "").trim().toLowerCase();
     if (!A.isEmail(cleanEmail)) return true;
-    if (cleanEmail === lastCheckedEmail) {
+    if (cleanEmail === lastCheckedEmail && Date.now() - lastEmailCheckAt < 60_000) {
       applyEmailAvailability(cleanEmail, lastEmailAvailable, true);
       return lastEmailAvailable;
     }
@@ -1167,7 +1168,7 @@ async function initSignup() {
     if (!mobileEl) return true;
     const normalized = A.normalizePkMobile(rawVal);
     if (!normalized) return true;
-    if (normalized === lastCheckedMobile) {
+    if (normalized === lastCheckedMobile && Date.now() - lastMobileCheckAt < 60_000) {
       applyMobileAvailability(normalized, lastMobileAvailable, true);
       return lastMobileAvailable;
     }
@@ -1274,17 +1275,33 @@ async function initSignup() {
 
     signupInFlight = true;
     try {
-      busy(submit, true, "Checking Gmail & mobile availability...");
-      const avail = await A.checkRegistrationAvailability({ email, mobile });
+      const cleanLowerEmail = email.toLowerCase();
+      const emailFresh = completing || (cleanLowerEmail === lastCheckedEmail && Date.now() - lastEmailCheckAt < 60_000);
+      const mobileFresh = mobile === lastCheckedMobile && Date.now() - lastMobileCheckAt < 60_000;
+      let emailAvailable = emailFresh ? lastEmailAvailable : true;
+      let mobileAvailable = mobileFresh ? lastMobileAvailable : true;
+      let serverChecked = false;
+
+      if (!emailFresh || !mobileFresh) {
+        busy(submit, true, "Checking availability...");
+        const avail = await A.checkRegistrationAvailability({
+          email: emailFresh ? "" : email,
+          mobile: mobileFresh ? "" : mobile
+        });
+        if (!emailFresh) emailAvailable = avail.emailAvailable;
+        if (!mobileFresh) mobileAvailable = avail.mobileAvailable;
+        serverChecked = avail.serverChecked;
+      }
+
       const dupErrors = [];
-      if (!avail.emailAvailable) {
-        applyEmailAvailability(email.toLowerCase(), false, avail.serverChecked);
+      if (!emailAvailable) {
+        applyEmailAvailability(cleanLowerEmail, false, serverChecked || emailFresh);
         dupErrors.push(completing
           ? "This Gmail address is already registered to another Wapas Mila account."
           : "This email / Gmail is already registered on Wapas Mila. Please log in instead.");
       }
-      if (!avail.mobileAvailable) {
-        applyMobileAvailability(mobile, false, avail.serverChecked);
+      if (!mobileAvailable) {
+        applyMobileAvailability(mobile, false, serverChecked || mobileFresh);
         dupErrors.push("This mobile number is already registered with another Wapas Mila account. Please use a different number.");
       }
       if (dupErrors.length) {
@@ -1292,9 +1309,9 @@ async function initSignup() {
         return notice(msg, dupErrors.join(" "), "error");
       }
 
-      if (!bootstrapVerified && !bootstrapError) {
+      if (!cities.length && !bootstrapVerified && !bootstrapError) {
         busy(submit, true, "Verifying city availability...");
-        await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 4500))]);
+        await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 2500))]);
       }
       if (bootstrapError && !cities.length) {
         busy(submit, false);
@@ -1343,13 +1360,11 @@ async function initSignup() {
 // =====================================================================
 async function initLogin() {
   initDailyAuthPhoto();
-  initLocationVpnGuard({ requireLocation: false }).catch(() => {});
+  setTimeout(() => initLocationVpnGuard({ requireLocation: false }).catch(() => {}), 900);
   const form = $("#loginForm"), msg = $("#msg"), btn = $("#submitBtn");
   const q = new URLSearchParams(location.search);
   if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
   if (q.get("logout")) notice(msg, "You have been logged out.", "info");
-
-  await A.consumeGoogleRedirect();
 
   form.addEventListener("submit", async e => {
     e.preventDefault(); msg.hidden = true;
@@ -1367,6 +1382,7 @@ async function initLogin() {
     finally { authBusy = false; busy(btn, false); }
   });
   $("#googleBtn").addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
+  A.consumeGoogleRedirect().catch(() => null);
 
   authReady.then(async signedIn => {
     if (!signedIn || authBusy || q.get("blocked") || q.get("logout")) return;

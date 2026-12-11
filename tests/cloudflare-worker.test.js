@@ -111,3 +111,26 @@ test("Worker serves private admin portal at /wm-ops-7x9k and blocks public admin
     assert.equal(fetchedAssetPath, scriptPath);
   }
 });
+
+test("Worker falls back to ephemeral in-memory rate limiting when RATE_LIMIT_HMAC_KEY is missing and reports clear unlock setup status", async () => {
+  const healthRes = await handleRequest(new Request("https://worker.local/api/health"), {
+    OWNER_EMAIL: "salmanghania32@gmail.com"
+  });
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.adminConfigured, false);
+  assert.equal(health.ownerEmailConfigured, true);
+  assert.equal(health.adminUnlockReady, false);
+
+  const notFoundApi = await handleRequest(new Request("https://worker.local/api/nonexistent-route"), {});
+  assert.equal(notFoundApi.status, 404);
+
+  const unlockRes = await handleRequest(new Request("https://worker.local/api/admin/unlock", {
+    method: "POST",
+    headers: { authorization: "Bearer fake-token", "content-type": "application/json" },
+    body: JSON.stringify({ idCard: "1234567890123", favoriteThing: "coffee" })
+  }), { OWNER_EMAIL: "salmanghania32@gmail.com" });
+  assert.equal(unlockRes.status, 503);
+  const unlockBody = await unlockRes.json();
+  assert.match(unlockBody.error, /FIREBASE_SERVICE_ACCOUNT_JSON/);
+});

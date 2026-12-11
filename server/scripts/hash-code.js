@@ -1,6 +1,6 @@
-// Run:  npm run hash-code
-// Asks for your private admin access code (typing is hidden) and prints the hash line for .env.
-// The code itself is never saved anywhere.
+// Run:  npm run hash-code        (or: npm run hash-code -- --pair)
+// Prints scrypt hash values for .env / Cloudflare Worker Secrets.
+// The raw values are never saved anywhere.
 import { hashCode } from "../codeHash.js";
 
 function askHidden(prompt) {
@@ -27,11 +27,35 @@ function askHidden(prompt) {
   });
 }
 
-const a = await askHidden("Type your private admin access code (hidden): ");
-if (a.length < 8) { console.log("\nPlease use at least 8 characters."); process.exit(1); }
-const b = await askHidden("Type it again to confirm (hidden): ");
-if (a !== b) { console.log("\nThe two entries do not match. Try again."); process.exit(1); }
+const usePair = process.argv.includes("--pair");
+if (usePair) {
+  const rawId = await askHidden("Type your ID Card Number (hidden, dashes optional): ");
+  const normalizedId = String(rawId || "").replace(/[\s-]+/g, "").trim();
+  if (normalizedId.length < 5) { console.log("\nID Card Number is too short."); process.exit(1); }
+  const rawIdConfirm = await askHidden("Confirm ID Card Number (hidden): ");
+  if (normalizedId !== String(rawIdConfirm || "").replace(/[\s-]+/g, "").trim()) {
+    console.log("\nThe two ID Card entries do not match. Try again."); process.exit(1);
+  }
 
-console.log("\nCopy this ENTIRE line into your .env file (replace the empty ADMIN_CODE_HASH= line):\n");
-console.log("ADMIN_CODE_HASH=" + hashCode(a));
-console.log("\nKeep your access code in a safe place. It cannot be recovered from the hash.\n");
+  const rawFav = await askHidden("Type your Favourite Thing (hidden): ");
+  const normalizedFav = String(rawFav || "").trim().toLowerCase();
+  if (normalizedFav.length < 2) { console.log("\nFavourite Thing is too short."); process.exit(1); }
+  const rawFavConfirm = await askHidden("Confirm Favourite Thing (hidden): ");
+  if (normalizedFav !== String(rawFavConfirm || "").trim().toLowerCase()) {
+    console.log("\nThe two Favourite Thing entries do not match. Try again."); process.exit(1);
+  }
+
+  console.log("\nCopy these TWO secrets into your .env or Cloudflare Worker Secrets:\n");
+  console.log("ADMIN_ID_CARD_HASH=" + hashCode(normalizedId));
+  console.log("ADMIN_FAV_THING_HASH=" + hashCode(normalizedFav));
+  console.log("\nKeep your private answers safe. They cannot be recovered from the hashes.\n");
+} else {
+  const a = await askHidden("Type your private admin access code (hidden): ");
+  if (a.length < 8) { console.log("\nPlease use at least 8 characters."); process.exit(1); }
+  const b = await askHidden("Type it again to confirm (hidden): ");
+  if (a !== b) { console.log("\nThe two entries do not match. Try again."); process.exit(1); }
+
+  console.log("\nCopy this ENTIRE line into your .env or Cloudflare Worker Secrets:\n");
+  console.log("ADMIN_CODE_HASH=" + hashCode(a));
+  console.log("\nTip: To generate ID Card + Favourite Thing hashes instead, run: npm run hash-code -- --pair\n");
+}

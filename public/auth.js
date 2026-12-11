@@ -86,14 +86,83 @@ export function withTimeout(promise, ms, message = "Request timed out. Please tr
   ]);
 }
 
-// ---------- Firestore reads ----------
-export async function getProfile(uid) {
-  const snap = await withTimeout(
+// ---------- Firestore reads + fast deduplication / handoff ----------
+const profileInFlight = new Map();
+const profileMemoryCache = new Map();
+const PROFILE_MEM_TTL_MS = 15 * 1000;
+const PROFILE_HINT_PREFIX = "wm_profile_hint_";
+const PROFILE_HINT_TTL_MS = 30 * 1000;
+
+export function saveProfileHint(uid, profile) {
+  if (!uid || !profile) return;
+  profileMemoryCache.set(uid, { savedAt: Date.now(), profile });
+  try {
+    sessionStorage.setItem(PROFILE_HINT_PREFIX + uid, JSON.stringify({ savedAt: Date.now(), profile }));
+  } catch { /* ignore storage errors */ }
+}
+
+export function peekProfileHint(uid) {
+  if (!uid) return null;
+  const mem = profileMemoryCache.get(uid);
+  if (mem && Date.now() - mem.savedAt <= PROFILE_HINT_TTL_MS) return mem.profile;
+  try {
+    const raw = sessionStorage.getItem(PROFILE_HINT_PREFIX + uid);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || Date.now() - parsed.savedAt > PROFILE_HINT_TTL_MS || !parsed.profile) {
+      sessionStorage.removeItem(PROFILE_HINT_PREFIX + uid);
+      return null;
+    }
+    return parsed.profile;
+  } catch {
+    return null;
+  }
+}
+
+export function invalidateProfileCache(uid) {
+  if (uid) {
+    profileInFlight.delete(uid);
+    profileMemoryCache.delete(uid);
+    try { sessionStorage.removeItem(PROFILE_HINT_PREFIX + uid); } catch { /* ignore */ }
+    return;
+  }
+  profileInFlight.clear();
+  profileMemoryCache.clear();
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith(PROFILE_HINT_PREFIX)) sessionStorage.removeItem(key);
+    }
+  } catch { /* ignore */ }
+}
+
+export async function getProfile(uid, { force = false } = {}) {
+  if (!uid) return null;
+  if (!force) {
+    const cached = profileMemoryCache.get(uid);
+    if (cached && Date.now() - cached.savedAt <= PROFILE_MEM_TTL_MS) {
+      return cached.profile;
+    }
+    if (profileInFlight.has(uid)) {
+      return profileInFlight.get(uid);
+    }
+  }
+  const req = withTimeout(
     getDoc(doc(db, "users", uid)),
     9000,
     "Could not verify your account status in time. Please check your connection and try again."
-  );
-  return snap.exists() ? snap.data() : null;
+  )
+    .then(snap => {
+      const data = snap.exists() ? snap.data() : null;
+      if (data) saveProfileHint(uid, data);
+      else profileMemoryCache.set(uid, { savedAt: Date.now(), profile: null });
+      return data;
+    })
+    .finally(() => {
+      if (profileInFlight.get(uid) === req) profileInFlight.delete(uid);
+    });
+  profileInFlight.set(uid, req);
+  return req;
 }
 
 export async function loadCities() {
@@ -106,7 +175,7 @@ export async function loadPublicSettings() {
 }
 
 const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v2";
-const SIGNUP_CACHE_TTL = 5 * 60 * 1000;
+const SIGNUP_CACHE_TTL = 30 * 60 * 1000;
 
 export function getSignupBootstrapCache() {
   try {
@@ -177,6 +246,9 @@ export async function checkRegistrationAvailability({ email = "", mobile = "" } 
     return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
   }
   try {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
+    }
     const headers = { "Content-Type": "application/json" };
     if (auth.currentUser) {
       const token = await auth.currentUser.getIdToken().catch(() => "");
@@ -188,7 +260,7 @@ export async function checkRegistrationAvailability({ email = "", mobile = "" } 
         headers,
         body: JSON.stringify(payload)
       }),
-      5000,
+      2500,
       ""
     );
     if (!res || !res.ok) {
@@ -224,9 +296,7 @@ export async function createProfile(user, data, provider, photoPath) {
   if (photoPath !== `profile-photos/${user.uid}/avatar.jpg`) {
     throw new Error("A valid profile photo is required.");
   }
-  const batch = writeBatch(db);
-  batch.set(doc(db, "phones", data.mobile), { uid: user.uid, createdAt: serverTimestamp() });
-  batch.set(doc(db, "users", user.uid), {
+  const userDoc = {
     uid: user.uid,
     fullName: data.fullName,
     email: user.email,
@@ -240,7 +310,10 @@ export async function createProfile(user, data, provider, photoPath) {
     provider,
     profilePhotoPath: photoPath,
     createdAt: serverTimestamp()
-  });
+  };
+  const batch = writeBatch(db);
+  batch.set(doc(db, "phones", data.mobile), { uid: user.uid, createdAt: serverTimestamp() });
+  batch.set(doc(db, "users", user.uid), userDoc);
   batch.set(doc(db, "profile_cards", user.uid), {
     uid: user.uid,
     displayName: data.fullName,
@@ -252,6 +325,7 @@ export async function createProfile(user, data, provider, photoPath) {
     12000,
     "Saving your profile took too long. Please check your connection and try again."
   );
+  saveProfileHint(user.uid, { ...userDoc, createdAt: { toMillis: () => Date.now() } });
 }
 
 // ---------- auth actions ----------
@@ -280,7 +354,7 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
   }
   await Promise.race([
     sendEmailVerification(cred.user).catch(() => {}),
-    new Promise(resolve => setTimeout(resolve, 450))
+    new Promise(resolve => setTimeout(resolve, 150))
   ]);
   return cred.user;
 }
@@ -315,7 +389,10 @@ export async function loginWithGoogle() {
 
 export const resetPassword = email => sendPasswordResetEmail(auth, email);
 export const resendVerification = user => sendEmailVerification(user);
-export const logout = () => signOut(auth);
+export const logout = () => {
+  invalidateProfileCache();
+  return signOut(auth);
+};
 
 // ---------- access rule used by every protected feature ----------
 export function canAccess(user, profile) {

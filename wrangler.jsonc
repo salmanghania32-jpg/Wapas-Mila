@@ -12,6 +12,13 @@
     "html_handling": "none",
     "run_worker_first": ["/api", "/api/*", "/wm-ops-7x9k", "/wm-ops-7x9k/*", "/wm-ops-7x9k.html", "/admin", "/admin/", "/admin.html", "/admin-portal", "/admin-portal/*", "/staff-portal", "/staff-portal/*"]
   },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "wapas-mila",
+    "FIREBASE_STORAGE_BUCKET": "wapas-mila.firebasestorage.app",
+    "OWNER_EMAIL": "salmanghania32@gmail.com",
+    "OWNER_NAME": "Salman Ghani",
+    "ADMIN_SESSION_MINUTES": "120"
+  },
   // Retries approval e-mails that failed or were waiting for e-mail setup (every 15 minutes).
   "triggers": {
     "crons": ["*/15 * * * *"]

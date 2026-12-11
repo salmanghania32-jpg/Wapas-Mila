@@ -72,14 +72,41 @@ async function compressPhoto(file) {
   }
 }
 
+const compressedBlobCache = new WeakMap();
+let storageWarmPromise = null;
+
+export function warmProfilePhotoStorage() {
+  if (!storageWarmPromise) {
+    storageWarmPromise = getFirebaseStorage().catch(() => {
+      storageWarmPromise = null;
+      return null;
+    });
+  }
+  return storageWarmPromise;
+}
+
+export function precompressProfilePhoto(file) {
+  if (!file) return Promise.resolve(null);
+  const cached = compressedBlobCache.get(file);
+  if (cached) return cached;
+  const promise = compressPhoto(file).catch(err => {
+    compressedBlobCache.delete(file);
+    throw err;
+  });
+  compressedBlobCache.set(file, promise);
+  return promise;
+}
+
 export async function uploadProfilePhoto(user, file) {
   if (!user?.uid) throw new Error("Sign in before uploading a profile photo.");
-  const blob = await compressPhoto(file);
-  const storage = await withTimeout(
-    getFirebaseStorage(),
-    8000,
-    "Storage service took too long to connect. Please try again."
-  );
+  const [blob, storage] = await Promise.all([
+    precompressProfilePhoto(file),
+    withTimeout(
+      warmProfilePhotoStorage().then(s => s || getFirebaseStorage()),
+      8000,
+      "Storage service took too long to connect. Please try again."
+    )
+  ]);
   const photoRef = ref(storage, `profile-photos/${user.uid}/avatar.jpg`);
   await withTimeout(
     uploadBytes(photoRef, blob, { contentType: "image/jpeg" }),
