@@ -102,9 +102,17 @@
     const h = curtain.clientHeight || window.innerHeight;
     ctx.clearRect(0, 0, w, h);
 
-    const cx = w * 0.5;
-    const cy = h * (w < 640 ? 0.41 : 0.43);
-    const scale = Math.min(w, h) / 680;
+    let cx = w * 0.5;
+    let cy = h * (w < 640 ? 0.36 : 0.38);
+    if (medallion) {
+      const cRect = curtain.getBoundingClientRect();
+      const mRect = medallion.getBoundingClientRect();
+      if (mRect.width > 0 && cRect.width > 0) {
+        cx = (mRect.left - cRect.left) + mRect.width * 0.5;
+        cy = (mRect.top - cRect.top) + mRect.height * 0.5;
+      }
+    }
+    const scale = Math.max(0.56, Math.min(1.1, Math.min(w, h) / 680));
     const t = now * 0.001;
     const focal = 520;
 
