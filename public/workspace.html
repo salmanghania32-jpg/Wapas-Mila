@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
-<link rel="stylesheet" href="workspace.css?v=7">
+<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="workspace.css?v=8">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -208,7 +208,10 @@
               <div class="chat-head">
                 <button class="wbtn ghost small chat-back" id="chatBack" type="button">&larr; Back</button>
                 <span class="ws-avatar" id="chatAvatar"></span>
-                <div class="grow"><b id="chatName"></b><small id="chatSub"></small></div>
+                <div class="grow">
+                  <div class="chat-head-title-row"><b id="chatName"></b><span class="chat-city-badge" id="chatCityBadge" hidden></span></div>
+                  <small id="chatSub"></small>
+                </div>
                 <div class="chat-head-actions">
                   <a class="wbtn ghost small" id="chatPostLink" href="#" hidden>View Item</a>
                   <button class="wbtn small" id="confirmReturnBtn" type="button" hidden>Confirm Return</button>
@@ -297,10 +300,17 @@
               <div class="ws-field"><label for="accAlias">Public Display Alias (optional)</label><input id="accAlias" maxlength="50" placeholder="Optional nickname shown on chat/hero"></div>
               <div class="ws-field"><label for="accEmail">Account Email</label><input id="accEmail" readonly></div>
               <div class="ws-field"><label for="accMobile">Mobile Number</label><input id="accMobile" readonly></div>
-              <div class="ws-field"><label for="accCity">Active City</label><select id="accCity"></select></div>
+              <div class="ws-field"><label for="accCity">Registered City</label><select id="accCity"></select></div>
               <div class="ws-field"><label for="accStatus">Account Status</label><input id="accStatus" readonly></div>
               <div class="ws-field"><label for="accProvider">Sign-In Method</label><input id="accProvider" readonly></div>
               <div class="ws-field"><label for="accJoined">Member Since</label><input id="accJoined" readonly></div>
+              <div class="ws-field" style="grid-column:1 / -1">
+                <label for="accDetectedLocation">Live Detected Location</label>
+                <div class="ws-loc-refresh-wrap">
+                  <input id="accDetectedLocation" readonly style="flex:1;min-width:220px">
+                  <button class="wbtn ghost small" id="accRefreshLocBtn" type="button">Refresh Live Location</button>
+                </div>
+              </div>
             </div>
             <div class="ws-actions" style="margin-top:16px">
               <button class="wbtn" type="submit" id="accSaveBtn">Save Account Changes</button>
@@ -435,6 +445,6 @@
   </div>
 </dialog>
 
-<script type="module" src="workspace.js?v=8"></script>
+<script type="module" src="workspace.js?v=9"></script>
 </body>
 </html>

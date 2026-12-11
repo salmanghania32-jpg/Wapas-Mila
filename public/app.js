@@ -4,7 +4,8 @@ import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import * as A from "./auth.js";
 import { COUNTRY } from "./cities.js";
-import { WELCOME_PHOTOS, getDailyWelcomeIndex, getDailyWelcomePhoto } from "./welcome-photos.js";
+import { WELCOME_PHOTOS, getDailyWelcomeIndex, getDailyWelcomePhoto, welcomeSrcset } from "./welcome-photos.js";
+import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -131,7 +132,16 @@ function updateHomeAuthViews(user, profile, isAdm) {
     primaryLabel = "Verify Email & Continue";
     if (sideLogin) { sideLogin.href = "profile.html"; sideLogin.querySelector("span").textContent = "Verify Email"; }
     if (sideSignup) sideSignup.hidden = true;
-  } else if (profile.status === "REJECTED" || profile.status === "BLOCKED") {
+  } else if (profile.status === "BLOCKED") {
+    title = "Account Blocked — Appeal Available";
+    subtitle = profile.blockReason || "Your account was blocked due to moderation warnings. Submit an appeal for Admin review.";
+    badgeClass = "badge-BLOCKED";
+    badgeLabel = "BLOCKED";
+    primaryHref = "pending.html";
+    primaryLabel = "Submit Appeal";
+    if (sideLogin) { sideLogin.href = "pending.html"; sideLogin.querySelector("span").textContent = "Submit Appeal"; }
+    if (sideSignup) { sideSignup.hidden = true; }
+  } else if (profile.status === "REJECTED") {
     title = `Account ${profile.status}`;
     subtitle = profile.rejectionReason || A.STATUS_MESSAGES[profile.status] || "Contact Admin for assistance.";
     badgeClass = `badge-${profile.status}`;
@@ -291,7 +301,7 @@ function safeNextTarget(raw) {
   } catch { /* ignore */ }
   return "";
 }
-async function afterLogin(user, msgEl) {
+async function afterLogin(user, msgEl, options = {}) {
   const { profile, error } = await fetchProfileSafe(user.uid);
   if (error) {
     notice(msgEl, A.friendlyError(error), "error");
@@ -305,11 +315,19 @@ async function afterLogin(user, msgEl) {
     location.replace("signup.html?complete=1");
     return;
   }
-  if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
+  if (profile.status === "BLOCKED") {
+    location.replace("pending.html");
+    return;
+  }
+  if (profile.status === "REJECTED") {
     const detail = profile.rejectionReason ? ` Reason: ${profile.rejectionReason}` : "";
     notice(msgEl, `${A.STATUS_MESSAGES[profile.status]}${detail}`, "error");
     await A.logout();
     return;
+  }
+  if (options.fromSignup && msgEl) {
+    notice(msgEl, "This Gmail account is already registered on Wapas Mila. Opening your existing account...", "info");
+    await new Promise(resolve => setTimeout(resolve, 700));
   }
   if (profile.status === "PENDING") { location.replace("pending.html"); return; }
   const nextTarget = safeNextTarget(new URLSearchParams(location.search).get("next"));
@@ -320,14 +338,14 @@ async function afterLogin(user, msgEl) {
   location.replace("profile.html");
 }
 let authBusy = false;
-async function googleLogin(msgEl, btn) {
+async function googleLogin(msgEl, btn, options = {}) {
   if (authBusy) return;
   authBusy = true;
   try {
     busy(btn, true, "Connecting to Google...");
     const u = await A.loginWithGoogle();
     if (!u) return;
-    await afterLogin(u, msgEl);
+    await afterLogin(u, msgEl, { fromSignup: page === "signup", ...options });
   }
   catch (e) {
     console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(e));
@@ -490,9 +508,25 @@ function initDailyHeroShowcase() {
   const showcaseEl = $("#heroShowcase");
   if (!img || !WELCOME_PHOTOS.length) return;
 
-  let activeIndex = getDailyWelcomeIndex();
-  const dailyIndex = activeIndex;
+  let dailyIndex = getDailyWelcomeIndex();
+  let activeIndex = dailyIndex;
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const preloadedUrls = new Set();
+
+  const warmScene = item => {
+    if (!item) return Promise.resolve();
+    const preferred = window.innerWidth <= 900 ? (item.src640 || item.src) : item.src;
+    if (preloadedUrls.has(preferred)) return Promise.resolve();
+    return new Promise(resolve => {
+      const loader = new Image();
+      loader.referrerPolicy = "no-referrer";
+      loader.onload = () => { preloadedUrls.add(preferred); resolve(); };
+      loader.onerror = resolve;
+      loader.srcset = welcomeSrcset(item);
+      loader.sizes = "(max-width: 900px) 94vw, 600px";
+      loader.src = preferred;
+    });
+  };
 
   const renderDots = () => {
     if (!dotsWrap) return;
@@ -509,40 +543,78 @@ function initDailyHeroShowcase() {
     });
   };
 
+  let swapSeq = 0;
   let swapTimer = null;
-  const showScene = (idx, immediate = false) => {
-    activeIndex = ((idx % WELCOME_PHOTOS.length) + WELCOME_PHOTOS.length) % WELCOME_PHOTOS.length;
-    const item = WELCOME_PHOTOS[activeIndex];
+  const applyTextAndImage = (idx, item) => {
     if (dotsWrap) {
       dotsWrap.querySelectorAll(".hero-slide-dot").forEach((dot, i) => {
-        dot.setAttribute("aria-selected", i === activeIndex ? "true" : "false");
+        dot.setAttribute("aria-selected", i === idx ? "true" : "false");
       });
     }
     if (labelEl) {
-      labelEl.textContent = activeIndex === dailyIndex
+      labelEl.textContent = idx === dailyIndex
         ? "Today’s Welcome Scene"
-        : `Welcome Scene ${activeIndex + 1} of ${WELCOME_PHOTOS.length}`;
+        : `Welcome Scene ${idx + 1} of ${WELCOME_PHOTOS.length}`;
     }
     if (noteTitle) noteTitle.textContent = item.title;
     if (noteSubtitle) noteSubtitle.textContent = item.subtitle;
     if (captionEl) captionEl.textContent = `Demo Spotlight: ${item.title} — ${item.subtitle}.`;
 
-    if (immediate || reducedMotion) {
-      img.src = item.src;
+    const srcset = welcomeSrcset(item);
+    const targetSrc = window.innerWidth <= 900 ? (item.src640 || item.src) : item.src;
+    if (img.dataset.sceneIdx !== String(idx)) {
+      img.srcset = srcset;
+      img.sizes = "(max-width: 900px) 94vw, 600px";
+      img.src = targetSrc;
       img.alt = item.alt;
+      img.dataset.sceneIdx = String(idx);
+    }
+  };
+
+  const showScene = (idx, immediate = false) => {
+    activeIndex = ((idx % WELCOME_PHOTOS.length) + WELCOME_PHOTOS.length) % WELCOME_PHOTOS.length;
+    const item = WELCOME_PHOTOS[activeIndex];
+    const seq = ++swapSeq;
+
+    if (immediate || reducedMotion) {
+      applyTextAndImage(activeIndex, item);
       return;
     }
     clearTimeout(swapTimer);
-    img.classList.add("is-fading");
-    swapTimer = setTimeout(() => {
-      img.src = item.src;
-      img.alt = item.alt;
-      requestAnimationFrame(() => img.classList.remove("is-fading"));
-    }, 170);
+    warmScene(item).then(() => {
+      if (seq !== swapSeq) return;
+      img.classList.add("is-fading");
+      swapTimer = setTimeout(() => {
+        if (seq !== swapSeq) return;
+        applyTextAndImage(activeIndex, item);
+        requestAnimationFrame(() => img.classList.remove("is-fading"));
+      }, 140);
+    });
   };
 
   renderDots();
-  showScene(activeIndex, true);
+  applyTextAndImage(activeIndex, WELCOME_PHOTOS[activeIndex]);
+
+  const scheduleWarmRemaining = () => {
+    const run = () => {
+      WELCOME_PHOTOS.forEach((item, idx) => {
+        if (idx !== activeIndex) warmScene(item);
+      });
+    };
+    if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 1500 });
+    else setTimeout(run, 350);
+  };
+  if (img.complete) scheduleWarmRemaining();
+  else img.addEventListener("load", scheduleWarmRemaining, { once: true });
+
+  const syncIfNewDay = () => {
+    const nextDaily = getDailyWelcomeIndex();
+    if (nextDaily !== dailyIndex) {
+      dailyIndex = nextDaily;
+      showScene(dailyIndex, true);
+    }
+  };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) syncIfNewDay(); });
 
   prevBtn?.addEventListener("click", () => showScene(activeIndex - 1));
   nextBtn?.addEventListener("click", () => showScene(activeIndex + 1));
@@ -554,6 +626,7 @@ function initDailyHeroShowcase() {
     showcaseEl?.addEventListener("focusin", () => { paused = true; });
     showcaseEl?.addEventListener("focusout", () => { paused = false; });
     setInterval(() => {
+      syncIfNewDay();
       if (!paused && !document.hidden) showScene(activeIndex + 1);
     }, 6500);
   }
@@ -562,13 +635,19 @@ function initDailyHeroShowcase() {
 function initDailyAuthPhoto() {
   const img = $("#authWelcomeImg");
   if (!img) return;
-  const daily = getDailyWelcomePhoto();
-  const titleEl = $("#authPhotoTitle");
-  const subtitleEl = $("#authPhotoSubtitle");
-  img.src = daily.src;
-  img.alt = daily.alt;
-  if (titleEl) titleEl.textContent = daily.title;
-  if (subtitleEl) subtitleEl.textContent = daily.subtitle;
+  const apply = () => {
+    const daily = getDailyWelcomePhoto();
+    const titleEl = $("#authPhotoTitle");
+    const subtitleEl = $("#authPhotoSubtitle");
+    img.srcset = welcomeSrcset(daily);
+    img.sizes = "(max-width: 900px) 100vw, 520px";
+    img.src = window.innerWidth <= 900 ? (daily.src640 || daily.src) : daily.src;
+    img.alt = daily.alt;
+    if (titleEl) titleEl.textContent = daily.title;
+    if (subtitleEl) subtitleEl.textContent = daily.subtitle;
+  };
+  apply();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) apply(); });
 }
 
 function initScrollReveal() {
@@ -596,6 +675,7 @@ function initScrollReveal() {
 async function initHome() {
   initDailyHeroShowcase();
   initScrollReveal();
+  initLocationVpnGuard({ requireLocation: false }).catch(() => {});
   const box = $("#cityList");
   const recentGrid = $("#recentItemsGrid");
   const storiesGrid = $("#returnStoriesGrid");
@@ -765,6 +845,7 @@ async function initHome() {
 // =====================================================================
 async function initSignup() {
   initDailyAuthPhoto();
+  initLocationVpnGuard({ requireLocation: false }).catch(() => {});
   const form = $("#signupForm"), msg = $("#msg"), submit = $("#submitBtn");
   const completing = new URLSearchParams(location.search).get("complete") === "1";
   const countrySel = $("#country"), provSel = $("#province"), citySel = $("#city");
@@ -779,6 +860,9 @@ async function initSignup() {
 
   await A.consumeGoogleRedirect();
 
+  const emailEl = $("#email"), emailHint = $("#emailHint");
+  const mobileEl = $("#mobile"), mobileHint = $("#mobileHint");
+
   if (completing) {
     user = await authReady;
     if (!user) { location.replace("login.html"); return; }
@@ -787,18 +871,65 @@ async function initSignup() {
       notice(msg, A.friendlyError(error), "error");
       return;
     }
-    if (existingProfile) { await afterLogin(user, msg); return; }
+    if (existingProfile) { await afterLogin(user, msg, { fromSignup: true }); return; }
     document.querySelectorAll(".pw-only").forEach(e => e.remove());
+    const firstStepLabel = document.querySelector(".auth-flow-steps li:first-child strong");
+    if (firstStepLabel) firstStepLabel.textContent = "Complete Profile";
     $("#pageTitle").textContent = "Complete your profile";
-    $("#pageSub").textContent = "Signed in with Google. Add your mobile number, city & photo to enter your Pending Approval page.";
-    $("#email").value = user.email || ""; $("#email").readOnly = true;
+    $("#pageSub").textContent = "Signed in with Google. Add your profile picture, mobile number, country, province & city to enter your Pending Approval page.";
+    emailEl.value = user.email || "";
+    emailEl.readOnly = true;
     $("#fullName").value = user.displayName || "";
+    if (emailHint) {
+      emailHint.textContent = "Linked with your Google account above (one Wapas Mila account per Gmail).";
+      emailHint.style.color = "#15803D";
+    }
+    const gBanner = $("#googleAccountBanner");
+    if (gBanner) {
+      const gName = $("#googleAccountName");
+      const gEmail = $("#googleAccountEmail");
+      const gInit = $("#googleAccountInitial");
+      const gPhoto = $("#googleAccountPhoto");
+      const gSwitch = $("#switchGoogleAccountBtn");
+      if (gName) gName.textContent = user.displayName || "Google Account";
+      if (gEmail) gEmail.textContent = user.email || "";
+      if (gInit) gInit.textContent = (user.displayName || user.email || "G").trim().charAt(0).toUpperCase();
+      if (gPhoto && user.photoURL) {
+        gPhoto.src = user.photoURL;
+        gPhoto.hidden = false;
+        if (gInit) gInit.hidden = true;
+        gPhoto.addEventListener("error", () => {
+          gPhoto.hidden = true;
+          if (gInit) gInit.hidden = false;
+        }, { once: true });
+      }
+      gBanner.hidden = false;
+      gSwitch?.addEventListener("click", async () => {
+        busy(gSwitch, true, "Switching...");
+        await A.logout().catch(() => {});
+        location.replace("signup.html");
+      });
+    }
     $("#googleBlock").remove();
     submit.textContent = "Finish & Go to Pending Page →";
+
+    if (user.email) {
+      A.checkRegistrationAvailability({ email: user.email }).then(avail => {
+        if (!avail.emailAvailable) {
+          emailEl.setAttribute("aria-invalid", "true");
+          if (emailHint) {
+            emailHint.textContent = "This Gmail address is already registered to another Wapas Mila account.";
+            emailHint.style.color = "#B91C1C";
+          }
+          notice(msg, "This Gmail address is already registered to another Wapas Mila account. Use another Google account or log in instead.", "error");
+          submit.disabled = true;
+        }
+      });
+    }
   } else {
-    $("#googleBtn")?.addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
+    $("#googleBtn")?.addEventListener("click", () => googleLogin(msg, $("#googleBtn"), { fromSignup: true }));
     authReady.then(async signedIn => {
-      if (!signedIn || signupInFlight) return;
+      if (!signedIn || authBusy || signupInFlight) return;
       const { profile: existingProfile, error } = await fetchProfileSafe(signedIn.uid);
       if (error) {
         notice(msg, A.friendlyError(error), "error");
@@ -807,7 +938,7 @@ async function initSignup() {
       if (!existingProfile && !(await isAdminAccount(signedIn, null))) {
         location.replace("signup.html?complete=1");
       } else if (existingProfile) {
-        await afterLogin(signedIn, msg);
+        await afterLogin(signedIn, msg, { fromSignup: true });
       }
     });
   }
@@ -920,13 +1051,154 @@ async function initSignup() {
   });
   confirmEl?.addEventListener("input", updateConfirmHint);
 
-  const mobileEl = $("#mobile"), mobileHint = $("#mobileHint");
+  let emailCheckTimer = null, emailCheckSeq = 0, lastCheckedEmail = "", lastEmailAvailable = true;
+  let mobileCheckTimer = null, mobileCheckSeq = 0, lastCheckedMobile = "", lastMobileAvailable = true;
+
+  const applyEmailAvailability = (cleanEmail, available, serverChecked) => {
+    lastCheckedEmail = cleanEmail;
+    lastEmailAvailable = available;
+    if (!available) {
+      emailEl?.setAttribute("aria-invalid", "true");
+      if (emailHint) {
+        emailHint.textContent = "This email / Gmail is already registered on Wapas Mila. Please log in instead.";
+        emailHint.style.color = "#B91C1C";
+      }
+      return;
+    }
+    emailEl?.removeAttribute("aria-invalid");
+    if (emailHint) {
+      emailHint.textContent = serverChecked
+        ? "Email / Gmail is available for a new account."
+        : "One Wapas Mila account per email / Gmail address.";
+      emailHint.style.color = serverChecked ? "#15803D" : "";
+    }
+  };
+
+  const applyMobileAvailability = (normalized, available, serverChecked) => {
+    lastCheckedMobile = normalized;
+    lastMobileAvailable = available;
+    if (!available) {
+      mobileEl?.setAttribute("aria-invalid", "true");
+      if (mobileHint) {
+        mobileHint.textContent = "This mobile number is already registered with another account. Use a different number.";
+        mobileHint.style.color = "#B91C1C";
+      }
+      return;
+    }
+    mobileEl?.removeAttribute("aria-invalid");
+    if (mobileHint) {
+      mobileHint.textContent = serverChecked
+        ? "Pakistani mobile number is valid & available."
+        : "Valid Pakistani mobile number.";
+      mobileHint.style.color = "#15803D";
+    }
+  };
+
+  const runEmailCheck = async (rawVal = emailEl?.value) => {
+    if (!emailEl || emailEl.readOnly) return true;
+    const cleanEmail = String(rawVal || "").trim().toLowerCase();
+    if (!A.isEmail(cleanEmail)) return true;
+    if (cleanEmail === lastCheckedEmail) {
+      applyEmailAvailability(cleanEmail, lastEmailAvailable, true);
+      return lastEmailAvailable;
+    }
+    const seq = ++emailCheckSeq;
+    if (emailHint) {
+      emailHint.textContent = "Checking email availability...";
+      emailHint.style.color = "";
+    }
+    const res = await A.checkRegistrationAvailability({ email: cleanEmail });
+    if (seq !== emailCheckSeq) return lastEmailAvailable;
+    if (res.serverChecked) {
+      applyEmailAvailability(cleanEmail, res.emailAvailable, true);
+    } else if (emailHint) {
+      emailEl.removeAttribute("aria-invalid");
+      emailHint.textContent = "One Wapas Mila account per email / Gmail address.";
+      emailHint.style.color = "";
+    }
+    return res.emailAvailable;
+  };
+
+  const runMobileCheck = async (rawVal = mobileEl?.value) => {
+    if (!mobileEl) return true;
+    const normalized = A.normalizePkMobile(rawVal);
+    if (!normalized) return true;
+    if (normalized === lastCheckedMobile) {
+      applyMobileAvailability(normalized, lastMobileAvailable, true);
+      return lastMobileAvailable;
+    }
+    const seq = ++mobileCheckSeq;
+    if (mobileHint) {
+      mobileHint.textContent = "Checking mobile number availability...";
+      mobileHint.style.color = "";
+    }
+    const res = await A.checkRegistrationAvailability({ mobile: normalized });
+    if (seq !== mobileCheckSeq) return lastMobileAvailable;
+    applyMobileAvailability(normalized, res.mobileAvailable, res.serverChecked);
+    return res.mobileAvailable;
+  };
+
+  if (!completing && emailEl) {
+    emailEl.addEventListener("input", () => {
+      clearTimeout(emailCheckTimer);
+      emailCheckSeq++;
+      const cleanEmail = emailEl.value.trim().toLowerCase();
+      emailEl.removeAttribute("aria-invalid");
+      if (!cleanEmail) {
+        lastCheckedEmail = "";
+        if (emailHint) {
+          emailHint.textContent = "One Wapas Mila account per email / Gmail address.";
+          emailHint.style.color = "";
+        }
+        return;
+      }
+      if (!A.isEmail(cleanEmail)) {
+        if (emailHint) {
+          emailHint.textContent = "Enter a valid email or Gmail address.";
+          emailHint.style.color = "#B45309";
+        }
+        return;
+      }
+      if (cleanEmail === lastCheckedEmail) {
+        applyEmailAvailability(cleanEmail, lastEmailAvailable, true);
+        return;
+      }
+      emailCheckTimer = setTimeout(() => { runEmailCheck(cleanEmail); }, 480);
+    });
+    emailEl.addEventListener("blur", () => {
+      clearTimeout(emailCheckTimer);
+      runEmailCheck();
+    });
+  }
+
   mobileEl?.addEventListener("input", () => {
+    clearTimeout(mobileCheckTimer);
+    mobileCheckSeq++;
+    mobileEl.removeAttribute("aria-invalid");
     if (!mobileHint) return;
-    if (!mobileEl.value.trim()) { mobileHint.textContent = "Pakistani mobile number only."; mobileHint.style.color = ""; return; }
-    const ok = Boolean(A.normalizePkMobile(mobileEl.value));
-    mobileHint.textContent = ok ? "Valid Pakistani mobile number" : "Use format 0300 1234567 or +92 300 1234567";
-    mobileHint.style.color = ok ? "#15803D" : "#B45309";
+    if (!mobileEl.value.trim()) {
+      lastCheckedMobile = "";
+      mobileHint.textContent = "One account per Pakistani mobile number.";
+      mobileHint.style.color = "";
+      return;
+    }
+    const normalized = A.normalizePkMobile(mobileEl.value);
+    if (!normalized) {
+      mobileHint.textContent = "Use format 0300 1234567 or +92 300 1234567";
+      mobileHint.style.color = "#B45309";
+      return;
+    }
+    if (normalized === lastCheckedMobile) {
+      applyMobileAvailability(normalized, lastMobileAvailable, true);
+      return;
+    }
+    mobileHint.textContent = "Checking Pakistani mobile number...";
+    mobileHint.style.color = "";
+    mobileCheckTimer = setTimeout(() => { runMobileCheck(mobileEl.value); }, 450);
+  });
+  mobileEl?.addEventListener("blur", () => {
+    clearTimeout(mobileCheckTimer);
+    runMobileCheck();
   });
 
   form.addEventListener("submit", async e => {
@@ -935,8 +1207,8 @@ async function initSignup() {
     msg.hidden = true;
 
     const fullName = $("#fullName").value.replace(/\s+/g, " ").trim();
-    const email = $("#email").value.trim();
-    const mobile = A.normalizePkMobile($("#mobile").value);
+    const email = (completing ? (user?.email || emailEl.value) : emailEl.value).trim();
+    const mobile = A.normalizePkMobile(mobileEl.value);
     const cityId = citySel.value;
     const photoFile = photoInput.files[0];
 
@@ -958,6 +1230,24 @@ async function initSignup() {
 
     signupInFlight = true;
     try {
+      busy(submit, true, "Checking Gmail & mobile availability...");
+      const avail = await A.checkRegistrationAvailability({ email, mobile });
+      const dupErrors = [];
+      if (!avail.emailAvailable) {
+        applyEmailAvailability(email.toLowerCase(), false, avail.serverChecked);
+        dupErrors.push(completing
+          ? "This Gmail address is already registered to another Wapas Mila account."
+          : "This email / Gmail is already registered on Wapas Mila. Please log in instead.");
+      }
+      if (!avail.mobileAvailable) {
+        applyMobileAvailability(mobile, false, avail.serverChecked);
+        dupErrors.push("This mobile number is already registered with another Wapas Mila account. Please use a different number.");
+      }
+      if (dupErrors.length) {
+        busy(submit, false);
+        return notice(msg, dupErrors.join(" "), "error");
+      }
+
       if (!bootstrapVerified && !bootstrapError) {
         busy(submit, true, "Verifying city availability...");
         await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 4500))]);
@@ -1009,6 +1299,7 @@ async function initSignup() {
 // =====================================================================
 async function initLogin() {
   initDailyAuthPhoto();
+  initLocationVpnGuard({ requireLocation: false }).catch(() => {});
   const form = $("#loginForm"), msg = $("#msg"), btn = $("#submitBtn");
   const q = new URLSearchParams(location.search);
   if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
@@ -1046,7 +1337,7 @@ async function initLogin() {
         return;
       }
       location.replace("signup.html?complete=1");
-    } else if (p.status === "PENDING") {
+    } else if (p.status === "PENDING" || p.status === "BLOCKED") {
       location.replace("pending.html");
     } else if (p.status === "APPROVED" && signedIn.emailVerified) {
       const nextTarget = safeNextTarget(q.get("next"));
@@ -1082,8 +1373,7 @@ async function initProfile() {
     return;
   }
   if (!profile) { location.href = "signup.html?complete=1"; return; }
-  if (profile.status === "BLOCKED") { await A.logout(); location.href = "login.html?blocked=1"; return; }
-  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+  if (profile.status === "BLOCKED" || profile.status === "PENDING") { location.replace("pending.html"); return; }
 
   $("#loading").hidden = true; box.hidden = false;
   $("#pName").textContent = profile.fullName;
@@ -1141,10 +1431,36 @@ async function initProfile() {
   const fields = {
     dEmail: user.email, dMobile: A.formatMobile(profile.mobile) || "-",
     dCity: `${profile.cityName}, ${profile.province}, ${profile.country}`,
+    dDetectedLocation: formatDetectedLocation(profile.detectedLocation || getCachedLocation()),
     dEmailVerified: user.emailVerified ? "Verified" : "Not verified yet",
     dJoined: profile.createdAt?.toDate ? profile.createdAt.toDate().toLocaleDateString() : "-"
   };
-  for (const [id, v] of Object.entries(fields)) $("#" + id).textContent = v;
+  for (const [id, v] of Object.entries(fields)) {
+    const target = $("#" + id);
+    if (target) target.textContent = v;
+  }
+
+  const updateDetectedEl = loc => {
+    const el = $("#dDetectedLocation");
+    if (el && loc) el.textContent = formatDetectedLocation(loc);
+  };
+  initLocationVpnGuard({
+    requireLocation: true,
+    onUpdate: res => { if (res?.location) updateDetectedEl(res.location); }
+  }).catch(() => {});
+  $("#refreshLocationBtn")?.addEventListener("click", async () => {
+    const btn = $("#refreshLocationBtn");
+    busy(btn, true, "Detecting...");
+    try {
+      const res = await refreshLocationVerification({ requireLocation: true });
+      if (res?.location) {
+        updateDetectedEl(res.location);
+        notice(msg, `Live location updated: ${formatDetectedLocation(res.location)}`, "success");
+      }
+    } finally {
+      busy(btn, false);
+    }
+  });
 
   if (!user.emailVerified) {
     const warn = $("#verifyBox"); warn.hidden = false;

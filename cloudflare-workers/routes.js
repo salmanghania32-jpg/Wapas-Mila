@@ -21,8 +21,13 @@ import {
   buildMemberReturnedItem,
   canMarkReturned,
   classifyEmailHttpFailure,
+  detectProhibitedShare,
   emailDeliveryId,
   evaluateReviewEligibility,
+  evaluateVpnSignals,
+  extractAsciiAndPdfStrings,
+  extractPdfInspectableText,
+  findNearestPakistanCity,
   heroSummary,
   isReturnedPost,
   itemSnapshotFrom,
@@ -118,15 +123,7 @@ function routeParams(pathname, route) {
 }
 
 function contentViolation(value) {
-  const normalized = String(value || "").toLowerCase()
-    .replace(/[^a-z0-9]/g, "")
-    .replace(/zero/g, "0").replace(/one/g, "1").replace(/two/g, "2").replace(/three/g, "3")
-    .replace(/four/g, "4").replace(/five/g, "5").replace(/six/g, "6").replace(/seven/g, "7")
-    .replace(/eight/g, "8").replace(/nine/g, "9");
-  return /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(value)
-    || /(?:\+?92|0)?3\d{9}|(?:0092)?3\d{9}/.test(normalized)
-    || /\b(whatsapp|telegram|whats app|telegramm|snapchat|instagram)\b/i.test(value)
-    || /\b(call me|contact me|message me|text me|dm me|phone number|my number)\b/i.test(value);
+  return detectProhibitedShare(value).blocked;
 }
 
 function suspiciousContent(value) {
@@ -135,6 +132,195 @@ function suspiciousContent(value) {
     || /\b(stupid|idiot|harass|abuse|bitch|bastard)\b/.test(content)
     || /\b(advance fee|pay.*fee|urgent payment|gift card|crypto|western union|cod.*payment)\b/.test(content)
     || /\b(https?:\/\/|bit\.ly|tinyurl|t\.me|wa\.me)\b/.test(content);
+}
+
+function validateAttachmentSignatureWorker(bytes, contentType) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 5) return false;
+  if (contentType === "application/pdf") {
+    return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+  }
+  return validImageSignature(bytes, contentType);
+}
+
+async function inflateDeflateBytes(slice) {
+  if (typeof DecompressionStream === "undefined") return null;
+  const stream = new Blob([slice]).stream().pipeThrough(new DecompressionStream("deflate"));
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value && value.length) {
+        chunks.push(value);
+        total += value.length;
+      }
+    }
+  } catch (err) {
+    if (!total) throw err;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+function bytesToBase64Worker(bytes) {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function inspectAttachmentBytesWorker({ bytes, contentType, env }) {
+  if (!validateAttachmentSignatureWorker(bytes, contentType)) {
+    return { valid: false, error: "File contents do not match the selected attachment format." };
+  }
+  const isPdf = contentType === "application/pdf";
+  const extracted = isPdf
+    ? await extractPdfInspectableText(bytes, inflateDeflateBytes)
+    : extractAsciiAndPdfStrings(bytes);
+  const textMatch = detectProhibitedShare(extracted);
+  if (textMatch.blocked) {
+    return {
+      valid: true,
+      violation: true,
+      reasons: textMatch.reasons,
+      scanStatus: "VIOLATION_BLOCKED",
+      summary: `Prohibited ${textMatch.reasons.join(" and ")} detected in uploaded ${isPdf ? "PDF" : "file"}.`
+    };
+  }
+
+  const apiKey = String(env?.GEMINI_API_KEY || "").trim();
+  const shouldInspectMultimodal = Boolean(apiKey) && bytes.length <= 6 * 1024 * 1024
+    && (!isPdf || extracted.trim().length < 240);
+  if (shouldInspectMultimodal) {
+    try {
+      const geminiRes = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+          "User-Agent": "aistudio-build"
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: "Inspect this uploaded Lost & Found chat file carefully. Detect whether it shows or embeds ANY phone/mobile/WhatsApp/Telegram number (including digits written in English, Urdu, spaces, or images), email address, or external website URL/link/QR target. Return strict JSON."
+                },
+                {
+                  inlineData: {
+                    mimeType: contentType,
+                    data: bytesToBase64Worker(bytes)
+                  }
+                }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                containsPhoneOrContact: { type: "BOOLEAN" },
+                containsExternalLink: { type: "BOOLEAN" },
+                detectedReason: { type: "STRING" }
+              },
+              required: ["containsPhoneOrContact", "containsExternalLink", "detectedReason"]
+            }
+          }
+        })
+      });
+      if (geminiRes.ok) {
+        const geminiPayload = await geminiRes.json().catch(() => ({}));
+        const parsed = JSON.parse(geminiPayload?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+        if (parsed.containsPhoneOrContact || parsed.containsExternalLink) {
+          const reasons = [];
+          if (parsed.containsPhoneOrContact) reasons.push("phone number / contact info");
+          if (parsed.containsExternalLink) reasons.push("external link");
+          return {
+            valid: true,
+            violation: true,
+            reasons,
+            scanStatus: "VIOLATION_BLOCKED",
+            summary: String(parsed.detectedReason || `Prohibited ${reasons.join(" and ")} detected inside attachment.`).slice(0, 240)
+          };
+        }
+        return { valid: true, violation: false, scanStatus: "CLEAN", summary: "Automated content check passed." };
+      }
+    } catch {
+      // Fallback safely to Admin visual review
+    }
+  }
+
+  return {
+    valid: true,
+    violation: false,
+    scanStatus: (!isPdf || extracted.trim().length < 240) ? "NEEDS_ADMIN_VISUAL_CHECK" : "CLEAN",
+    summary: isPdf && extracted.trim().length >= 240
+      ? "Automated PDF text and link check passed."
+      : "Queued for Admin visual verification."
+  };
+}
+
+async function issueUserModerationStrikeWorker(db, { uid, chatId, type, snippet, blockDetail }) {
+  const now = FirestoreTimestamp.now();
+  await db.addDocument("warnings", {
+    uid,
+    chatId: chatId || "",
+    type,
+    text: String(snippet || "").slice(0, 300),
+    level: 0,
+    createdAt: now
+  });
+  const profile = await readDocument(db, `users/${uid}`);
+  const warnings = Number(profile?.warningCount || 0) + 1;
+  const blocked = warnings >= 3;
+  const updates = { warningCount: warnings, updatedAt: now };
+  if (blocked) {
+    updates.status = "BLOCKED";
+    updates.statusBeforeBlock = profile?.status && profile.status !== "BLOCKED" ? profile.status : "APPROVED";
+    updates.blockReason = blockDetail;
+    updates.blockedAt = now;
+    updates.accountRestrictedUntil = FirestoreTimestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  }
+  await db.updateDocument(`users/${uid}`, updates);
+  if (warnings === 3) {
+    await db.addDocument("reports", {
+      targetType: "user",
+      targetId: uid,
+      reporterId: "SYSTEM",
+      reason: blockDetail,
+      status: "OPEN",
+      createdAt: now
+    });
+    await db.addDocument("notifications", {
+      uid,
+      type: "ACCOUNT_BLOCKED",
+      title: "Account Blocked (3/3 Warnings)",
+      message: `${blockDetail} Submit an appeal from your status page for Admin review.`,
+      read: false,
+      createdAt: now
+    }).catch(() => {});
+  }
+  await db.addDocument("admin_logs", {
+    action: type === "ATTACHMENT_VIOLATION" ? "ATTACHMENT_VIOLATION" : "CHAT_VIOLATION",
+    targetType: "user",
+    targetId: uid,
+    details: `${type} (${warnings}/3)${blocked ? " - ACCOUNT BLOCKED" : ""}`,
+    actorUid: "SYSTEM",
+    createdAt: now
+  });
+  return { warnings, blocked };
 }
 
 function publicPost(id, data) {
@@ -526,10 +712,8 @@ register("POST", "/api/admin/unlock", "public", async context => {
       return apiError("Access denied.", 403);
     }
     attempts.delete(key);
-    const sessionMinutes = Number(env.ADMIN_SESSION_MINUTES);
-    if (!Number.isFinite(sessionMinutes) || sessionMinutes < 5) {
-      return apiError("Admin session configuration is invalid.", 503);
-    }
+    const rawSessionMinutes = Number(env.ADMIN_SESSION_MINUTES);
+    const sessionMinutes = Number.isFinite(rawSessionMinutes) && rawSessionMinutes >= 5 ? rawSessionMinutes : 120;
     const unlockUntil = Date.now() + sessionMinutes * 60 * 1000;
     await db.setCustomUserClaims(decoded.uid, { superAdmin: true, unlockUntil });
     await writeLog(db, { uid: decoded.uid, email: decoded.email }, "ADMIN_UNLOCKED", "admin", decoded.uid, "Admin panel unlocked");
@@ -542,7 +726,7 @@ register("POST", "/api/admin/unlock", "public", async context => {
 
 register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, body, admin, db, env }) => {
   const transitions = {
-    approve: { from: ["PENDING", "REJECTED"], to: "APPROVED", log: "USER_APPROVED" },
+    approve: { from: ["PENDING", "REJECTED", "BLOCKED"], to: "APPROVED", log: "USER_APPROVED" },
     reject: { from: ["PENDING"], to: "REJECTED", log: "USER_REJECTED" },
     block: { from: ["PENDING", "APPROVED", "REJECTED"], to: "BLOCKED", log: "USER_BLOCKED" },
     unblock: { from: ["BLOCKED"], to: null, log: "USER_UNBLOCKED" },
@@ -569,16 +753,25 @@ register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, body
       update.infoRequested = false;
       update.infoRequestedReason = FirestoreFieldValue.delete();
       update.rejectionReason = FirestoreFieldValue.delete();
+      update.statusBeforeBlock = FirestoreFieldValue.delete();
+      update.blockReason = FirestoreFieldValue.delete();
+      update.blockedAt = FirestoreFieldValue.delete();
+      update.accountRestrictedUntil = FirestoreFieldValue.delete();
+      update.warningCount = 0;
     }
     if (params.action === "reject" && reason) update.rejectionReason = reason;
     if (params.action === "block") {
       update.statusBeforeBlock = user.status;
+      update.blockedAt = FirestoreFieldValue.serverTimestamp();
       if (reason) update.blockReason = reason;
     }
     if (params.action === "unblock") {
       update.status = user.statusBeforeBlock === "APPROVED" ? "APPROVED" : "PENDING";
       update.statusBeforeBlock = FirestoreFieldValue.delete();
       update.blockReason = FirestoreFieldValue.delete();
+      update.blockedAt = FirestoreFieldValue.delete();
+      update.accountRestrictedUntil = FirestoreFieldValue.delete();
+      update.warningCount = 0;
     }
     if (params.action === "request-info") {
       if (!reason) return apiError("Please enter what additional information is needed.", 400);
@@ -587,6 +780,16 @@ register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, body
       update.infoRequestedAt = FirestoreFieldValue.serverTimestamp();
     }
     await db.updateDocument(path, update);
+    if (update.status === "APPROVED") {
+      const cityName = user.detectedLocation?.city || user.cityName || "";
+      await db.setDocument(`profile_cards/${params.uid}`, {
+        uid: params.uid,
+        displayName: user.fullName || "Wapas Mila member",
+        ...(cityName ? { cityName } : {}),
+        ...(user.profilePhotoPath ? { photoPath: user.profilePhotoPath } : {}),
+        updatedAt: FirestoreFieldValue.serverTimestamp()
+      }, { merge: true }).catch(() => {});
+    }
     if (params.action === "block") await db.revokeRefreshTokens(params.uid);
     await writeLog(
       db, admin, transition.log, "user", params.uid,
@@ -596,6 +799,14 @@ register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, body
     if (params.action === "approve") {
       // The approval itself is already saved; follow-up work must never turn it into an error.
       email = await afterApproval(db, env, params.uid, user);
+    } else if (params.action === "unblock" && update.status === "APPROVED") {
+      try {
+        await createNotificationOnce(db, {
+          uid: params.uid, type: "ACCOUNT_UNBLOCKED", title: "Account Unblocked & Restored",
+          message: "Admin has restored your Wapas Mila account and reset your warning count.",
+          read: false, createdAt: FirestoreTimestamp.now()
+        }, `unblocked_${params.uid}_${Date.now()}`);
+      } catch (err) { cleanError(err, "Unblock notification"); }
     } else if (params.action === "reject") {
       try {
         await createNotificationOnce(db, {
@@ -1049,32 +1260,27 @@ register("POST", "/api/chats/:chatId/messages", "member", async ({ params, body,
     if (recipientId && await isBlockedBetween(db, member.uid, recipientId)) {
       return apiError("This conversation is unavailable.", 403);
     }
-    if (contentViolation(message)) {
-      await db.addDocument("warnings", {
-        uid: member.uid, chatId: params.chatId, type: "CONTACT_SHARING",
-        text: message.slice(0, 300), level: 0, createdAt: FirestoreTimestamp.now()
+    const mod = detectProhibitedShare(message);
+    if (mod.blocked) {
+      const hasExternalLink = mod.reasons.includes("external link");
+      const violationType = hasExternalLink && !mod.reasons.includes("phone number") ? "EXTERNAL_LINK" : "CONTACT_SHARING";
+      const strike = await issueUserModerationStrikeWorker(db, {
+        uid: member.uid,
+        chatId: params.chatId,
+        type: violationType,
+        snippet: message,
+        blockDetail: `Three chat moderation warnings reached (${mod.reasons.join(", ")}); account blocked. Admin review needed.`
       });
-      const profile = await readDocument(db, `users/${member.uid}`);
-      const warnings = Number(profile?.warningCount || 0) + 1;
-      const updates = { warningCount: warnings, updatedAt: FirestoreTimestamp.now() };
-      if (warnings >= 3) {
-        updates.accountRestrictedUntil = FirestoreTimestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
-      }
-      await db.updateDocument(`users/${member.uid}`, updates);
-      if (warnings === 3) {
-        // Repeated violations are surfaced to the Admin moderation queue (Reports & Appeals).
-        await db.addDocument("reports", {
-          targetType: "user", targetId: member.uid, reporterId: "SYSTEM",
-          reason: "Three contact-sharing warnings reached; account restricted for 30 days. Admin review needed.",
-          status: "OPEN", createdAt: FirestoreTimestamp.now()
-        });
-      }
-      await db.addDocument("admin_logs", {
-        action: "CHAT_VIOLATION", targetType: "user", targetId: member.uid,
-        details: `Contact-sharing violation; warning count ${warnings}`,
-        actorUid: "SYSTEM", createdAt: FirestoreTimestamp.now()
-      });
-      return apiError(`Prohibited message blocked. Warning ${warnings}${warnings >= 3 ? " - account restricted." : "."}`, 400);
+      return json({
+        error: strike.blocked
+          ? `Prohibited ${mod.reasons.join(" / ")} blocked. Warning ${strike.warnings}/3 - Your account has been blocked. You may submit an appeal for Admin review.`
+          : `Prohibited ${mod.reasons.join(" / ")} cannot be shared in chat. Warning ${strike.warnings} of 3 (account blocks at 3/3).`,
+        violation: true,
+        warningCount: strike.warnings,
+        blocked: strike.blocked,
+        restricted: strike.blocked,
+        reasons: mod.reasons
+      }, 400);
     }
     const suspicious = suspiciousContent(message);
     await db.addDocument(`${chatPath}/messages`, {
@@ -1191,8 +1397,8 @@ register("POST", "/api/appeals", "auth", async ({ request, body, db }) => {
   }
   try {
     const profile = await readDocument(db, `users/${decoded.uid}`);
-    if (!profile || profile.status !== "APPROVED" || decoded.email_verified !== true) {
-      return apiError("A verified approved account is required to submit an appeal.", 403);
+    if (!profile || !["APPROVED", "BLOCKED"].includes(profile.status) || decoded.email_verified !== true) {
+      return apiError("A verified account is required to submit an appeal.", 403);
     }
     const reason = text(body.reason, 10, 1000);
     if (!reason) return apiError("Add a clear explanation for the appeal.", 400);
@@ -1202,10 +1408,16 @@ register("POST", "/api/appeals", "auth", async ({ request, body, db }) => {
     if (existing.some(document => document.fields.status === "PENDING")) {
       return apiError("You already have an appeal awaiting Admin review.", 409);
     }
-    await db.addDocument("appeals", {
-      uid: decoded.uid, reason, status: "PENDING", createdAt: FirestoreTimestamp.now()
+    const id = await db.addDocument("appeals", {
+      uid: decoded.uid,
+      fullName: profile.fullName || "",
+      email: decoded.email || profile.email || "",
+      blockReason: profile.blockReason || "",
+      reason,
+      status: "PENDING",
+      createdAt: FirestoreTimestamp.now()
     });
-    return json({ ok: true });
+    return json({ ok: true, id }, 201);
   } catch (error) {
     cleanError(error, "Appeal creation");
     return apiError("Please sign in again before appealing.", 401);
@@ -1233,21 +1445,90 @@ register("POST", "/api/attachments/upload-url", "member", async ({ body, member,
     const uploadUrl = await db.createStorageSignedUrl(path, {
       action: "write", expiresAt: Date.now() + 10 * 60 * 1000, contentType
     });
-    await db.addDocument("pending_attachments", {
+    const attachmentId = await db.addDocument("pending_attachments", {
       chatId, uploaderId: member.uid, path, contentType,
-      declaredSize: size, status: "PENDING", suspicious: true, createdAt: FirestoreTimestamp.now()
+      declaredSize: size, status: "PENDING", scanStatus: "UPLOADING", suspicious: true, createdAt: FirestoreTimestamp.now()
+    });
+    return json({ ok: true, id: attachmentId, uploadUrl, status: "PENDING" });
+  } catch (error) {
+    cleanError(error, "Chat attachment upload URL");
+    return apiError("Could not create a secure attachment upload.");
+  }
+});
+
+register("POST", "/api/attachments/:id/scan", "member", async ({ params, member, db, env }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Attachment not found.", 404);
+    const attachmentPath = `pending_attachments/${params.id}`;
+    const attachment = await readDocument(db, attachmentPath);
+    if (!attachment) return apiError("Attachment not found.", 404);
+    if (attachment.uploaderId !== member.uid) {
+      return apiError("Only the uploader can scan this attachment.", 403);
+    }
+    if (attachment.status !== "PENDING") {
+      return json({ ok: true, id: params.id, status: attachment.status, scanStatus: attachment.scanStatus || "SCANNED" });
+    }
+    const stored = await db.readStorageObject(attachment.path);
+    const inspection = await inspectAttachmentBytesWorker({
+      bytes: stored?.bytes || new Uint8Array(),
+      contentType: attachment.contentType,
+      env
     });
     const now = FirestoreTimestamp.now();
-    await db.updateDocument(`chats/${chatId}`, {
+
+    if (!inspection.valid) {
+      await db.deleteStorageObject(attachment.path).catch(() => {});
+      await db.updateDocument(attachmentPath, {
+        status: "REJECTED",
+        scanStatus: "INVALID_FILE",
+        scanReason: inspection.error,
+        scannedAt: now
+      });
+      return apiError(inspection.error, 400);
+    }
+    if (inspection.violation) {
+      await db.deleteStorageObject(attachment.path).catch(() => {});
+      await db.updateDocument(attachmentPath, {
+        status: "REJECTED",
+        scanStatus: "VIOLATION_BLOCKED",
+        scanReason: inspection.summary,
+        scannedAt: now
+      });
+      const fileName = String(attachment.path || "").split("/").pop() || "file";
+      const strike = await issueUserModerationStrikeWorker(db, {
+        uid: member.uid,
+        chatId: attachment.chatId,
+        type: "ATTACHMENT_VIOLATION",
+        snippet: `[Attachment: ${fileName}] ${inspection.summary}`,
+        blockDetail: "Three moderation warnings reached (prohibited number or external link in attachment); account blocked."
+      });
+      return json({
+        error: strike.blocked
+          ? `${inspection.summary} Warning ${strike.warnings}/3 - Your account has been blocked. Submit an appeal for Admin review.`
+          : `${inspection.summary} Warning ${strike.warnings} of 3 (account blocks at 3/3).`,
+        violation: true,
+        warningCount: strike.warnings,
+        blocked: strike.blocked,
+        restricted: strike.blocked
+      }, 400);
+    }
+
+    await db.updateDocument(attachmentPath, {
+      scanStatus: inspection.scanStatus,
+      scanReason: inspection.summary || "",
+      suspicious: inspection.scanStatus !== "CLEAN",
+      scannedAt: now
+    });
+    await db.updateDocument(`chats/${attachment.chatId}`, {
       attachmentsUpdatedAt: now,
       lastMessageAt: now,
       updatedAt: now,
       lastMessagePreview: "A file was submitted for Admin review"
-    });
-    return json({ ok: true, uploadUrl, status: "PENDING" });
+    }).catch(() => {});
+    return json({ ok: true, id: params.id, status: "PENDING", scanStatus: inspection.scanStatus });
   } catch (error) {
-    cleanError(error, "Chat attachment upload URL");
-    return apiError("Could not create a secure attachment upload.");
+    cleanError(error, "Attachment scan");
+    return apiError("Could not inspect this attachment. Please try again.");
   }
 });
 
@@ -1500,17 +1781,59 @@ register("POST", "/api/admin/appeals/:id/:action", "admin", async ({ params, adm
     const appealPath = `appeals/${params.id}`;
     const appeal = await readDocument(db, appealPath);
     if (!appeal) return apiError("Appeal not found.", 404);
+    const now = FirestoreTimestamp.now();
     if (params.action === "approve") {
+      const user = await readDocument(db, `users/${appeal.uid}`);
       await db.updateDocument(`users/${appeal.uid}`, {
+        status: "APPROVED",
         warningCount: 0,
         accountRestrictedUntil: FirestoreFieldValue.delete(),
-        updatedAt: FirestoreTimestamp.now()
+        blockReason: FirestoreFieldValue.delete(),
+        statusBeforeBlock: FirestoreFieldValue.delete(),
+        blockedAt: FirestoreFieldValue.delete(),
+        statusUpdatedAt: now,
+        statusUpdatedBy: admin.uid,
+        updatedAt: now
       });
+      const cityName = user?.detectedLocation?.city || user?.cityName || "";
+      await db.setDocument(`profile_cards/${appeal.uid}`, {
+        uid: appeal.uid,
+        displayName: user?.fullName || "Wapas Mila member",
+        ...(cityName ? { cityName } : {}),
+        ...(user?.profilePhotoPath ? { photoPath: user.profilePhotoPath } : {}),
+        updatedAt: now
+      }, { merge: true }).catch(() => {});
+      const reports = await db.queryCollection("reports", {
+        filters: [fieldFilter("targetId", appeal.uid), fieldFilter("status", "OPEN")],
+        limit: 20
+      }).catch(() => []);
+      await Promise.all(reports
+        .filter(r => r.fields?.targetType === "user")
+        .map(r => db.updateDocument(`reports/${uidFromDocument(r)}`, {
+          status: "RESOLVED", resolvedAt: now, resolvedBy: admin.uid
+        })));
+      await db.addDocument("notifications", {
+        uid: appeal.uid,
+        type: "APPEAL_APPROVED",
+        title: "Appeal Approved — Account Restored",
+        message: "Admin reviewed your appeal and restored your Wapas Mila account.",
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    } else {
+      await db.addDocument("notifications", {
+        uid: appeal.uid,
+        type: "APPEAL_REJECTED",
+        title: "Appeal Decision",
+        message: "Admin reviewed your appeal and it was not approved at this time.",
+        read: false,
+        createdAt: now
+      }).catch(() => {});
     }
     await db.updateDocument(appealPath, {
       status: params.action === "approve" ? "APPROVED" : "REJECTED",
       reviewedBy: admin.uid,
-      reviewedAt: FirestoreTimestamp.now()
+      reviewedAt: now
     });
     await writeLog(db, admin, `APPEAL_${params.action.toUpperCase()}`, "user", appeal.uid, params.id);
     return json({ ok: true });
@@ -1979,14 +2302,15 @@ export async function runEmailRetrySweep(env, options = {}) {
 // ---------------------------------------------------------------------------
 register("GET", "/api/account/status", "account", async ({ account, db }) => {
   try {
-    const [state, requests, notifications] = await Promise.all([
+    const [state, requests, notifications, appealDocs] = await Promise.all([
       readDocument(db, `${REVIEW_STATE}/${account.uid}`),
       db.queryCollection(REVIEW_COLLECTION, { filters: [fieldFilter("uid", account.uid)], limit: 20 }),
       db.queryCollection("notifications", {
         filters: [fieldFilter("uid", account.uid)],
         orderBy: [{ field: "createdAt", direction: "desc" }],
         limit: 20
-      })
+      }),
+      db.queryCollection("appeals", { filters: [fieldFilter("uid", account.uid)], limit: 10 }).catch(() => [])
     ]);
     const eligibility = evaluateReviewEligibility({
       status: account.profile.status,
@@ -1994,6 +2318,16 @@ register("GET", "/api/account/status", "account", async ({ account, db }) => {
     });
     const views = requests
       .map(document => memberReviewView(uidFromDocument(document), document.fields))
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .slice(0, 5);
+    const appeals = appealDocs
+      .map(document => ({
+        id: uidFromDocument(document),
+        status: document.fields.status || "PENDING",
+        reason: document.fields.reason || "",
+        createdAt: toMillis(document.fields.createdAt),
+        reviewedAt: toMillis(document.fields.reviewedAt)
+      }))
       .sort((left, right) => right.createdAt - left.createdAt)
       .slice(0, 5);
     return json({
@@ -2009,6 +2343,10 @@ register("GET", "/api/account/status", "account", async ({ account, db }) => {
         provider: account.profile.provider || "",
         rejectionReason: account.profile.rejectionReason || "",
         blockReason: account.profile.blockReason || "",
+        warningCount: Number(account.profile.warningCount || 0),
+        accountRestrictedUntil: toMillis(account.profile.accountRestrictedUntil),
+        detectedLocation: account.profile.detectedLocation || null,
+        vpnDetected: account.profile.vpnDetected === true,
         infoRequested: account.profile.infoRequested === true,
         infoRequestedReason: account.profile.infoRequestedReason || "",
         emailVerified: account.emailVerified,
@@ -2022,6 +2360,7 @@ register("GET", "/api/account/status", "account", async ({ account, db }) => {
         read: document.fields.read === true,
         createdAt: toMillis(document.fields.createdAt)
       })),
+      appeals,
       review: {
         canRequest: eligibility.allowed,
         reason: eligibility.allowed ? "" : eligibility.message,
@@ -2385,10 +2724,26 @@ async function buildChatSummaries(db, uid, limit = 30) {
       readDocument(db, `profile_cards/${otherUid}`),
       db.getDocument(`user_blocks/${uid}__${otherUid}`)
     ]);
+    let partnerCity = card?.cityName || "";
+    if (!partnerCity && otherUid) {
+      const otherProfile = await readDocument(db, `users/${otherUid}`).catch(() => null);
+      if (otherProfile) {
+        partnerCity = otherProfile.detectedLocation?.city || otherProfile.cityName || "";
+        if (partnerCity) {
+          await db.setDocument(`profile_cards/${otherUid}`, {
+            uid: otherUid,
+            displayName: card?.displayName || otherProfile.fullName || "Wapas Mila member",
+            cityName: partnerCity,
+            updatedAt: FirestoreFieldValue.serverTimestamp()
+          }, { merge: true }).catch(() => {});
+        }
+      }
+    }
     summaries.push({
       chatId, postId: chat.postId || "", postTitle: chat.postTitle || "Lost & Found conversation",
       status: chat.status || "OPEN", otherUid,
       displayName: card?.displayName || "Wapas Mila member", photoPath: card?.photoPath || "",
+      cityName: partnerCity,
       unread: unreadCount(chat, uid), blockedByMe: Boolean(blockedByMe),
       lastMessagePreview: chat.lastMessagePreview || "Conversation started",
       lastMessageAt: toMillis(chat.lastMessageAt) || toMillis(chat.updatedAt) || toMillis(chat.createdAt)
@@ -2515,6 +2870,8 @@ register("GET", "/api/me/dashboard", "member", async ({ member, db }) => {
         country: profile.country || "Pakistan", cityId: profile.cityId || "",
         mobile: profile.mobile || "", provider: profile.provider || "",
         publicAlias: profile.publicAlias || "",
+        warningCount: Number(profile.warningCount || 0),
+        detectedLocation: profile.detectedLocation || null,
         status: profile.status, email: member.email, photoPath: profile.profilePhotoPath || "",
         memberSince: toMillis(profile.createdAt), approvedAt: toMillis(profile.statusUpdatedAt)
       },
@@ -2663,6 +3020,49 @@ register("GET", "/api/public/signup-bootstrap", "public", async ({ db }) => {
   }
 });
 
+register("POST", "/api/public/check-registration", "public", async ({ request, body, db }) => {
+  try {
+    let callerUid = "";
+    const tok = getBearer(request);
+    if (tok) {
+      try { callerUid = (await db.verifyIdToken(tok))?.uid || ""; } catch { /* treat as anonymous */ }
+    }
+    const rawEmail = String(body.email || "").trim().toLowerCase();
+    const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail);
+    const digits = String(body.mobile || "").replace(/[\s\-()]/g, "");
+    const m = digits.match(/^(?:\+92|92|0)?(3\d{9})$/);
+    const mobile = m ? "92" + m[1] : null;
+
+    let emailAvailable = true;
+    let mobileAvailable = true;
+
+    if (emailValid) {
+      const [usersByEmail, authUser] = await Promise.all([
+        db.queryCollection("users", { filters: [fieldFilter("email", rawEmail)], limit: 5 }).catch(() => []),
+        typeof db.getUserByEmail === "function" ? db.getUserByEmail(rawEmail).catch(() => null) : Promise.resolve(null)
+      ]);
+      const profileExistsForOther = usersByEmail.some(doc => uidFromDocument(doc) !== callerUid);
+      const authExistsForOther = Boolean(authUser && authUser.uid !== callerUid);
+      if (profileExistsForOther || authExistsForOther) emailAvailable = false;
+    }
+
+    if (mobile) {
+      const [phoneDoc, usersByMobile] = await Promise.all([
+        db.getDocument(`phones/${mobile}`).catch(() => null),
+        db.queryCollection("users", { filters: [fieldFilter("mobile", mobile)], limit: 5 }).catch(() => [])
+      ]);
+      const phoneTaken = Boolean(phoneDoc && phoneDoc.fields?.uid !== callerUid);
+      const userHasMobile = usersByMobile.some(doc => uidFromDocument(doc) !== callerUid);
+      if (phoneTaken || userHasMobile) mobileAvailable = false;
+    }
+
+    return json({ ok: true, emailAvailable, mobileAvailable, serverChecked: true });
+  } catch (error) {
+    cleanError(error, "Public registration availability check");
+    return json({ ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false });
+  }
+});
+
 register("POST", "/api/account/review-requests/:id/followup", "account", async ({ params, account, body, db }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Review request not found.", 404);
@@ -2710,6 +3110,7 @@ register("POST", "/api/account/profile", "account", async ({ account, body, db }
     const expectedPhotoPath = `profile-photos/${account.uid}/avatar.jpg`;
     const photoPath = body.photoPath === expectedPhotoPath ? expectedPhotoPath : undefined;
     if (photoPath) updates.profilePhotoPath = photoPath;
+    let updatedCityName = "";
     if (body.cityId) {
       const city = await readDocument(db, `cities/${body.cityId}`);
       if (!city || !city.enabled) return apiError("Selected city is not currently available.", 400);
@@ -2717,11 +3118,14 @@ register("POST", "/api/account/profile", "account", async ({ account, body, db }
       updates.cityName = city.name;
       updates.province = city.province;
       updates.country = city.country || "Pakistan";
+      updatedCityName = city.name || "";
     }
     await db.updateDocument(`users/${account.uid}`, updates);
+    const cardCity = updatedCityName || account.profile?.detectedLocation?.city || account.profile?.cityName || "";
     await db.setDocument(`profile_cards/${account.uid}`, {
       uid: account.uid,
       displayName: fullName,
+      ...(cardCity ? { cityName: cardCity } : {}),
       ...(photoPath ? { photoPath } : {}),
       updatedAt: FirestoreFieldValue.serverTimestamp()
     }, { merge: true });
@@ -2729,6 +3133,127 @@ register("POST", "/api/account/profile", "account", async ({ account, body, db }
   } catch (error) {
     cleanError(error, "Profile update");
     return apiError("Could not update your profile.");
+  }
+});
+
+register("POST", "/api/location/verify", "public", async ({ request, body, db }) => {
+  try {
+    const rawLat = body?.latitude;
+    const rawLng = body?.longitude;
+    const lat = rawLat !== undefined && rawLat !== null && rawLat !== "" ? Number(rawLat) : null;
+    const lng = rawLng !== undefined && rawLng !== null && rawLng !== "" ? Number(rawLng) : null;
+    const hasCoords = lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)
+      && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+    const accuracy = Number.isFinite(Number(body?.accuracy)) ? Math.round(Number(body.accuracy)) : null;
+    const timezone = text(body?.timezone, 0, 80) || "";
+    const permissionState = text(body?.permissionState, 0, 30) || "";
+    const headersObj = {};
+    for (const [k, v] of request.headers.entries()) headersObj[k.toLowerCase()] = v;
+    const clientIp = String(headersObj["cf-connecting-ip"] || headersObj["x-forwarded-for"] || "").split(",")[0].trim();
+
+    const vpn = evaluateVpnSignals({
+      cf: request.cf || null,
+      headers: headersObj,
+      ip: clientIp,
+      latitude: hasCoords ? lat : null,
+      longitude: hasCoords ? lng : null,
+      timezone
+    });
+
+    let location = null;
+    if (hasCoords) {
+      let city = "";
+      let area = "";
+      let province = "";
+      let country = "";
+      let source = "gps_nearest";
+      let hasExactAddrCity = false;
+      try {
+        const nomUrl = new URL("https://nominatim.openstreetmap.org/reverse");
+        nomUrl.searchParams.set("format", "jsonv2");
+        nomUrl.searchParams.set("lat", lat.toFixed(5));
+        nomUrl.searchParams.set("lon", lng.toFixed(5));
+        nomUrl.searchParams.set("zoom", "14");
+        nomUrl.searchParams.set("addressdetails", "1");
+        nomUrl.searchParams.set("accept-language", "en");
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        try {
+          const geoRes = await fetch(nomUrl.href, {
+            headers: {
+              "User-Agent": "WapasMila/1.0 (+https://wapas-mila.com)",
+              Accept: "application/json",
+              "Accept-Language": "en"
+            },
+            signal: controller.signal
+          });
+          if (geoRes.ok) {
+            const geoJson = await geoRes.json();
+            const addr = geoJson?.address || {};
+            hasExactAddrCity = Boolean(addr.city);
+            city = text(addr.city || addr.town || addr.municipality || addr.state_district || addr.county || "", 0, 80) || "";
+            if (!/^[A-Za-z0-9\s.'-]+$/.test(city)) city = "";
+            city = city.replace(/\s+(?:District|Tehsil)$/i, "").trim();
+            area = text(addr.suburb || addr.neighbourhood || addr.quarter || addr.road || "", 0, 100) || "";
+            province = text(addr.state || addr.region || "", 0, 80) || "";
+            country = text(addr.country || "", 0, 80) || "";
+            if (city || country) source = "gps_geocoded";
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch { /* fallback to local PK matcher */ }
+
+      const fallback = findNearestPakistanCity(lat, lng);
+      if (fallback) {
+        if (!city || (fallback.distanceKm <= 25 && (!hasExactAddrCity || city.toLowerCase().includes(fallback.city.toLowerCase())))) {
+          city = fallback.city;
+        }
+        province = province || fallback.province;
+        country = country || fallback.country;
+      }
+      location = {
+        city: city || (vpn.cfCountry === "PK" ? "Pakistan" : ""),
+        area,
+        province,
+        country: country || (vpn.cfCountry === "PK" ? "Pakistan" : ""),
+        accuracy,
+        detectedAt: Date.now(),
+        source
+      };
+    }
+
+    const token = getBearer(request);
+    if (token) {
+      try {
+        const decoded = await db.verifyIdToken(token, { checkRevoked: false });
+        if (decoded?.uid) {
+          const userUpdate = { vpnDetected: vpn.vpnDetected, updatedAt: FirestoreFieldValue.serverTimestamp() };
+          if (location) userUpdate.detectedLocation = location;
+          await db.updateDocument(`users/${decoded.uid}`, userUpdate).catch(() => {});
+          if (location?.city) {
+            await db.setDocument(`profile_cards/${decoded.uid}`, {
+              uid: decoded.uid,
+              cityName: location.city,
+              updatedAt: FirestoreFieldValue.serverTimestamp()
+            }, { merge: true }).catch(() => {});
+          }
+        }
+      } catch { /* ignore expired or missing session */ }
+    }
+
+    return json({
+      ok: true,
+      vpnDetected: vpn.vpnDetected,
+      vpnReason: vpn.vpnReason,
+      reasons: vpn.reasons,
+      cfCountry: vpn.cfCountry,
+      location,
+      permissionRequired: permissionState === "denied" || (!hasCoords && permissionState !== "granted")
+    });
+  } catch (error) {
+    cleanError(error, "Location verification");
+    return apiError("Could not verify your live location.");
   }
 });
 
@@ -2834,6 +3359,8 @@ register("GET", "/api/admin/members", "admin", async ({ url, db }) => {
         warningCount: Number(u.warningCount || 0),
         reputationScore: Number(u.reputationScore ?? 100),
         rejectionReason: u.rejectionReason || "",
+        blockReason: u.blockReason || "",
+        detectedLocation: u.detectedLocation || null,
         infoRequested: u.infoRequested === true,
         infoRequestedReason: u.infoRequestedReason || "",
         createdAt: toMillis(u.createdAt),
@@ -2875,6 +3402,8 @@ register("GET", "/api/admin/members/:uid", "admin", async ({ params, db }) => {
         warningCount: Number(user.warningCount || 0),
         reputationScore: Number(user.reputationScore ?? 100),
         rejectionReason: user.rejectionReason || "",
+        blockReason: user.blockReason || "",
+        detectedLocation: user.detectedLocation || null,
         infoRequested: user.infoRequested === true,
         infoRequestedReason: user.infoRequestedReason || "",
         createdAt: toMillis(user.createdAt),
@@ -3320,10 +3849,19 @@ export async function handleRequest(request, env = {}, options = {}) {
   const url = new URL(request.url);
   if (url.pathname === "/api/health") {
     if (request.method !== "GET") return applyHeaders(apiError("Method not allowed.", 405), request, env);
+    const hasOwner = Boolean(String(env.OWNER_EMAIL || "").trim());
+    const hasPair = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
+    const hasCode = Boolean(env.ADMIN_CODE_HASH);
+    const hasService = Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON || env.FIREBASE_CLIENT_EMAIL);
     return applyHeaders(json({
       ok: true,
       provinces: PROVINCES.length,
       runtime: "cloudflare-workers",
+      ownerEmailConfigured: hasOwner,
+      adminPairConfigured: hasPair,
+      adminPasscodeConfigured: hasCode,
+      adminCodeConfigured: hasPair || hasCode,
+      adminUnlockReady: hasOwner && (hasPair || hasCode) && hasService,
       migratedRoutes: apiRoutes.map(route => `${route.method} ${route.path}`).concat("GET /api/health")
     }), request, env);
   }
@@ -3346,6 +3884,10 @@ export async function handleRequest(request, env = {}, options = {}) {
     if (url.pathname === "/api/admin/unlock") {
       const unlockLimit = await rateLimit(request, db, env, 10, 15 * 60 * 1000, "admin-unlock");
       if (unlockLimit) return applyHeaders(unlockLimit, request, env);
+    }
+    if (url.pathname === "/api/public/check-registration") {
+      const checkLimit = await rateLimit(request, db, env, 25, 15 * 60 * 1000, "check-registration");
+      if (checkLimit) return applyHeaders(checkLimit, request, env);
     }
   }
 

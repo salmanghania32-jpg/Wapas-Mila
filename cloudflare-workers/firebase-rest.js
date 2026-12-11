@@ -536,6 +536,19 @@ export class FirebaseRestAdapter {
     };
   }
 
+  async getUserByEmail(email) {
+    const clean = String(email || "").trim().toLowerCase();
+    if (!clean || !clean.includes("@")) return null;
+    const result = await this.#authAdminRequest("lookup", { email: [clean] });
+    const user = result.users?.[0];
+    if (!user) return null;
+    return {
+      uid: user.localId,
+      email: user.email || clean,
+      emailVerified: user.emailVerified === true
+    };
+  }
+
   async setCustomUserClaims(uid, claims) {
     if (typeof uid !== "string" || !uid || uid.includes("/")
         || !claims || typeof claims !== "object" || Array.isArray(claims)) {

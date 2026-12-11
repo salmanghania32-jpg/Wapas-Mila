@@ -7,7 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=23">
+<script src="welcome-init.js?v=1"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <title>Create Account — Wapas Mila</title>
@@ -24,7 +25,7 @@
   <aside class="auth-aside">
     <a href="index.html" class="auth-back">← Back to home</a>
     <div class="auth-aside-content"><span class="eyebrow">Join the community</span><h1>Make a little<br><em>good happen.</em></h1><p>Create your account to report lost items, share found belongings and help someone find their way home.</p></div>
-    <div class="auth-aside-photo"><img class="photo" id="authWelcomeImg" src="/src/assets/images/welcome_campus_help_1796965645145.jpg" referrerpolicy="no-referrer" width="1280" height="720" alt="A smiling student in a sunny Islamabad campus courtyard returning a forgotten backpack and notebook" decoding="async"><div class="auth-photo-label"><strong id="authPhotoTitle">Every return matters.</strong><span id="authPhotoSubtitle">People helping people.</span></div></div>
+    <div class="auth-aside-photo"><img class="photo" id="authWelcomeImg" referrerpolicy="no-referrer" width="960" height="640" alt="Wapas Mila daily community welcome scene" fetchpriority="high" decoding="async"><script src="welcome-apply.js?v=1"></script><div class="auth-photo-label"><strong id="authPhotoTitle">Every return matters.</strong><span id="authPhotoSubtitle">People helping people.</span></div></div>
     <div class="auth-aside-foot">Fast signup → Pending approval → Automatic shift to My Account.</div>
   </aside>
   <section class="card auth-card signup-card">
@@ -39,12 +40,26 @@
       <button class="btn btn-google btn-block" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Sign up with Google</button>
       <div class="divider"><span>or sign up with email</span></div>
     </div>
+    <div id="googleAccountBanner" class="google-connected-banner" hidden>
+      <div class="google-connected-avatar" aria-hidden="true">
+        <img id="googleAccountPhoto" alt="" hidden referrerpolicy="no-referrer">
+        <span id="googleAccountInitial">G</span>
+      </div>
+      <div class="google-connected-meta">
+        <div class="google-connected-title">
+          <strong id="googleAccountName">Google Account</strong>
+          <span class="google-verified-tag">Verified via Google</span>
+        </div>
+        <div class="google-connected-email" id="googleAccountEmail"></div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" id="switchGoogleAccountBtn">Use another Google account</button>
+    </div>
     <form id="signupForm" class="auth-modern-form" novalidate>
       <div class="grid-2">
         <div class="field"><label for="fullName">Full name <small>(Poora naam)</small></label><input id="fullName" autocomplete="name" maxlength="80" placeholder="e.g. Ali Ahmed" required></div>
-        <div class="field"><label for="mobile">Mobile number</label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567" required><div class="hint" id="mobileHint">Pakistani mobile number only.</div></div>
+        <div class="field"><label for="mobile">Mobile number</label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567" aria-describedby="mobileHint" required><div class="hint" id="mobileHint">One account per Pakistani mobile number.</div></div>
       </div>
-      <div class="field"><label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
+      <div class="field"><label for="email">Email address / Gmail</label><input id="email" type="email" autocomplete="email" placeholder="you@gmail.com" aria-describedby="emailHint" required><div class="hint" id="emailHint">One Wapas Mila account per email / Gmail address.</div></div>
       <div class="field">
         <label for="profilePhoto">Profile photo <small>(Mandatory for every user)</small></label>
         <div class="signup-photo-box">
@@ -81,9 +96,9 @@
     <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="profile.html">My account</a><a href="chat.html">Private chat</a></div>
     <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
   </div>
-  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.</span></div>
 </footer>
 <script src="site.js?v=4" defer></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

@@ -14,14 +14,12 @@
   const crestFallback = document.getElementById("wmIntroCrestFallback");
   const replayBtns = document.querySelectorAll("[data-replay-welcome]");
 
-  const AUTO_MS = 3400;
+  const AUTO_MS = 4000;
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
   let rafId = 0;
   let autoTimer = 0;
   let dismissed = false;
   let startTime = 0;
-  let pausedAt = 0;
-  let elapsedOffset = 0;
   let targetTiltX = 0;
   let targetTiltY = 0;
   let curTiltX = 0;
@@ -38,9 +36,9 @@
 
   function timeGreeting() {
     const h = new Date().getHours();
-    if (h >= 5 && h < 12) return "Good Morning · خوش آمدید";
-    if (h >= 12 && h < 17) return "Assalam-o-Alaikum · خوش آمدید";
-    return "Welcome Home · خوش آمدید";
+    if (h >= 5 && h < 12) return "Assalam-o-Alaikum · خوش آمدید";
+    if (h >= 12 && h < 17) return "Khush Amdeed · خوش آمدید";
+    return "Dil Se Khush Amdeed · خوش آمدید";
   }
 
   function updateGreeting(name) {
@@ -185,38 +183,40 @@
     }
   }
 
-  function frame(now) {
-    if (dismissed) return;
-    projectAndDraw(now);
-    if (!pausedAt && startTime && progressBar) {
-      const elapsed = elapsedOffset + (now - startTime);
+  let lastShownSec = -1;
+  function updateCountdownUI(elapsed) {
+    if (progressBar) {
       const pct = Math.min(1, Math.max(0, elapsed / AUTO_MS));
       progressBar.style.transform = `scaleX(${pct.toFixed(4)})`;
     }
-    if (!reducedMotion) {
-      rafId = window.requestAnimationFrame(frame);
+    if (skipBtn) {
+      const secsLeft = Math.max(1, Math.ceil((AUTO_MS - elapsed) / 1000));
+      if (secsLeft !== lastShownSec) {
+        lastShownSec = secsLeft;
+        skipBtn.textContent = `Skip · ${secsLeft}s →`;
+      }
     }
+  }
+
+  function frame(now) {
+    if (dismissed) return;
+    if (!reducedMotion) {
+      projectAndDraw(now);
+    }
+    if (startTime) {
+      const elapsed = now - startTime;
+      updateCountdownUI(elapsed);
+      if (elapsed >= AUTO_MS) {
+        dismissIntro();
+        return;
+      }
+    }
+    rafId = window.requestAnimationFrame(frame);
   }
 
   function scheduleAutoDismiss() {
     window.clearTimeout(autoTimer);
-    if (reducedMotion || pausedAt) return;
-    const remaining = Math.max(0, AUTO_MS - elapsedOffset);
-    autoTimer = window.setTimeout(() => dismissIntro(), remaining);
-  }
-
-  function pauseAuto() {
-    if (dismissed || pausedAt || reducedMotion) return;
-    pausedAt = performance.now();
-    elapsedOffset += pausedAt - startTime;
-    window.clearTimeout(autoTimer);
-  }
-
-  function resumeAuto() {
-    if (dismissed || !pausedAt || reducedMotion) return;
-    pausedAt = 0;
-    startTime = performance.now();
-    scheduleAutoDismiss();
+    autoTimer = window.setTimeout(() => dismissIntro(), AUTO_MS);
   }
 
   function dismissIntro(immediate = false) {
@@ -226,7 +226,7 @@
     window.cancelAnimationFrame(rafId);
     document.documentElement.classList.remove("wm-intro-open");
     curtain.setAttribute("aria-hidden", "true");
-    if (immediate || reducedMotion) {
+    if (immediate) {
       curtain.classList.add("is-leaving");
       curtain.hidden = true;
       return;
@@ -234,26 +234,23 @@
     curtain.classList.add("is-leaving");
     window.setTimeout(() => {
       curtain.hidden = true;
-    }, 620);
+    }, reducedMotion ? 240 : 620);
   }
 
   function openIntro() {
     dismissed = false;
-    pausedAt = 0;
-    elapsedOffset = 0;
+    lastShownSec = -1;
     startTime = performance.now();
     curtain.hidden = false;
     curtain.removeAttribute("aria-hidden");
     curtain.classList.remove("is-leaving");
     document.documentElement.classList.add("wm-intro-open");
-    if (progressBar) progressBar.style.transform = "scaleX(0)";
+    updateCountdownUI(0);
     resizeCanvas();
     projectAndDraw(performance.now());
-    if (!reducedMotion) {
-      window.cancelAnimationFrame(rafId);
-      rafId = window.requestAnimationFrame(frame);
-      scheduleAutoDismiss();
-    }
+    window.cancelAnimationFrame(rafId);
+    rafId = window.requestAnimationFrame(frame);
+    scheduleAutoDismiss();
     enterBtn?.focus({ preventScroll: true });
   }
 
@@ -267,8 +264,6 @@
 
   curtain.addEventListener("pointermove", e => handlePointer(e.clientX, e.clientY), { passive: true });
   curtain.addEventListener("pointerleave", () => { targetTiltX = 0; targetTiltY = 0; }, { passive: true });
-  stage?.addEventListener("pointerenter", pauseAuto);
-  stage?.addEventListener("pointerleave", resumeAuto);
   enterBtn?.addEventListener("click", () => dismissIntro());
   skipBtn?.addEventListener("click", () => dismissIntro());
   document.addEventListener("keydown", e => {

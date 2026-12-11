@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=23">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#15803D">
 <title>Private Chat - Wapas Mila</title>
 </head>
@@ -30,7 +30,16 @@
           <div>
             <button class="btn btn-outline btn-sm chat-mobile-back" id="chatMobileBack" type="button" style="margin-bottom:8px">← All Chats</button>
             <h2 id="chatTitle">Conversation</h2><p id="chatSubtitle" class="hint"></p>
-            <div class="chat-partner" id="chatPartner" hidden><img id="chatPartnerPhoto" alt="" hidden><div><strong id="chatPartnerName">Member</strong><span>Other participant</span></div></div>
+            <div class="chat-partner" id="chatPartner" hidden>
+              <img id="chatPartnerPhoto" alt="" hidden>
+              <div class="chat-partner-meta">
+                <div class="chat-partner-row">
+                  <strong id="chatPartnerName">Member</strong>
+                  <span class="chat-city-badge" id="chatPartnerCity" hidden></span>
+                </div>
+                <span>Verified participant</span>
+              </div>
+            </div>
           </div>
           <div class="acts">
             <a class="btn btn-outline btn-sm" id="viewPostBtn" href="#" hidden>View Item</a>
@@ -85,9 +94,9 @@
     <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="profile.html">My account</a><a href="chat.html">Private chat</a></div>
     <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
   </div>
-  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.</span></div>
 </footer>
 <script src="site.js?v=4" defer></script>
-<script type="module" src="chat.js?v=3"></script>
+<script type="module" src="chat.js?v=4"></script>
 </body>
 </html>

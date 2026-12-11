@@ -9,6 +9,7 @@ import cors from "cors";
 import nodemailer from "nodemailer";
 import { GoogleGenAI, Type } from "@google/genai";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { inflateSync } from "node:zlib";
 import path from "path";
 import { fileURLToPath } from "url";
 import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp, FIREBASE_PROJECT_ID } from "./firebaseAdmin.js";
@@ -18,7 +19,9 @@ import { isPubliclyVisiblePost, matchesSavedSearch, ownsNotification, resolveRet
 import {
   REVIEW_LIMITS, REVIEW_OPEN_STATUSES, REVIEW_ADMIN_STATUSES, EMAIL_MAX_ATTEMPTS,
   evaluateReviewEligibility, emailDeliveryId, approvalEmail, retryDelayMs, shouldAttempt,
-  itemSnapshotFrom, isReturnedPost, canMarkReturned, buildMemberReturnedItem, heroSummary
+  itemSnapshotFrom, isReturnedPost, canMarkReturned, buildMemberReturnedItem, heroSummary,
+  detectProhibitedShare, extractAsciiAndPdfStrings, extractPdfInspectableText,
+  findNearestPakistanCity, evaluateVpnSignals
 } from "../cloudflare-workers/workspace-logic.js";
 import { toMs, unreadCount } from "../public/chat-receipts.js";
 
@@ -103,6 +106,8 @@ app.get("/api/health", (req, res) => res.json({
   adminConfigured,
   ownerEmailConfigured: Boolean(OWNER_EMAIL),
   adminCodeConfigured: ADMIN_SECRET_VALID,
+  adminPairConfigured: ADMIN_PAIR_VALID,
+  adminPasscodeConfigured: ADMIN_HASH_VALID,
   adminUnlockReady
 }));
 
@@ -244,6 +249,57 @@ function rateLimit(maxRequests, windowMs, scope) {
 }
 app.use("/api", rateLimit(300, 60 * 1000, "api"));
 app.use("/api/admin/unlock", rateLimit(10, 15 * 60 * 1000, "admin-unlock"));
+app.use("/api/public/check-registration", rateLimit(25, 15 * 60 * 1000, "check-registration"));
+
+const normalizeServerPkMobile = input => {
+  const digits = String(input || "").replace(/[\s\-()]/g, "");
+  const m = digits.match(/^(?:\+92|92|0)?(3\d{9})$/);
+  return m ? "92" + m[1] : null;
+};
+
+app.post("/api/public/check-registration", async (req, res) => {
+  try {
+    if (!adminConfigured) {
+      return res.json({ ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false });
+    }
+    let callerUid = "";
+    const tok = bearer(req);
+    if (tok) {
+      try { callerUid = (await adminAuth.verifyIdToken(tok))?.uid || ""; } catch { /* treat as anonymous */ }
+    }
+    const rawEmail = String(req.body?.email || "").trim().toLowerCase();
+    const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail);
+    const mobile = normalizeServerPkMobile(req.body?.mobile);
+
+    let emailAvailable = true;
+    let mobileAvailable = true;
+
+    if (emailValid) {
+      const [usersByEmail, authUser] = await Promise.all([
+        adminDb.collection("users").where("email", "==", rawEmail).limit(5).get().catch(() => ({ docs: [] })),
+        adminAuth.getUserByEmail(rawEmail).catch(() => null)
+      ]);
+      const profileExistsForOther = usersByEmail.docs.some(d => d.id !== callerUid);
+      const authExistsForOther = Boolean(authUser && authUser.uid !== callerUid);
+      if (profileExistsForOther || authExistsForOther) emailAvailable = false;
+    }
+
+    if (mobile) {
+      const [phoneSnap, usersByMobile] = await Promise.all([
+        adminDb.doc("phones/" + mobile).get().catch(() => ({ exists: false })),
+        adminDb.collection("users").where("mobile", "==", mobile).limit(5).get().catch(() => ({ docs: [] }))
+      ]);
+      const phoneTaken = phoneSnap.exists && phoneSnap.data()?.uid !== callerUid;
+      const userHasMobile = usersByMobile.docs.some(d => d.id !== callerUid);
+      if (phoneTaken || userHasMobile) mobileAvailable = false;
+    }
+
+    res.json({ ok: true, emailAvailable, mobileAvailable, serverChecked: true });
+  } catch (err) {
+    console.warn("Registration availability check failed:", err?.message || err);
+    res.json({ ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false });
+  }
+});
 
 const deterministicId = value => createHash("sha256").update(value).digest("hex");
 
@@ -352,7 +408,7 @@ app.post("/api/admin/unlock", async (req, res) => {
 
 // ---------- 2) user status actions ----------
 const TRANSITIONS = {
-  approve: { from: ["PENDING", "REJECTED"], to: "APPROVED", log: "USER_APPROVED" },
+  approve: { from: ["PENDING", "REJECTED", "BLOCKED"], to: "APPROVED", log: "USER_APPROVED" },
   reject:  { from: ["PENDING"], to: "REJECTED", log: "USER_REJECTED" },
   block:   { from: ["PENDING", "APPROVED", "REJECTED"], to: "BLOCKED", log: "USER_BLOCKED" },
   unblock: { from: ["BLOCKED"], to: null, log: "USER_UNBLOCKED" },
@@ -378,16 +434,25 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
       update.infoRequested = false;
       update.infoRequestedReason = FieldValue.delete();
       update.rejectionReason = FieldValue.delete();
+      update.statusBeforeBlock = FieldValue.delete();
+      update.blockReason = FieldValue.delete();
+      update.blockedAt = FieldValue.delete();
+      update.accountRestrictedUntil = FieldValue.delete();
+      update.warningCount = 0;
     }
     if (req.params.action === "reject" && reason) update.rejectionReason = reason;
     if (req.params.action === "block") {
       update.statusBeforeBlock = u.status;
+      update.blockedAt = FieldValue.serverTimestamp();
       if (reason) update.blockReason = reason;
     }
     if (req.params.action === "unblock") {
       update.status = u.statusBeforeBlock === "APPROVED" ? "APPROVED" : "PENDING";
       update.statusBeforeBlock = FieldValue.delete();
       update.blockReason = FieldValue.delete();
+      update.blockedAt = FieldValue.delete();
+      update.accountRestrictedUntil = FieldValue.delete();
+      update.warningCount = 0;
     }
     if (req.params.action === "request-info") {
       if (!reason) return res.status(400).json({ error: "Please enter what additional information is needed." });
@@ -396,12 +461,28 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
       update.infoRequestedAt = FieldValue.serverTimestamp();
     }
     await ref.update(update);
+    if (update.status === "APPROVED") {
+      const cityName = u.detectedLocation?.city || u.cityName || "";
+      await adminDb.doc("profile_cards/" + req.params.uid).set({
+        uid: req.params.uid,
+        displayName: u.fullName || "Wapas Mila member",
+        ...(cityName ? { cityName } : {}),
+        ...(u.profilePhotoPath ? { photoPath: u.profilePhotoPath } : {}),
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true }).catch(() => {});
+    }
     if (req.params.action === "block") await adminAuth.revokeRefreshTokens(req.params.uid);
     await writeLog(req.admin, t.log, "user", req.params.uid, `${u.fullName} <${u.email}>: ${u.status} -> ${update.status}${reason ? ` (${reason.slice(0, 120)})` : ""}`);
 
     let email;
     if (req.params.action === "approve") {
       email = await afterApprovalExpress(req.params.uid, u);
+    } else if (req.params.action === "unblock" && update.status === "APPROVED") {
+      await createNotificationOnce(`unblocked_${req.params.uid}_${Date.now()}`, {
+        uid: req.params.uid, type: "ACCOUNT_UNBLOCKED", title: "Account Unblocked & Restored",
+        message: "Admin has restored your Wapas Mila account and reset your warning count.",
+        read: false, createdAt: Timestamp.now()
+      }).catch(() => {});
     } else if (req.params.action === "reject") {
       await createNotificationOnce(`rejected_${req.params.uid}_${Date.now()}`, {
         uid: req.params.uid, type: "ACCOUNT_REJECTED", title: "Account application update",
@@ -844,17 +925,7 @@ async function notifyPostMatches(postId, post) {
 }
 
 function contactViolation(text) {
-  const normalized = String(text || "").toLowerCase()
-    .replace(/[٠-٩۰-۹]/g, digit => String("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(digit) % 10))
-    .replace(/[^a-z0-9]/g, "")
-    .replace(/zero/g,"0").replace(/one/g,"1").replace(/two/g,"2").replace(/three/g,"3")
-    .replace(/four/g,"4").replace(/five/g,"5").replace(/six/g,"6").replace(/seven/g,"7")
-    .replace(/eight/g,"8").replace(/nine/g,"9");
-  const hasEmail = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(text);
-  const hasPhone = /(?:\+?92|0)?3\d{9}|(?:0092)?3\d{9}/.test(normalized);
-  const hasPlatform = /\b(whatsapp|telegram|whats app|telegramm|snapchat|instagram)\b/i.test(text);
-  const hasExternal = /\b(call me|contact me|message me|text me|dm me|phone number|my number)\b/i.test(text);
-  return hasEmail || hasPhone || hasPlatform || hasExternal;
+  return detectProhibitedShare(text).blocked;
 }
 
 function suspiciousContent(text) {
@@ -864,6 +935,161 @@ function suspiciousContent(text) {
   const scam = /\b(advance fee|pay.*fee|urgent payment|gift card|crypto|western union|cod.*payment)\b/.test(s);
   const unsafeUrl = /\b(https?:\/\/|bit\.ly|tinyurl|t\.me|wa\.me)\b/.test(s);
   return threats || harassment || scam || unsafeUrl;
+}
+
+function validateAttachmentSignatureBytes(bytes, contentType) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 5) return false;
+  if (contentType === "application/pdf") {
+    return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+  }
+  if (contentType === "image/jpeg") {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (contentType === "image/png") {
+    return bytes.length >= 8 && Buffer.from(bytes.subarray(0, 8)).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  if (contentType === "image/webp") {
+    return bytes.length >= 12 && Buffer.from(bytes.subarray(0, 4)).toString("ascii") === "RIFF"
+      && Buffer.from(bytes.subarray(8, 12)).toString("ascii") === "WEBP";
+  }
+  return false;
+}
+
+async function inspectAttachmentBytesExpress({ bytes, contentType }) {
+  if (!validateAttachmentSignatureBytes(bytes, contentType)) {
+    return { valid: false, error: "File contents do not match the selected attachment format." };
+  }
+  const isPdf = contentType === "application/pdf";
+  const extracted = isPdf
+    ? await extractPdfInspectableText(bytes, slice => inflateSync(Buffer.from(slice)))
+    : extractAsciiAndPdfStrings(bytes);
+  const textMatch = detectProhibitedShare(extracted);
+  if (textMatch.blocked) {
+    return {
+      valid: true,
+      violation: true,
+      reasons: textMatch.reasons,
+      scanStatus: "VIOLATION_BLOCKED",
+      summary: `Prohibited ${textMatch.reasons.join(" and ")} detected in uploaded ${isPdf ? "PDF" : "file"}.`
+    };
+  }
+
+  const ai = getGeminiClient();
+  const shouldInspectMultimodal = Boolean(ai) && bytes.length <= 6 * 1024 * 1024
+    && (!isPdf || extracted.trim().length < 240);
+  if (shouldInspectMultimodal) {
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: "Inspect this uploaded Lost & Found chat file carefully. Detect whether it shows or embeds ANY phone/mobile/WhatsApp/Telegram number (including digits written in English, Urdu, spaces, or images), email address, or external website URL/link/QR target. Return strict JSON."
+              },
+              {
+                inlineData: {
+                  mimeType: contentType,
+                  data: Buffer.from(bytes).toString("base64")
+                }
+              }
+            ]
+          }
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              containsPhoneOrContact: { type: Type.BOOLEAN },
+              containsExternalLink: { type: Type.BOOLEAN },
+              detectedReason: { type: Type.STRING }
+            },
+            required: ["containsPhoneOrContact", "containsExternalLink", "detectedReason"]
+          }
+        }
+      });
+      const parsed = JSON.parse((response.text ?? "{}").trim());
+      if (parsed.containsPhoneOrContact || parsed.containsExternalLink) {
+        const reasons = [];
+        if (parsed.containsPhoneOrContact) reasons.push("phone number / contact info");
+        if (parsed.containsExternalLink) reasons.push("external link");
+        return {
+          valid: true,
+          violation: true,
+          reasons,
+          scanStatus: "VIOLATION_BLOCKED",
+          summary: String(parsed.detectedReason || `Prohibited ${reasons.join(" and ")} detected inside attachment.`).slice(0, 240)
+        };
+      }
+      return { valid: true, violation: false, scanStatus: "CLEAN", summary: "Automated content check passed." };
+    } catch (err) {
+      console.warn("Attachment Gemini check fallback:", err?.message || err);
+    }
+  }
+
+  return {
+    valid: true,
+    violation: false,
+    scanStatus: (!isPdf || extracted.trim().length < 240) ? "NEEDS_ADMIN_VISUAL_CHECK" : "CLEAN",
+    summary: isPdf && extracted.trim().length >= 240
+      ? "Automated PDF text and link check passed."
+      : "Queued for Admin visual verification."
+  };
+}
+
+async function issueUserModerationStrikeExpress({ uid, chatId, type, snippet, blockDetail }) {
+  const now = Timestamp.now();
+  await adminDb.collection("warnings").add({
+    uid,
+    chatId: chatId || "",
+    type,
+    text: String(snippet || "").slice(0, 300),
+    level: 0,
+    createdAt: now
+  });
+  const userRef = adminDb.doc("users/" + uid);
+  const userSnap = await userRef.get();
+  const prev = userSnap.exists ? userSnap.data() : {};
+  const warnings = Number(prev?.warningCount || 0) + 1;
+  const blocked = warnings >= 3;
+  const updates = { warningCount: warnings, updatedAt: now };
+  if (blocked) {
+    updates.status = "BLOCKED";
+    updates.statusBeforeBlock = prev?.status && prev.status !== "BLOCKED" ? prev.status : "APPROVED";
+    updates.blockReason = blockDetail;
+    updates.blockedAt = now;
+    updates.accountRestrictedUntil = Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  }
+  await userRef.update(updates);
+  if (warnings === 3) {
+    await adminDb.collection("reports").add({
+      targetType: "user",
+      targetId: uid,
+      reporterId: "SYSTEM",
+      reason: blockDetail,
+      status: "OPEN",
+      createdAt: now
+    });
+    await adminDb.collection("notifications").add({
+      uid,
+      type: "ACCOUNT_BLOCKED",
+      title: "Account Blocked (3/3 Warnings)",
+      message: `${blockDetail} Submit an appeal from your status page for Admin review.`,
+      read: false,
+      createdAt: now
+    }).catch(() => {});
+  }
+  await adminDb.collection("admin_logs").add({
+    action: type === "ATTACHMENT_VIOLATION" ? "ATTACHMENT_VIOLATION" : "CHAT_VIOLATION",
+    targetType: "user",
+    targetId: uid,
+    details: `${type} (${warnings}/3)${blocked ? " - ACCOUNT BLOCKED" : ""}`,
+    actorUid: "SYSTEM",
+    createdAt: now
+  });
+  return { warnings, blocked };
 }
 
 // ---------- posts ----------
@@ -1236,29 +1462,27 @@ app.post("/api/chats/:chatId/messages", requireApproved, async (req, res) => {
     if (recipientId && await isBlockedBetween(req.member.uid, recipientId)) {
       return res.status(403).json({ error: "This conversation is unavailable." });
     }
-    if (contactViolation(text)) {
-      await adminDb.collection("warnings").add({
-        uid: req.member.uid, chatId: req.params.chatId, type: "CONTACT_SHARING",
-        text: text.slice(0, 300), level: 0, createdAt: Timestamp.now()
+    const mod = detectProhibitedShare(text);
+    if (mod.blocked) {
+      const hasExternalLink = mod.reasons.includes("external link");
+      const violationType = hasExternalLink && !mod.reasons.includes("phone number") ? "EXTERNAL_LINK" : "CONTACT_SHARING";
+      const strike = await issueUserModerationStrikeExpress({
+        uid: req.member.uid,
+        chatId: req.params.chatId,
+        type: violationType,
+        snippet: text,
+        blockDetail: `Three chat moderation warnings reached (${mod.reasons.join(", ")}); account blocked. Admin review needed.`
       });
-      const userRef = adminDb.doc("users/" + req.member.uid);
-      const userSnap = await userRef.get();
-      const warnings = Number(userSnap.data()?.warningCount || 0) + 1;
-      const updates = { warningCount: warnings, updatedAt: Timestamp.now() };
-      if (warnings >= 3) updates.accountRestrictedUntil = Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
-      await userRef.update(updates);
-      if (warnings === 3) {
-        await adminDb.collection("reports").add({
-          targetType: "user", targetId: req.member.uid, reporterId: "SYSTEM",
-          reason: "Three contact-sharing warnings reached; account restricted for 30 days. Admin review needed.",
-          status: "OPEN", createdAt: Timestamp.now()
-        });
-      }
-      await adminDb.collection("admin_logs").add({
-        action: "CHAT_VIOLATION", targetType: "user", targetId: req.member.uid,
-        details: `Contact-sharing violation; warning count ${warnings}`, actorUid: "SYSTEM", createdAt: Timestamp.now()
+      return res.status(400).json({
+        error: strike.blocked
+          ? `Prohibited ${mod.reasons.join(" / ")} blocked. Warning ${strike.warnings}/3 - Your account has been blocked. You may submit an appeal for Admin review.`
+          : `Prohibited ${mod.reasons.join(" / ")} cannot be shared in chat. Warning ${strike.warnings} of 3 (account blocks at 3/3).`,
+        violation: true,
+        warningCount: strike.warnings,
+        blocked: strike.blocked,
+        restricted: strike.blocked,
+        reasons: mod.reasons
       });
-      return res.status(400).json({ error: "Prohibited message blocked. Warning " + warnings + (warnings >= 3 ? " - account restricted." : ".") });
     }
     const suspicious = suspiciousContent(text);
     await chatRef.collection("messages").add({
@@ -1351,8 +1575,9 @@ app.post("/api/appeals", async (req, res) => {
   try {
     const decoded = await adminAuth.verifyIdToken(bearer(req), true);
     const profileSnap = await adminDb.doc("users/" + decoded.uid).get();
-    if (!profileSnap.exists || profileSnap.data().status !== "APPROVED" || decoded.email_verified !== true) {
-      return res.status(403).json({ error: "A verified approved account is required to submit an appeal." });
+    const profile = profileSnap.exists ? profileSnap.data() : null;
+    if (!profile || !["APPROVED", "BLOCKED"].includes(profile.status) || decoded.email_verified !== true) {
+      return res.status(403).json({ error: "A verified account is required to submit an appeal." });
     }
     const reason = cleanText(req.body?.reason, 10, 1000);
     if (!reason) return res.status(400).json({ error: "Add a clear explanation for the appeal." });
@@ -1360,10 +1585,16 @@ app.post("/api/appeals", async (req, res) => {
     if (existing.docs.some(doc => doc.data().status === "PENDING")) {
       return res.status(409).json({ error: "You already have an appeal awaiting Admin review." });
     }
-    await adminDb.collection("appeals").add({
-      uid: decoded.uid, reason, status: "PENDING", createdAt: Timestamp.now()
+    const ref = await adminDb.collection("appeals").add({
+      uid: decoded.uid,
+      fullName: profile.fullName || "",
+      email: decoded.email || profile.email || "",
+      blockReason: profile.blockReason || "",
+      reason,
+      status: "PENDING",
+      createdAt: Timestamp.now()
     });
-    res.json({ ok: true });
+    res.status(201).json({ ok: true, id: ref.id });
   } catch (e) {
     console.error(e);
     res.status(401).json({ error: "Please sign in again before appealing." });
@@ -1389,16 +1620,83 @@ app.post("/api/attachments/upload-url", requireApproved, async (req, res) => {
     const ext = contentType === "application/pdf" ? "pdf" : contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
     const file = adminStorage.bucket().file(`chat-private/${chatId}/${req.member.uid}/${Date.now()}-${randomUUID()}.${ext}`);
     const [url] = await file.getSignedUrl({ version: "v4", action: "write", expires: Date.now() + 10 * 60 * 1000, contentType });
-    await adminDb.collection("pending_attachments").add({
+    const attachmentRef = await adminDb.collection("pending_attachments").add({
       chatId, uploaderId: req.member.uid, path: file.name, contentType,
-      declaredSize: size, status: "PENDING", suspicious: true, createdAt: Timestamp.now()
+      declaredSize: size, status: "PENDING", scanStatus: "UPLOADING", suspicious: true, createdAt: Timestamp.now()
     });
-    const now = Timestamp.now();
-    await chat.ref.update({ attachmentsUpdatedAt: now, lastMessageAt: now, updatedAt: now, lastMessagePreview: "A file was submitted for Admin review" });
-    res.json({ ok: true, uploadUrl: url, status: "PENDING" });
+    res.json({ ok: true, id: attachmentRef.id, uploadUrl: url, status: "PENDING" });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not create a secure attachment upload." });
+  }
+});
+
+app.post("/api/attachments/:id/scan", requireApproved, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Attachment not found." });
+    const ref = adminDb.doc("pending_attachments/" + req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Attachment not found." });
+    const attachment = snap.data();
+    if (attachment.uploaderId !== req.member.uid) {
+      return res.status(403).json({ error: "Only the uploader can scan this attachment." });
+    }
+    if (attachment.status !== "PENDING") {
+      return res.json({ ok: true, id: req.params.id, status: attachment.status, scanStatus: attachment.scanStatus || "SCANNED" });
+    }
+    const file = adminStorage.bucket().file(attachment.path);
+    const [rawBuffer] = await file.download();
+    const bytes = new Uint8Array(rawBuffer);
+    const inspection = await inspectAttachmentBytesExpress({ bytes, contentType: attachment.contentType });
+    const now = Timestamp.now();
+
+    if (!inspection.valid) {
+      await file.delete({ ignoreNotFound: true }).catch(() => {});
+      await ref.update({ status: "REJECTED", scanStatus: "INVALID_FILE", scanReason: inspection.error, scannedAt: now });
+      return res.status(400).json({ error: inspection.error });
+    }
+    if (inspection.violation) {
+      await file.delete({ ignoreNotFound: true }).catch(() => {});
+      await ref.update({
+        status: "REJECTED",
+        scanStatus: "VIOLATION_BLOCKED",
+        scanReason: inspection.summary,
+        scannedAt: now
+      });
+      const strike = await issueUserModerationStrikeExpress({
+        uid: req.member.uid,
+        chatId: attachment.chatId,
+        type: "ATTACHMENT_VIOLATION",
+        snippet: `[Attachment: ${path.basename(attachment.path)}] ${inspection.summary}`,
+        blockDetail: `Three moderation warnings reached (prohibited number or external link in attachment); account blocked.`
+      });
+      return res.status(400).json({
+        error: strike.blocked
+          ? `${inspection.summary} Warning ${strike.warnings}/3 - Your account has been blocked. Submit an appeal for Admin review.`
+          : `${inspection.summary} Warning ${strike.warnings} of 3 (account blocks at 3/3).`,
+        violation: true,
+        warningCount: strike.warnings,
+        blocked: strike.blocked,
+        restricted: strike.blocked
+      });
+    }
+
+    await ref.update({
+      scanStatus: inspection.scanStatus,
+      scanReason: inspection.summary || "",
+      suspicious: inspection.scanStatus !== "CLEAN",
+      scannedAt: now
+    });
+    await adminDb.doc("chats/" + attachment.chatId).update({
+      attachmentsUpdatedAt: now,
+      lastMessageAt: now,
+      updatedAt: now,
+      lastMessagePreview: "A file was submitted for Admin review"
+    }).catch(() => {});
+    res.json({ ok: true, id: req.params.id, status: "PENDING", scanStatus: inspection.scanStatus });
+  } catch (e) {
+    console.error("Attachment scan failed:", e);
+    res.status(500).json({ error: "Could not inspect this attachment. Please try again." });
   }
 });
 
@@ -1663,10 +1961,58 @@ app.post("/api/admin/appeals/:id/:action", requireAdmin, async (req, res) => {
   const snap = await ref.get();
   if (!snap.exists) return res.status(404).json({ error: "Appeal not found." });
   const appeal = snap.data();
+  const now = Timestamp.now();
   if (req.params.action === "approve") {
-    await adminDb.doc("users/" + appeal.uid).update({ warningCount: 0, accountRestrictedUntil: FieldValue.delete(), updatedAt: Timestamp.now() });
+    const userRef = adminDb.doc("users/" + appeal.uid);
+    const userSnap = await userRef.get();
+    const u = userSnap.exists ? userSnap.data() : {};
+    await userRef.update({
+      status: "APPROVED",
+      warningCount: 0,
+      accountRestrictedUntil: FieldValue.delete(),
+      blockReason: FieldValue.delete(),
+      statusBeforeBlock: FieldValue.delete(),
+      blockedAt: FieldValue.delete(),
+      statusUpdatedAt: now,
+      statusUpdatedBy: req.admin.uid,
+      updatedAt: now
+    });
+    const cityName = u.detectedLocation?.city || u.cityName || "";
+    await adminDb.doc("profile_cards/" + appeal.uid).set({
+      uid: appeal.uid,
+      displayName: u.fullName || "Wapas Mila member",
+      ...(cityName ? { cityName } : {}),
+      ...(u.profilePhotoPath ? { photoPath: u.profilePhotoPath } : {}),
+      updatedAt: now
+    }, { merge: true }).catch(() => {});
+    const openReports = await adminDb.collection("reports")
+      .where("targetType", "==", "user")
+      .where("targetId", "==", appeal.uid)
+      .where("status", "==", "OPEN").limit(20).get().catch(() => ({ docs: [] }));
+    await Promise.all(openReports.docs.map(d => d.ref.update({ status: "RESOLVED", resolvedAt: now, resolvedBy: req.admin.uid })));
+    await adminDb.collection("notifications").add({
+      uid: appeal.uid,
+      type: "APPEAL_APPROVED",
+      title: "Appeal Approved — Account Restored",
+      message: "Admin reviewed your appeal and restored your Wapas Mila account.",
+      read: false,
+      createdAt: now
+    }).catch(() => {});
+  } else {
+    await adminDb.collection("notifications").add({
+      uid: appeal.uid,
+      type: "APPEAL_REJECTED",
+      title: "Appeal Decision",
+      message: "Admin reviewed your appeal and it was not approved at this time.",
+      read: false,
+      createdAt: now
+    }).catch(() => {});
   }
-  await ref.update({ status: req.params.action === "approve" ? "APPROVED" : "REJECTED", reviewedBy: req.admin.uid, reviewedAt: Timestamp.now() });
+  await ref.update({
+    status: req.params.action === "approve" ? "APPROVED" : "REJECTED",
+    reviewedBy: req.admin.uid,
+    reviewedAt: now
+  });
   await writeLog(req.admin, "APPEAL_" + req.params.action.toUpperCase(), "user", appeal.uid, req.params.id);
   res.json({ ok: true });
 });
@@ -1991,10 +2337,11 @@ async function afterApprovalExpress(uid, user) {
 
 app.get("/api/account/status", requireAccount, async (req, res) => {
   try {
-    const [stateSnap, requestsSnap, notifSnap] = await Promise.all([
+    const [stateSnap, requestsSnap, notifSnap, appealsSnap] = await Promise.all([
       adminDb.doc(`${REVIEW_STATE}/${req.account.uid}`).get(),
       adminDb.collection(REVIEW_COLLECTION).where("uid", "==", req.account.uid).limit(20).get(),
-      adminDb.collection("notifications").where("uid", "==", req.account.uid).orderBy("createdAt", "desc").limit(20).get()
+      adminDb.collection("notifications").where("uid", "==", req.account.uid).orderBy("createdAt", "desc").limit(20).get(),
+      adminDb.collection("appeals").where("uid", "==", req.account.uid).limit(10).get()
     ]);
     const state = stateSnap.exists ? stateSnap.data() : {};
     const eligibility = evaluateReviewEligibility({
@@ -2003,6 +2350,16 @@ app.get("/api/account/status", requireAccount, async (req, res) => {
     });
     const requests = requestsSnap.docs
       .map(d => memberReviewView(d.id, d.data()))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 5);
+    const appeals = appealsSnap.docs
+      .map(d => ({
+        id: d.id,
+        status: d.data().status || "PENDING",
+        reason: d.data().reason || "",
+        createdAt: toMs(d.data().createdAt),
+        reviewedAt: toMs(d.data().reviewedAt)
+      }))
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 5);
     res.json({
@@ -2018,6 +2375,10 @@ app.get("/api/account/status", requireAccount, async (req, res) => {
         provider: req.account.profile.provider || "",
         rejectionReason: req.account.profile.rejectionReason || "",
         blockReason: req.account.profile.blockReason || "",
+        warningCount: Number(req.account.profile.warningCount || 0),
+        accountRestrictedUntil: toMs(req.account.profile.accountRestrictedUntil),
+        detectedLocation: req.account.profile.detectedLocation || null,
+        vpnDetected: req.account.profile.vpnDetected === true,
         infoRequested: req.account.profile.infoRequested === true,
         infoRequestedReason: req.account.profile.infoRequestedReason || "",
         emailVerified: req.account.emailVerified,
@@ -2027,6 +2388,7 @@ app.get("/api/account/status", requireAccount, async (req, res) => {
         id: d.id, title: d.data().title || "Update", message: d.data().message || "",
         type: d.data().type || "", read: d.data().read === true, createdAt: toMs(d.data().createdAt)
       })),
+      appeals,
       review: {
         canRequest: eligibility.allowed,
         reason: eligibility.allowed ? "" : eligibility.message,
@@ -2127,6 +2489,7 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
     const expectedPhotoPath = `profile-photos/${req.account.uid}/avatar.jpg`;
     const photoPath = req.body?.photoPath === expectedPhotoPath ? expectedPhotoPath : undefined;
     if (photoPath) updates.profilePhotoPath = photoPath;
+    let updatedCityName = "";
     if (req.body?.cityId) {
       const citySnap = await adminDb.doc(`cities/${req.body.cityId}`).get();
       if (!citySnap.exists || !citySnap.data().enabled) return res.status(400).json({ error: "Selected city is not currently available." });
@@ -2135,11 +2498,14 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
       updates.cityName = c.name;
       updates.province = c.province;
       updates.country = c.country || "Pakistan";
+      updatedCityName = c.name || "";
     }
     await adminDb.doc(`users/${req.account.uid}`).update(updates);
+    const cardCity = updatedCityName || req.account.profile?.detectedLocation?.city || req.account.profile?.cityName || "";
     await adminDb.doc(`profile_cards/${req.account.uid}`).set({
       uid: req.account.uid,
       displayName: fullName,
+      ...(cardCity ? { cityName: cardCity } : {}),
       ...(photoPath ? { photoPath } : {}),
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
@@ -2147,6 +2513,119 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not update your profile." });
+  }
+});
+
+app.post("/api/location/verify", async (req, res) => {
+  try {
+    const rawLat = req.body?.latitude;
+    const rawLng = req.body?.longitude;
+    const lat = rawLat !== undefined && rawLat !== null && rawLat !== "" ? Number(rawLat) : null;
+    const lng = rawLng !== undefined && rawLng !== null && rawLng !== "" ? Number(rawLng) : null;
+    const hasCoords = lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)
+      && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+    const accuracy = Number.isFinite(Number(req.body?.accuracy)) ? Math.round(Number(req.body.accuracy)) : null;
+    const timezone = cleanText(req.body?.timezone, 0, 80) || "";
+    const permissionState = cleanText(req.body?.permissionState, 0, 30) || "";
+    const clientIp = String(req.headers["cf-connecting-ip"] || req.ip || "").split(",")[0].trim();
+
+    const vpn = evaluateVpnSignals({
+      cf: req.cf || null,
+      headers: req.headers || {},
+      ip: clientIp,
+      latitude: hasCoords ? lat : null,
+      longitude: hasCoords ? lng : null,
+      timezone
+    });
+
+    let location = null;
+    if (hasCoords) {
+      let city = "";
+      let area = "";
+      let province = "";
+      let country = "";
+      let source = "gps_nearest";
+      let hasExactAddrCity = false;
+      try {
+        const nomUrl = new URL("https://nominatim.openstreetmap.org/reverse");
+        nomUrl.searchParams.set("format", "jsonv2");
+        nomUrl.searchParams.set("lat", lat.toFixed(5));
+        nomUrl.searchParams.set("lon", lng.toFixed(5));
+        nomUrl.searchParams.set("zoom", "14");
+        nomUrl.searchParams.set("addressdetails", "1");
+        nomUrl.searchParams.set("accept-language", "en");
+        const geoRes = await fetch(nomUrl.href, {
+          headers: {
+            "User-Agent": "WapasMila/1.0 (+https://wapas-mila.com)",
+            Accept: "application/json",
+            "Accept-Language": "en"
+          },
+          signal: AbortSignal.timeout(2500)
+        });
+        if (geoRes.ok) {
+          const geoJson = await geoRes.json();
+          const addr = geoJson?.address || {};
+          hasExactAddrCity = Boolean(addr.city);
+          city = cleanText(addr.city || addr.town || addr.municipality || addr.state_district || addr.county || "", 0, 80) || "";
+          if (!/^[A-Za-z0-9\s.'-]+$/.test(city)) city = "";
+          city = city.replace(/\s+(?:District|Tehsil)$/i, "").trim();
+          area = cleanText(addr.suburb || addr.neighbourhood || addr.quarter || addr.road || "", 0, 100) || "";
+          province = cleanText(addr.state || addr.region || "", 0, 80) || "";
+          country = cleanText(addr.country || "", 0, 80) || "";
+          if (city || country) source = "gps_geocoded";
+        }
+      } catch { /* fallback to local PK matcher */ }
+
+      const fallback = findNearestPakistanCity(lat, lng);
+      if (fallback) {
+        if (!city || (fallback.distanceKm <= 25 && (!hasExactAddrCity || city.toLowerCase().includes(fallback.city.toLowerCase())))) {
+          city = fallback.city;
+        }
+        province = province || fallback.province;
+        country = country || fallback.country;
+      }
+      location = {
+        city: city || (vpn.cfCountry === "PK" ? "Pakistan" : ""),
+        area,
+        province,
+        country: country || (vpn.cfCountry === "PK" ? "Pakistan" : ""),
+        accuracy,
+        detectedAt: Date.now(),
+        source
+      };
+    }
+
+    const token = bearer(req);
+    if (token && adminConfigured) {
+      try {
+        const decoded = await adminAuth.verifyIdToken(token, false);
+        if (decoded?.uid) {
+          const userUpdate = { vpnDetected: vpn.vpnDetected, updatedAt: FieldValue.serverTimestamp() };
+          if (location) userUpdate.detectedLocation = location;
+          await adminDb.doc(`users/${decoded.uid}`).update(userUpdate).catch(() => {});
+          if (location?.city) {
+            await adminDb.doc(`profile_cards/${decoded.uid}`).set({
+              uid: decoded.uid,
+              cityName: location.city,
+              updatedAt: FieldValue.serverTimestamp()
+            }, { merge: true }).catch(() => {});
+          }
+        }
+      } catch { /* anonymous or expired token on public page */ }
+    }
+
+    res.json({
+      ok: true,
+      vpnDetected: vpn.vpnDetected,
+      vpnReason: vpn.vpnReason,
+      reasons: vpn.reasons,
+      cfCountry: vpn.cfCountry,
+      location,
+      permissionRequired: permissionState === "denied" || (!hasCoords && permissionState !== "granted")
+    });
+  } catch (e) {
+    console.error("Location verify error:", e);
+    res.status(500).json({ error: "Could not verify your live location." });
   }
 });
 
@@ -2412,11 +2891,28 @@ async function buildChatSummariesExpress(uid, limitCount = 30) {
       otherUid ? adminDb.doc(`profile_cards/${otherUid}`).get() : Promise.resolve({ exists: false }),
       otherUid ? adminDb.doc(`user_blocks/${uid}__${otherUid}`).get() : Promise.resolve({ exists: false })
     ]);
+    let partnerCity = cardSnap.exists ? (cardSnap.data().cityName || "") : "";
+    if (!partnerCity && otherUid) {
+      const otherSnap = await adminDb.doc(`users/${otherUid}`).get().catch(() => ({ exists: false }));
+      if (otherSnap.exists) {
+        const u = otherSnap.data();
+        partnerCity = u.detectedLocation?.city || u.cityName || "";
+        if (partnerCity) {
+          await adminDb.doc(`profile_cards/${otherUid}`).set({
+            uid: otherUid,
+            displayName: (cardSnap.exists && cardSnap.data().displayName) || u.fullName || "Wapas Mila member",
+            cityName: partnerCity,
+            updatedAt: FieldValue.serverTimestamp()
+          }, { merge: true }).catch(() => {});
+        }
+      }
+    }
     summaries.push({
       chatId: d.id, postId: chat.postId || "", postTitle: chat.postTitle || "Lost & Found conversation",
       status: chat.status || "OPEN", otherUid,
       displayName: cardSnap.exists ? (cardSnap.data().displayName || "Wapas Mila member") : "Wapas Mila member",
       photoPath: cardSnap.exists ? (cardSnap.data().photoPath || "") : "",
+      cityName: partnerCity,
       unread: unreadCount(chat, uid), blockedByMe: blockSnap.exists,
       lastMessagePreview: chat.lastMessagePreview || "Conversation started",
       lastMessageAt: toMs(chat.lastMessageAt) || toMs(chat.updatedAt) || toMs(chat.createdAt)
@@ -2510,6 +3006,8 @@ app.get("/api/me/dashboard", requireApproved, async (req, res) => {
         country: profile.country || "Pakistan", cityId: profile.cityId || "",
         mobile: profile.mobile || "", provider: profile.provider || "",
         publicAlias: profile.publicAlias || "",
+        warningCount: Number(profile.warningCount || 0),
+        detectedLocation: profile.detectedLocation || null,
         status: profile.status, email: req.member.email, photoPath: profile.profilePhotoPath || "",
         memberSince: toMs(profile.createdAt), approvedAt: toMs(profile.statusUpdatedAt)
       },
@@ -2659,7 +3157,9 @@ app.get("/api/admin/members", requireAdmin, async (req, res) => {
         status: u.status || "PENDING", role: u.role || "user", provider: u.provider || "",
         verifiedReturns: Number(u.verifiedReturns || 0), monthlyStars: Number(u.monthlyStars || 0),
         warningCount: Number(u.warningCount || 0), reputationScore: Number(u.reputationScore ?? 100),
-        rejectionReason: u.rejectionReason || "", infoRequested: u.infoRequested === true, infoRequestedReason: u.infoRequestedReason || "",
+        rejectionReason: u.rejectionReason || "", blockReason: u.blockReason || "",
+        detectedLocation: u.detectedLocation || null,
+        infoRequested: u.infoRequested === true, infoRequestedReason: u.infoRequestedReason || "",
         createdAt: toMs(u.createdAt), statusUpdatedAt: toMs(u.statusUpdatedAt)
       };
     }).sort((a, b) => b.createdAt - a.createdAt);
@@ -2686,7 +3186,9 @@ app.get("/api/admin/members/:uid", requireAdmin, async (req, res) => {
         status: u.status || "", role: u.role || "user", provider: u.provider || "",
         verifiedReturns: Number(u.verifiedReturns || 0), monthlyStars: Number(u.monthlyStars || 0),
         warningCount: Number(u.warningCount || 0), reputationScore: Number(u.reputationScore ?? 100),
-        rejectionReason: u.rejectionReason || "", infoRequested: u.infoRequested === true, infoRequestedReason: u.infoRequestedReason || "",
+        rejectionReason: u.rejectionReason || "", blockReason: u.blockReason || "",
+        detectedLocation: u.detectedLocation || null,
+        infoRequested: u.infoRequested === true, infoRequestedReason: u.infoRequestedReason || "",
         createdAt: toMs(u.createdAt), statusUpdatedAt: toMs(u.statusUpdatedAt)
       },
       posts: postsSnap.docs.map(p => ({ id: p.id, title: p.data().title, postType: p.data().postType, status: p.data().status, cityName: p.data().cityName, createdAt: toMs(p.data().createdAt) })),
@@ -3007,7 +3509,8 @@ app.get(["/wm-ops-7x9k"], (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(adminHtmlPath);
 });
-app.use("/src/assets/images", express.static(path.join(__dirname, "..", "src", "assets", "images")));
+app.use("/assets", express.static(path.join(__dirname, "..", "public", "assets"), { maxAge: "7d" }));
+app.use("/src/assets/images", express.static(path.join(__dirname, "..", "src", "assets", "images"), { maxAge: "7d" }));
 app.use(express.static(path.join(__dirname, "..", "public")));
 
 if (!process.env.VERCEL) {

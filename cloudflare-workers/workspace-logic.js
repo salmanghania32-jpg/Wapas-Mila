@@ -192,3 +192,280 @@ export function heroSummary({ monthlyStars = 0, verifiedReturns = 0, approvedPri
     prizeCount: approvedPrizeCount
   };
 }
+
+// ---------------------------------------------------------------------------
+// Chat & attachment moderation (phone numbers, contact phrases, external links)
+// ---------------------------------------------------------------------------
+const URDU_ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
+const OWN_DOMAIN_RE = /^(?:www\.)?(?:wapas[-.]?mila\.(?:com|pk|workers\.dev|pages\.dev))$/i;
+
+export function normalizeModerationDigits(rawValue) {
+  return String(rawValue || "")
+    .toLowerCase()
+    .replace(/[٠-٩۰-۹]/g, ch => {
+      const idx = URDU_ARABIC_DIGITS.indexOf(ch);
+      return idx >= 0 ? String(idx % 10) : ch;
+    })
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/zero|o/g, "0")
+    .replace(/one/g, "1")
+    .replace(/two/g, "2")
+    .replace(/three/g, "3")
+    .replace(/four/g, "4")
+    .replace(/five/g, "5")
+    .replace(/six/g, "6")
+    .replace(/seven/g, "7")
+    .replace(/eight/g, "8")
+    .replace(/nine/g, "9");
+}
+
+function normalizePhoneDigitsRaw(rawValue) {
+  return String(rawValue || "")
+    .toLowerCase()
+    .replace(/[٠-٩۰-۹]/g, ch => {
+      const idx = URDU_ARABIC_DIGITS.indexOf(ch);
+      return idx >= 0 ? String(idx % 10) : ch;
+    })
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/zero/g, "0")
+    .replace(/one/g, "1")
+    .replace(/two/g, "2")
+    .replace(/three/g, "3")
+    .replace(/four/g, "4")
+    .replace(/five/g, "5")
+    .replace(/six/g, "6")
+    .replace(/seven/g, "7")
+    .replace(/eight/g, "8")
+    .replace(/nine/g, "9");
+}
+
+export function detectProhibitedShare(rawValue) {
+  const value = String(rawValue || "");
+  if (!value.trim()) return { blocked: false, reasons: [] };
+  const reasons = [];
+
+  const strictPhoneNorm = normalizePhoneDigitsRaw(value);
+  const spacedDigitMatches = value.match(/(?:\+|00)?(?:[٠-٩۰-۹\d][\s.\-_()/]*){10,16}/g) || [];
+  const hasIntlOrLongNumber = spacedDigitMatches.some(chunk => {
+    const digits = chunk.replace(/[^0-9٠-٩۰-۹]/g, "");
+    return digits.length >= 10 && !/^(?:19|20)\d{6}$/.test(digits);
+  });
+
+  if (/(?:\+?92|0)?3\d{9}|(?:0092)?3\d{9}/.test(strictPhoneNorm) || hasIntlOrLongNumber) {
+    reasons.push("phone number");
+  }
+  if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(value)) {
+    reasons.push("email address");
+  }
+  if (/\b(whatsapp|telegram|whats\s*app|telegramm|signal|viber|snapchat|instagram|imo)\b/i.test(value)) {
+    reasons.push("external messaging platform");
+  }
+  if (/\b(call me|contact me|message me|text me|dm me|phone number|my number|number do|mobile no|cell no|rabta kar)\b/i.test(value)) {
+    reasons.push("contact-sharing request");
+  }
+
+  const urlMatches = value.match(/\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>"']+/gi) || [];
+  const hasExternalUrl = urlMatches.some(rawUrl => {
+    if (/^ftp:\/\//i.test(rawUrl)) return true;
+    try {
+      const normalized = /^www\./i.test(rawUrl) ? `https://${rawUrl}` : rawUrl;
+      const parsed = new URL(normalized);
+      return !OWN_DOMAIN_RE.test(parsed.hostname);
+    } catch {
+      return true;
+    }
+  });
+  const hasShortenerOrSocial = /\b(?:wa\.me|t\.me|bit\.ly|tinyurl\.com|goo\.gl|rb\.gy|is\.gd|shorturl\.at|linktr\.ee|t\.co|discord\.gg|youtu\.be|fb\.com|instagram\.com|facebook\.com|tiktok\.com|youtube\.com)\b/i.test(value);
+  const domainMatches = value.match(/\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|pk|net|org|io|co|me|ly|app|xyz|info|biz|site|online|club|top|link|pro|tv|cc|dev|uk|us|ae))\b/gi) || [];
+  const hasExternalDomain = domainMatches.some(domain => !OWN_DOMAIN_RE.test(domain));
+  if (hasExternalUrl || hasShortenerOrSocial || hasExternalDomain) {
+    reasons.push("external link");
+  }
+
+  return {
+    blocked: reasons.length > 0,
+    reasons: [...new Set(reasons)]
+  };
+}
+
+export function extractAsciiAndPdfStrings(bytes) {
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return "";
+  let latin = "";
+  const limit = Math.min(bytes.length, 4 * 1024 * 1024);
+  for (let i = 0; i < limit; i++) {
+    const b = bytes[i];
+    latin += (b === 9 || b === 10 || b === 13 || (b >= 32 && b <= 126)) ? String.fromCharCode(b) : " ";
+  }
+  const chunks = [];
+  // Explicit PDF URI links
+  const uriRegex = /\/URI\s*\(([^)]{1,600})\)/gi;
+  let m;
+  while ((m = uriRegex.exec(latin)) !== null) {
+    chunks.push(m[1].replace(/\\([()\\])/g, "$1"));
+  }
+  // Literal text inside PDF parentheses (...)
+  const parenRegex = /\(([^()]{2,500})\)/g;
+  while ((m = parenRegex.exec(latin)) !== null) {
+    const cleaned = m[1].replace(/\\([()\\nrt])/g, (_, esc) => ({ n: "\n", r: "\r", t: "\t" }[esc] || esc));
+    if (/[a-zA-Z0-9@.://]/.test(cleaned)) chunks.push(cleaned);
+  }
+  // Contiguous printable runs (catches uncompressed text, EXIF strings, or URLs)
+  const printableRuns = latin.match(/[A-Za-z0-9@._:/+\-?=&% ]{5,}/g) || [];
+  for (const run of printableRuns) chunks.push(run);
+  return chunks.join("\n").slice(0, 250000);
+}
+
+export async function extractPdfInspectableText(bytes, inflateFn = null) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 5) return "";
+  const collected = [extractAsciiAndPdfStrings(bytes)];
+  if (typeof inflateFn === "function") {
+    let raw = "";
+    const scanLen = Math.min(bytes.length, 4 * 1024 * 1024);
+    for (let i = 0; i < scanLen; i++) raw += String.fromCharCode(bytes[i]);
+    const streamRe = /stream(?:\r\n|\n|\r)/g;
+    let match;
+    let streamCount = 0;
+    while ((match = streamRe.exec(raw)) !== null && streamCount < 24) {
+      const start = match.index + match[0].length;
+      const end = raw.indexOf("endstream", start);
+      if (end === -1 || end - start < 4 || end - start > 1024 * 1024) continue;
+      let trimmedEnd = end;
+      if (trimmedEnd > start && bytes[trimmedEnd - 1] === 10) trimmedEnd--;
+      if (trimmedEnd > start && bytes[trimmedEnd - 1] === 13) trimmedEnd--;
+      const slice = bytes.slice(start, trimmedEnd);
+      if (slice.length > 2 && slice[0] === 0x78) { // standard zlib header
+        streamCount++;
+        try {
+          const inflated = await inflateFn(slice);
+          if (inflated && inflated.length) {
+            collected.push(extractAsciiAndPdfStrings(inflated));
+          }
+        } catch {
+          // Ignore non-deflate or corrupt PDF stream
+        }
+      }
+    }
+  }
+  return collected.join("\n").slice(0, 350000);
+}
+
+// ---------------------------------------------------------------------------
+// Pakistan city fallback matcher & VPN / proxy signal evaluator
+// ---------------------------------------------------------------------------
+const PK_CITY_CENTERS = [
+  ["Lahore", "Punjab", 31.5204, 74.3587],
+  ["Karachi", "Sindh", 24.8607, 67.0011],
+  ["Islamabad", "Islamabad Capital Territory", 33.6844, 73.0479],
+  ["Rawalpindi", "Punjab", 33.5651, 73.0169],
+  ["Faisalabad", "Punjab", 31.4504, 73.1350],
+  ["Multan", "Punjab", 30.1575, 71.5249],
+  ["Peshawar", "Khyber Pakhtunkhwa", 34.0151, 71.5249],
+  ["Quetta", "Balochistan", 30.1798, 66.9750],
+  ["Sialkot", "Punjab", 32.4945, 74.5229],
+  ["Gujranwala", "Punjab", 32.1877, 74.1945],
+  ["Bahawalpur", "Punjab", 29.3544, 71.6911],
+  ["Sargodha", "Punjab", 32.0740, 72.6861],
+  ["Hyderabad", "Sindh", 25.3960, 68.3578],
+  ["Sukkur", "Sindh", 27.7131, 68.8492],
+  ["Abbottabad", "Khyber Pakhtunkhwa", 34.1688, 73.2215],
+  ["Mardan", "Khyber Pakhtunkhwa", 34.1986, 72.0404],
+  ["Mingora", "Khyber Pakhtunkhwa", 34.7717, 72.3602],
+  ["Muzaffarabad", "Azad Jammu & Kashmir", 34.3700, 73.4711],
+  ["Mirpur", "Azad Jammu & Kashmir", 33.1484, 73.7518],
+  ["Gilgit", "Gilgit-Baltistan", 35.9208, 74.3144],
+  ["Skardu", "Gilgit-Baltistan", 35.2971, 75.6333],
+  ["Shorkot", "Punjab", 30.8278, 72.0772],
+  ["Jhang", "Punjab", 31.2681, 72.3181],
+  ["Okara", "Punjab", 30.8138, 73.4534],
+  ["Sahiwal", "Punjab", 30.6682, 73.1114],
+  ["Dera Ghazi Khan", "Punjab", 30.0489, 70.6455],
+  ["Rahim Yar Khan", "Punjab", 28.4212, 70.2989],
+  ["Gujrat", "Punjab", 32.5731, 74.0750],
+  ["Kasur", "Punjab", 31.1179, 74.4408],
+  ["Sheikhupura", "Punjab", 31.7167, 73.9850],
+  ["Jhelum", "Punjab", 32.9425, 73.7257],
+  ["Chakwal", "Punjab", 32.9328, 72.8630],
+  ["Attock", "Punjab", 33.7660, 72.3609],
+  ["Vehari", "Punjab", 30.0452, 72.3489],
+  ["Mianwali", "Punjab", 32.5839, 71.5370],
+  ["Larkana", "Sindh", 27.5570, 68.2028],
+  ["Nawabshah", "Sindh", 26.2442, 68.4100],
+  ["Gwadar", "Balochistan", 25.1264, 62.3225],
+  ["Kohat", "Khyber Pakhtunkhwa", 33.5889, 71.4429],
+  ["Dera Ismail Khan", "Khyber Pakhtunkhwa", 31.8326, 70.9024],
+  ["Wah Cantonment", "Punjab", 33.7715, 72.7511]
+];
+
+export function haversineDistanceKm(lat1, lng1, lat2, lng2) {
+  if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return null;
+  const rad = d => (d * Math.PI) / 180;
+  const dLat = rad(lat2 - lat1);
+  const dLng = rad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(Math.min(1, Math.max(0, a))), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+export function isPakistanCoordinates(lat, lng) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= 23.4 && lat <= 37.3 && lng >= 60.8 && lng <= 77.9;
+}
+
+export function findNearestPakistanCity(lat, lng) {
+  if (!isPakistanCoordinates(lat, lng)) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const [city, province, cLat, cLng] of PK_CITY_CENTERS) {
+    const d = haversineDistanceKm(lat, lng, cLat, cLng);
+    if (d !== null && d < bestDist) {
+      bestDist = d;
+      best = { city, province, country: "Pakistan", distanceKm: Math.round(d) };
+    }
+  }
+  return best;
+}
+
+const VPN_ASN_ORG_RE = /\b(mullvad|nordvpn|expressvpn|surfshark|proton|cyberghost|private internet access|windscribe|tunnelbear|hotspot\s*shield|hidemyass|vyprvpn|ipvanish|purevpn|psiphon|tor\s*exit|tor\s*project|cloudflare\s*warp|digitalocean|linode|vultr|hetzner|ovh|m247|datacamp|tzulo|quadranet|choopa|contabo|scaleway|upcloud|privax|packethub|leaseweb|frantech|buyvm|gcore)\b/i;
+
+export function evaluateVpnSignals({ cf = null, headers = {}, ip = "", latitude = null, longitude = null, timezone = "" } = {}) {
+  const cleanIp = String(ip || "").trim().toLowerCase();
+  const isLoopback = !cleanIp || cleanIp === "::1" || cleanIp === "127.0.0.1" || cleanIp.startsWith("::ffff:127.") || cleanIp === "::ffff:127.0.0.1";
+  const reasons = [];
+
+  const torHeader = String(headers["x-tor"] || headers["x-anonymizer"] || "").trim();
+  if (torHeader) reasons.push("Anonymizer proxy header detected.");
+
+  const cfCountry = String(cf?.country || headers["cf-ipcountry"] || "").trim().toUpperCase();
+  const asOrg = String(cf?.asOrganization || "").trim();
+
+  if (cfCountry === "T1") reasons.push("Tor exit node network detected.");
+  if (asOrg && VPN_ASN_ORG_RE.test(asOrg)) {
+    reasons.push(`VPN or datacenter network detected (${asOrg}).`);
+  }
+
+  const hasCoords = Number.isFinite(latitude) && Number.isFinite(longitude);
+  const inPakGps = hasCoords && isPakistanCoordinates(latitude, longitude);
+  const tzLower = String(timezone || "").trim().toLowerCase();
+  const isPakTz = tzLower === "asia/karachi";
+
+  if (!isLoopback && cfCountry && cfCountry !== "XX" && cfCountry !== "T1") {
+    if ((inPakGps || isPakTz) && cfCountry !== "PK") {
+      reasons.push(`Network country (${cfCountry}) does not match your live Pakistan location.`);
+    }
+  }
+
+  const cfLat = Number(cf?.latitude);
+  const cfLng = Number(cf?.longitude);
+  if (!isLoopback && hasCoords && Number.isFinite(cfLat) && Number.isFinite(cfLng) && (cfLat !== 0 || cfLng !== 0)) {
+    const gap = haversineDistanceKm(latitude, longitude, cfLat, cfLng);
+    if (gap !== null && gap > 1500) {
+      reasons.push("IP network location differs greatly from your live device GPS location.");
+    }
+  }
+
+  return {
+    vpnDetected: reasons.length > 0,
+    vpnReason: reasons[0] || "",
+    reasons,
+    cfCountry: cfCountry || ""
+  };
+}
+

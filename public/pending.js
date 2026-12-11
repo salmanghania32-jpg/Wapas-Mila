@@ -4,6 +4,7 @@ import { auth, db, API_BASE } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as A from "./auth.js";
+import { initLocationVpnGuard } from "./location-guard.js";
 import "./pwa.js";
 
 const $ = selector => document.querySelector(selector);
@@ -247,16 +248,56 @@ function renderRequests(requests) {
   }
 }
 
-function showAccountStatus(profile, account = {}) {
+function renderAppeals(appeals = []) {
+  const list = $("#appealHistoryList");
+  const form = $("#appealForm");
+  const submitBtn = $("#appealSubmitBtn");
+  const appealMsg = $("#appealMsg");
+  if (!list) return;
+  list.replaceChildren();
+  const hasPendingAppeal = appeals.some(a => a.status === "PENDING");
+  if (submitBtn) submitBtn.disabled = hasPendingAppeal;
+  if (form) form.hidden = hasPendingAppeal;
+  if (appealMsg) {
+    if (hasPendingAppeal) {
+      appealMsg.hidden = false;
+      appealMsg.className = "alert alert-info";
+      appealMsg.textContent = "Your appeal has been submitted and is waiting for Admin review.";
+    } else {
+      appealMsg.hidden = true;
+    }
+  }
+  if (!appeals.length) {
+    list.hidden = true;
+    return;
+  }
+  list.hidden = false;
+  for (const a of appeals) {
+    const li = document.createElement("li");
+    li.className = "appeal-item";
+    const top = document.createElement("strong");
+    top.textContent = `Appeal Status: ${a.status || "PENDING"}`;
+    const body = document.createElement("span");
+    body.textContent = a.reason || "";
+    const meta = document.createElement("small");
+    meta.textContent = `Submitted ${dateText(a.createdAt)}${a.reviewedAt ? ` · Reviewed ${dateText(a.reviewedAt)}` : ""}`;
+    li.append(top, body, meta);
+    list.append(li);
+  }
+}
+
+function showAccountStatus(profile, account = {}, appeals = []) {
   const rejected = profile.status === "REJECTED";
-  const label = rejected ? "Registration not approved" : "Account suspended";
+  const blocked = profile.status === "BLOCKED";
+  const warnCount = Number(account.warningCount || profile.warningCount || (blocked ? 3 : 0));
+  const label = rejected ? "Registration not approved" : `Account Blocked (${warnCount}/3 Warnings)`;
   const badge = $("#statusBadge");
   badge.textContent = label;
   badge.className = "pending-badge bad";
-  $("#pendingHeading").textContent = rejected ? "Your Registration Was Not Approved" : "Your Account Is Suspended";
+  $("#pendingHeading").textContent = rejected ? "Your Registration Was Not Approved" : "Your Account Is Blocked";
   $("#pendingLead").textContent = rejected
     ? "Your registration was not approved by Wapas Mila Administration."
-    : "Your account is currently suspended and member features are unavailable.";
+    : "Your account was blocked due to moderation warnings (sharing phone numbers or outside links). You can submit an appeal below for Admin approval.";
   $("#factStatus").textContent = label;
   $("#factName").textContent = account.fullName || profile.fullName || "-";
   $("#factEmail").textContent = account.email || currentUser.email || profile.email || "-";
@@ -269,7 +310,7 @@ function showAccountStatus(profile, account = {}) {
   const noticeBox = $("#adminNoticeBox");
   if (reason) {
     noticeBox.hidden = false;
-    $("#adminNoticeTitle").textContent = rejected ? "Reason for Decision" : "Suspension Details";
+    $("#adminNoticeTitle").textContent = rejected ? "Reason for Decision" : "Block Reason";
     $("#adminNoticeText").textContent = reason;
   } else {
     noticeBox.hidden = true;
@@ -280,6 +321,15 @@ function showAccountStatus(profile, account = {}) {
   $("#reviewBtn").hidden = true;
   $("#reviewForm").hidden = true;
   $("#requestHistory").hidden = true;
+  if ($("#liveSyncNote")) $("#liveSyncNote").hidden = !blocked || isPreview;
+  const appealSection = $("#appealSection");
+  if (appealSection) {
+    appealSection.hidden = !blocked;
+    if (blocked) {
+      if ($("#appealWarningCount")) $("#appealWarningCount").textContent = `${warnCount}/3`;
+      renderAppeals(appeals);
+    }
+  }
   const actions = document.querySelector(".pending-actions");
   if (actions && !$("#supportLink")) {
     const support = document.createElement("a");
@@ -293,7 +343,7 @@ function showAccountStatus(profile, account = {}) {
   $("#pendingBox").hidden = false;
   say(rejected
     ? "Your registration was not approved. Please review the details above."
-    : "Your account is suspended. Please contact support if you believe this is a mistake.", "error");
+    : "Your account is blocked. Submit an appeal below and Admin can approve & restore your access.", "error");
 }
 
 async function handleApprovedTransition() {
@@ -334,8 +384,10 @@ function watchPendingProfile(user) {
     const data = snap.data();
     if (data?.status === "APPROVED") {
       handleApprovedTransition();
-    } else if (data?.status === "REJECTED" || data?.status === "BLOCKED") {
+    } else if (data?.status === "REJECTED") {
       stopWatchers();
+      load().catch(() => {});
+    } else if (data?.status === "BLOCKED") {
       load().catch(() => {});
     }
   }, () => { /* keep working silently even if snapshot temporarily drops */ });
@@ -365,11 +417,12 @@ async function load() {
     data = null;
   }
   if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
-    stopWatchers();
-    showAccountStatus(profile, data?.account || {});
+    if (profile.status === "REJECTED") stopWatchers();
+    showAccountStatus(profile, data?.account || {}, data?.appeals || []);
     renderNotifications(data?.notifications || []);
     return;
   }
+  if ($("#appealSection")) $("#appealSection").hidden = true;
   if (profile.status === "APPROVED") {
     await handleApprovedTransition();
     return;
@@ -457,6 +510,26 @@ $("#reviewForm").addEventListener("submit", async event => {
     say(error.message, error.status === 429 || error.status === 409 ? "warn" : "error");
   } finally {
     send.disabled = false;
+  }
+});
+
+$("#appealForm")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const reason = ($("#appealReason")?.value || "").trim();
+  if (reason.length < 10) {
+    say("Please write at least 10 characters explaining your appeal.", "warn");
+    return;
+  }
+  const btn = $("#appealSubmitBtn");
+  if (btn) btn.disabled = true;
+  try {
+    await api("/appeals", "POST", { reason });
+    if ($("#appealReason")) $("#appealReason").value = "";
+    await load();
+    say("Appeal submitted! Admin will review it and restore your account once approved.", "success");
+  } catch (error) {
+    say(error.message || "Could not submit appeal.", "error");
+    if (btn) btn.disabled = false;
   }
 });
 
@@ -554,6 +627,7 @@ if (isPreview) {
   onAuthStateChanged(auth, async user => {
     if (!user) { stopWatchers(); location.replace("login.html"); return; }
     currentUser = user;
+    initLocationVpnGuard({ requireLocation: false }).catch(() => {});
     watchPendingProfile(user);
     try { await load(); }
     catch { $("#loading").textContent = "Could not load your account. Please refresh the page."; }

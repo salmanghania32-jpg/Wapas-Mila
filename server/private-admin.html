@@ -5,10 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="icon" href="/assets/logo.svg">
-<link rel="stylesheet" href="/style.css?v=21">
+<link rel="stylesheet" href="/style.css?v=23">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
+
+<section id="viewBoot" class="admin-auth">
+  <div class="card admin-gate-card" style="text-align:center">
+    <div class="admin-gate-head" style="justify-content:center;gap:10px">
+      <div class="admin-gate-brand">
+        <img src="/assets/logo.svg" alt="" width="32" height="32">
+        <span>Wapas Mila</span>
+      </div>
+    </div>
+    <h1 style="margin-top:8px">Private Operations Portal</h1>
+    <p class="sub" id="adminBootStatus">Connecting securely to authentication...</p>
+    <noscript><p class="alert alert-error">JavaScript is required to open the Private Operations Portal.</p></noscript>
+  </div>
+</section>
 
 <!-- 1) Private Operations Identity Verification -->
 <section id="viewSignin" class="admin-auth" hidden>
@@ -88,18 +102,29 @@
     <div id="adminServerNote" class="alert alert-warn" hidden></div>
     <div id="msgCode" class="alert" hidden></div>
     <form id="codeForm" novalidate>
-      <div class="field">
-        <label for="adminIdCard">ID Card Number</label>
-        <div class="password-control">
-          <input id="adminIdCard" type="text" inputmode="numeric" maxlength="15" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXXXX-X" required>
-          <button class="password-toggle" id="adminIdCardToggle" type="button" aria-label="Hide ID card number">Hide</button>
+      <div id="adminPairWrap">
+        <div class="field">
+          <label for="adminIdCard">ID Card Number</label>
+          <div class="password-control">
+            <input id="adminIdCard" type="text" inputmode="numeric" maxlength="15" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXXXX-X">
+            <button class="password-toggle" id="adminIdCardToggle" type="button" aria-label="Hide ID card number">Hide</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="adminFavThing">Favourite Thing</label>
+          <div class="password-control">
+            <input id="adminFavThing" type="password" autocomplete="off" placeholder="Enter your favourite thing">
+            <button class="password-toggle" id="adminFavThingToggle" type="button" aria-label="Show favourite thing">Show</button>
+          </div>
         </div>
       </div>
-      <div class="field">
-        <label for="adminFavThing">Favourite Thing</label>
-        <div class="password-control">
-          <input id="adminFavThing" type="password" autocomplete="off" placeholder="Enter your favourite thing" required>
-          <button class="password-toggle" id="adminFavThingToggle" type="button" aria-label="Show favourite thing">Show</button>
+      <div id="adminSingleCodeWrap" hidden>
+        <div class="field">
+          <label for="adminAccessCode">Private Access Code</label>
+          <div class="password-control">
+            <input id="adminAccessCode" type="password" autocomplete="off" placeholder="Enter your private access code">
+            <button class="password-toggle" id="adminCodeToggle" type="button" aria-label="Show access code">Show</button>
+          </div>
         </div>
       </div>
       <button class="btn btn-block admin-gate-submit" id="codeBtn" type="submit">Unlock Operations Console</button>
@@ -534,6 +559,7 @@
   </div>
 </dialog>
 
-<script type="module" src="/admin.js?v=11"></script>
+<script src="/admin-boot.js?v=1" defer></script>
+<script type="module" src="/admin.js?v=13"></script>
 </body>
 </html>

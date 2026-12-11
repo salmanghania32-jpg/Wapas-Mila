@@ -50,7 +50,7 @@ export const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 export function friendlyError(e) {
   const host = typeof location !== "undefined" ? location.hostname : "this domain";
   const map = {
-    "auth/email-already-in-use": "This email is already registered. Please log in instead.",
+    "auth/email-already-in-use": "This email / Gmail is already registered on Wapas Mila. Please log in instead.",
     "auth/invalid-email": "Please enter a valid email address.",
     "auth/weak-password": "Password is too weak.",
     "auth/invalid-credential": "Wrong email or password.",
@@ -60,7 +60,7 @@ export function friendlyError(e) {
     "auth/popup-closed-by-user": "Google sign-in window was closed before completing.",
     "auth/cancelled-popup-request": "Google sign-in was cancelled.",
     "auth/popup-blocked": "Your browser blocked the Google pop-up. Allow pop-ups for this site or sign in with Email & Password below.",
-    "auth/account-exists-with-different-credential": "This email already has an account with another sign-in method. Log in with email and password.",
+    "auth/account-exists-with-different-credential": "This Gmail / email is already registered with another sign-in method. Please log in instead.",
     "auth/network-request-failed": "Connection was interrupted while contacting the authentication service. Please check your connection or use Email & Password.",
     "auth/internal-error": "Google sign-in could not complete in this window. Allow pop-ups or use Email & Password below.",
     "auth/unauthorized-domain": `Domain "${host}" is not authorized in Firebase Authentication. Sign in with Email & Password, or add "${host}" in Firebase Console > Authentication > Settings > Authorized domains.`,
@@ -71,7 +71,7 @@ export function friendlyError(e) {
     "storage/retry-limit-exceeded": "Connection timed out while uploading your profile photo. Please try a smaller photo and retry.",
     "storage/canceled": "Profile photo upload was cancelled.",
     "unavailable": "Could not reach Cloud Firestore right now. Check your internet connection and try again.",
-    "permission-denied": "Could not save your details. This mobile number may already be registered, or the selected city / registration is not open."
+    "permission-denied": "Could not save your details. This mobile number may already be registered to another account, or the selected city / registration is not open."
   };
   return map[e?.code] || (e?.message ? e.message : "Something went wrong: " + firebaseAuthDiagnostic(e).message);
 }
@@ -165,6 +165,48 @@ export async function refreshSignupBootstrap() {
     // Ignore storage unavailability
   }
   return { cities, settings };
+}
+
+export async function checkRegistrationAvailability({ email = "", mobile = "" } = {}) {
+  const payload = {};
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (isEmail(cleanEmail)) payload.email = cleanEmail;
+  const normalizedMobile = normalizePkMobile(mobile);
+  if (normalizedMobile) payload.mobile = normalizedMobile;
+  if (!payload.email && !payload.mobile) {
+    return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
+  }
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (auth.currentUser) {
+      const token = await auth.currentUser.getIdToken().catch(() => "");
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await withTimeout(
+      fetch(`${API_BASE}/api/public/check-registration`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload)
+      }),
+      5000,
+      ""
+    );
+    if (!res || !res.ok) {
+      return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
+    }
+    const data = await res.json().catch(() => null);
+    if (!data) {
+      return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
+    }
+    return {
+      ok: true,
+      emailAvailable: data.emailAvailable !== false,
+      mobileAvailable: data.mobileAvailable !== false,
+      serverChecked: Boolean(data.serverChecked)
+    };
+  } catch {
+    return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
+  }
 }
 
 export async function uploadProfilePhoto(user, file) {

@@ -26,7 +26,7 @@ const settingsRef = adminDb.doc("website_settings/public");
 if (!(await settingsRef.get()).exists) {
   await settingsRef.set({
     siteName: "Wapas Mila",
-    tagline: "Khoi hui cheez, wapas mil jayegi!",
+    tagline: "Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.",
     slogan: "Help People. Return Lost Items. Earn Rewards.",
     registrationOpen: true,
     countries: { [COUNTRY]: true },

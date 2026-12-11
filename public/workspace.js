@@ -3,12 +3,13 @@
 import { auth, db, API_BASE, getFirebaseStorage } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  doc, collection, query, where, orderBy, limit, onSnapshot
+  doc, collection, query, where, orderBy, limit, onSnapshot, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import * as A from "./auth.js";
 import { readProfilePhoto } from "./profile-photos.js";
 import { messageReceipt, toMs } from "./chat-receipts.js";
+import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -100,13 +101,13 @@ const previewData = {
   conversations: [
     {
       chatId: "pv-chat-1", postId: "pv-post-1", postTitle: "Brown Leather Wallet near Liberty Market",
-      displayName: "Bilal Ahmed", photoPath: "assets/avatars/bilal.jpg", status: "OPEN", blockedByMe: false, unread: 1,
+      displayName: "Bilal Ahmed", cityName: "Lahore", photoPath: "assets/avatars/bilal.jpg", status: "OPEN", blockedByMe: false, unread: 1,
       lastMessageAt: Date.now() - 1000 * 60 * 12,
       lastMessagePreview: "Yes, the wallet also has a green metro receipt inside!"
     },
     {
       chatId: "pv-chat-2", postId: "pv-post-2", postTitle: "Toyota Car Keys with Green Leather Tag",
-      displayName: "Sanaullah Khan", photoPath: "assets/avatars/sanaullah.jpg", status: "OPEN", blockedByMe: false, unread: 0,
+      displayName: "Sanaullah Khan", cityName: "Lahore", photoPath: "assets/avatars/sanaullah.jpg", status: "OPEN", blockedByMe: false, unread: 0,
       lastMessageAt: Date.now() - 1000 * 60 * 180,
       lastMessagePreview: "Can we meet near Model Town Gate 2 at 4 PM?"
     }
@@ -388,7 +389,7 @@ async function api(path, method = "GET", body) {
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(data.error || "Request failed"), { status: response.status });
+    throw Object.assign(new Error(data.error || "Request failed"), { status: response.status, data });
   }
   return response;
 }
@@ -1008,6 +1009,27 @@ function openChat(chat) {
   box.style.display = "flex";
   $("#chatName").textContent = chat.displayName;
   $("#chatSub").textContent = chat.postTitle;
+  const cityBadge = $("#chatCityBadge");
+  if (cityBadge) {
+    const cityOnly = String(chat.cityName || "").trim();
+    if (cityOnly) {
+      cityBadge.textContent = `📍 ${cityOnly}`;
+      cityBadge.hidden = false;
+    } else {
+      cityBadge.textContent = "";
+      cityBadge.hidden = true;
+      if (!isPreview && chat.otherUid) {
+        getDoc(doc(db, "profile_cards", chat.otherUid)).then(snap => {
+          if (activeChat?.chatId !== chat.chatId || !snap.exists()) return;
+          const cardCity = String(snap.data()?.cityName || "").trim();
+          if (cardCity) {
+            cityBadge.textContent = `📍 ${cardCity}`;
+            cityBadge.hidden = false;
+          }
+        }).catch(() => {});
+      }
+    }
+  }
   const itemLink = $("#chatPostLink");
   if (itemLink) {
     if (chat.postId) {
@@ -1100,14 +1122,19 @@ $("#wsChatAttachment")?.addEventListener("change", async event => {
     flash("Attachments must be 10 MB or smaller.", "error"); event.target.value = ""; return;
   }
   try {
+    flash("Uploading & scanning attachment for phone numbers and outside links...");
     const result = await apiJson("/attachments/upload-url", "POST", {
       chatId: activeChat.chatId, contentType: file.type, size: file.size
     });
     const up = await fetch(result.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
     if (!up.ok) throw new Error("Attachment upload failed.");
-    flash("Attachment uploaded. It will appear once approved by Admin.");
+    await apiJson(`/attachments/${encodeURIComponent(result.id)}/scan`, "POST", {});
+    flash("Attachment passed automatic safety scan and is pending Admin approval.");
   } catch (error) {
     flash(error.message || "Could not upload attachment.", "error");
+    if (error.data?.blocked) {
+      setTimeout(() => location.replace("pending.html"), 1400);
+    }
   } finally {
     event.target.value = "";
   }
@@ -1164,6 +1191,9 @@ $("#chatForm").addEventListener("submit", async event => {
     }
   } catch (error) {
     flash(error.message, "error");
+    if (error.data?.blocked) {
+      setTimeout(() => location.replace("pending.html"), 1400);
+    }
   } finally {
     $("#chatSend").disabled = false;
     input.focus();
@@ -1641,6 +1671,9 @@ async function renderAccount() {
   $("#accStatus").value = `Approved & Verified`;
   $("#accProvider").value = (info.provider || profile.provider) === "google" ? "Google" : "Email & Password";
   $("#accJoined").value = dayText(info.memberSince);
+  if ($("#accDetectedLocation")) {
+    $("#accDetectedLocation").value = formatDetectedLocation(info.detectedLocation || getCachedLocation());
+  }
   const citySel = $("#accCity");
   if (!citiesLoaded) {
     if (isPreview) {
@@ -1717,6 +1750,21 @@ $("#accResetPwBtn")?.addEventListener("click", async () => {
   }
 });
 
+$("#accRefreshLocBtn")?.addEventListener("click", async () => {
+  const btn = $("#accRefreshLocBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Detecting..."; }
+  try {
+    const res = await refreshLocationVerification({ requireLocation: true });
+    if (res?.location) {
+      if (dash?.profile) dash.profile.detectedLocation = res.location;
+      if ($("#accDetectedLocation")) $("#accDetectedLocation").value = formatDetectedLocation(res.location);
+      flash(`Live location updated: ${formatDetectedLocation(res.location)}`);
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Refresh Live Location"; }
+  }
+});
+
 // ---------- profile ----------
 function renderProfile() {
   const info = dash.profile;
@@ -1734,13 +1782,36 @@ function renderProfile() {
       el("strong", { text: info.fullName || "Member", style: "display:block;font-size:1.08rem;color:var(--deep)" }),
       el("small", { text: info.photoPath ? "Mandatory profile photo active" : "Profile photo missing — please upload", style: "display:block;color:var(--mute);margin-top:2px" }),
       el("label", { class: "wbtn ghost small", style: "cursor:pointer;margin-top:10px" }, photoBtnLabel, photoInput)));
-  const row = (label, value) => el("li", {}, el("div", {}, el("small", { text: label }), el("b", { text: value || "-" })));
+  const refreshLocBtn = el("button", {
+    class: "wbtn ghost small",
+    type: "button",
+    text: "Refresh Location",
+    onclick: async () => {
+      refreshLocBtn.disabled = true;
+      refreshLocBtn.textContent = "Detecting...";
+      try {
+        const res = await refreshLocationVerification({ requireLocation: true });
+        if (res?.location) {
+          dash.profile.detectedLocation = res.location;
+          renderProfile();
+          flash(`Live location updated: ${formatDetectedLocation(res.location)}`);
+        }
+      } finally {
+        refreshLocBtn.disabled = false;
+        refreshLocBtn.textContent = "Refresh Location";
+      }
+    }
+  });
+  const row = (label, value, extraNode = null) => el("li", {},
+    el("div", { style: "flex:1" }, el("small", { text: label }), el("b", { text: value || "-" })),
+    extraNode);
   $("#profileCard").replaceChildren(photoBar, el("ul", { class: "ws-list" },
     row("Name", info.fullName),
     row("Display Alias", info.publicAlias || "Uses first name"),
     row("Email", info.email),
     row("Mobile", info.mobile || profile.mobile || "-"),
-    row("City", [info.cityName, info.province, info.country].filter(Boolean).join(", ")),
+    row("Registered Location", [info.cityName, info.province, info.country].filter(Boolean).join(", ")),
+    row("Live Detected Location", formatDetectedLocation(info.detectedLocation || getCachedLocation()), refreshLocBtn),
     row("Account status", "Approved"),
     row("Member since", dayText(info.memberSince))));
 }
@@ -1796,10 +1867,22 @@ $("#wsContactForm")?.addEventListener("submit", async event => {
 async function start() {
   const stored = isPreview ? { status: "APPROVED", ...previewData.profile } : await A.getProfile(user.uid);
   if (!stored) { location.href = "signup.html?complete=1"; return; }
-  if (stored.status === "PENDING") { location.href = "pending.html"; return; }
+  if (stored.status === "PENDING" || stored.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }
   if (!user.emailVerified) { location.href = "profile.html"; return; }
   profile = stored;
+  if (!isPreview) {
+    initLocationVpnGuard({
+      requireLocation: true,
+      onUpdate: res => {
+        if (res?.location && dash?.profile) {
+          dash.profile.detectedLocation = res.location;
+          if ($("#accDetectedLocation")) $("#accDetectedLocation").value = formatDetectedLocation(res.location);
+          if (currentSection === "profile") renderProfile();
+        }
+      }
+    }).catch(() => {});
+  }
   await loadDashboard();
   buildNav();
   syncProfileChrome();

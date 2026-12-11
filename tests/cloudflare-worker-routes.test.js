@@ -95,6 +95,8 @@ class MemoryAdapter {
     if (path === "pending_attachments/attachment-1") {
       return document(path, {
         chatId: "member-1_other-1_published-post",
+        uploaderId: "member-1",
+        status: "PENDING",
         path: "chat-private/member-1_other-1_published-post/member-1/file.pdf",
         contentType: "application/pdf"
       });
@@ -172,7 +174,10 @@ class MemoryAdapter {
   }
 
   async readStorageObject() {
-    return { contentType: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0x00]) };
+    return {
+      contentType: "application/pdf",
+      bytes: new TextEncoder().encode("%PDF-1.4\n(" + "Safe receipt details for Lost and Found return verification. ".repeat(4) + ")")
+    };
   }
 
   async deleteStorageObject() {
@@ -210,6 +215,8 @@ const routeBodies = {
   "/api/chats/:chatId/report": { reason: "This conversation needs review." },
   "/api/appeals": { reason: "Please review the restriction on my account." },
   "/api/attachments/upload-url": { chatId: "member-1_other-1_published-post", contentType: "application/pdf", size: 1024 },
+  "/api/attachments/:id/scan": {},
+  "/api/location/verify": {},
   "/api/returns/:postId/confirm": { chatId: "member-1_other-1_published-post" },
   "/api/admin/posts/:id/edit": {
     title: "Found blue wallet",
@@ -243,7 +250,8 @@ const routeBodies = {
   "/api/admin/returns/:postId/dispute": { reason: "Please investigate this return." },
   "/api/admin/users/:uid/reputation-penalty": { points: 2, reason: "Repeated policy violations." },
   "/api/contact": { category: "General Inquiry", subject: "Need help with item", message: "Please check my inquiry regarding a found wallet." },
-  "/api/admin/contact-messages/:id/reply": { status: "RESOLVED", reply: "We have reviewed your message and updated your account." }
+  "/api/admin/contact-messages/:id/reply": { status: "RESOLVED", reply: "We have reviewed your message and updated your account." },
+  "/api/public/check-registration": { email: "check@example.test", mobile: "03001234567" }
 };
 
 function samplePath(route) {
@@ -261,7 +269,7 @@ function samplePath(route) {
       if (route.path.startsWith("/api/posts/")) return route.path.endsWith("upload-url") ? "pending-post" : "published-post";
       if (route.path.startsWith("/api/saved-searches")) return "saved-search";
       if (route.path.startsWith("/api/notifications")) return "notification-1";
-      if (route.path.startsWith("/api/admin/attachments")) return "attachment-1";
+      if (route.path.startsWith("/api/admin/attachments") || route.path.startsWith("/api/attachments/")) return "attachment-1";
       if (route.path.startsWith("/api/admin/appeals")) return "appeal-1";
       if (route.path.startsWith("/api/admin/review-requests")) return "review-1";
       if (route.path.startsWith("/api/account/review-requests")) return "review-2";
@@ -288,7 +296,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 74);
+  assert.equal(apiRouteInventory.length, 77);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -436,6 +444,68 @@ test("admin unlock validates hashed ID card number and favourite thing pair", as
   assert.equal(okRes.status, 200);
   const okBody = await okRes.json();
   assert.equal(okBody.ok, true);
+});
+
+test("registration availability check blocks duplicate Gmail or Pakistani mobile without leaking PII", async () => {
+  const env = {};
+  const adapter = new MemoryAdapter(env);
+  adapter.getUserByEmail = async email => (email === "member@example.test" ? { uid: "member-1", email } : null);
+  const baseGetDoc = adapter.getDocument.bind(adapter);
+  adapter.getDocument = async path => {
+    if (path === "phones/923001112233") return document(path, { uid: "other-1" });
+    return baseGetDoc(path);
+  };
+
+  const freeRes = await handleRequest(
+    new Request("https://worker.test/api/public/check-registration", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "fresh.user@example.test", mobile: "0311 9998877" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(freeRes.status, 200);
+  assert.deepEqual(await freeRes.json(), {
+    ok: true,
+    emailAvailable: true,
+    mobileAvailable: true,
+    serverChecked: true
+  });
+
+  const dupRes = await handleRequest(
+    new Request("https://worker.test/api/public/check-registration", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "MEMBER@EXAMPLE.TEST", mobile: "+92 300 1112233" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(dupRes.status, 200);
+  assert.deepEqual(await dupRes.json(), {
+    ok: true,
+    emailAvailable: false,
+    mobileAvailable: false,
+    serverChecked: true
+  });
+
+  const selfRes = await handleRequest(
+    new Request("https://worker.test/api/public/check-registration", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({ email: "member@example.test", mobile: "0300-1112233" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(selfRes.status, 200);
+  assert.deepEqual(await selfRes.json(), {
+    ok: true,
+    emailAvailable: true,
+    mobileAvailable: false,
+    serverChecked: true
+  });
 });
 
 

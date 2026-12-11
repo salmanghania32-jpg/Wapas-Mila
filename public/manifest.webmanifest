@@ -1,7 +1,7 @@
 {
   "name": "Wapas Mila",
   "short_name": "Wapas Mila",
-  "description": "Khoi hui cheez, wapas mil jayegi!",
+  "description": "Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.",
   "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",

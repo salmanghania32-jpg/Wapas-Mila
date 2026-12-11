@@ -2,6 +2,7 @@ import { auth, API_BASE, configured, getFirebaseStorage } from "./firebase-confi
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { ref, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getProfile, canAccess, withTimeout, logout } from "./auth.js";
+import { initLocationVpnGuard } from "./location-guard.js";
 import "./pwa.js";
 import "./i18n.js";
 import { histogramSimilarity } from "./photo-similarity.js";
@@ -71,10 +72,11 @@ onAuthStateChanged(auth, async user => {
     profile = null;
     notice("Could not verify your account. Refresh and try again.", "error");
   }
-  if (profile?.status === "PENDING") {
+  if (profile?.status === "PENDING" || profile?.status === "BLOCKED") {
     location.replace("pending.html");
     return;
   }
+  initLocationVpnGuard({ requireLocation: true }).catch(() => {});
   const allowed = canAccess(user, profile);
   $("#submitPostCard").hidden = !allowed;
   const params = new URLSearchParams(location.search);

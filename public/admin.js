@@ -15,9 +15,13 @@ import { uploadProfilePhoto, readProfilePhoto, deleteProfilePhoto } from "./prof
 import "./i18n.js";
 
 const $ = s => document.querySelector(s);
-const views = { signin: $("#viewSignin"), code: $("#viewCode"), dash: $("#viewDash") };
-const showView = n => Object.entries(views).forEach(([k, v]) => { if (v) v.hidden = k !== n; });
+const views = { boot: $("#viewBoot"), signin: $("#viewSignin"), code: $("#viewCode"), dash: $("#viewDash") };
+const showView = n => {
+  globalThis.__WM_ADMIN_READY = true;
+  Object.entries(views).forEach(([k, v]) => { if (v) v.hidden = k !== n; });
+};
 let currentUser = null, lockTimer = null, cities = [], editingCityId = null;
+let serverAdminMode = "pair";
 let overviewExportRows = [];
 let currentUnlockUntil = 0;
 const photoUrlCache = new Map();
@@ -183,6 +187,7 @@ function bindRevealToggle(inputId, toggleId, showLabel, hideLabel) {
 }
 bindRevealToggle("#adminIdCard", "#adminIdCardToggle", "Show ID card number", "Hide ID card number");
 bindRevealToggle("#adminFavThing", "#adminFavThingToggle", "Show favourite thing", "Hide favourite thing");
+bindRevealToggle("#adminAccessCode", "#adminCodeToggle", "Show access code", "Hide access code");
 
 function formatCnic(raw) {
   const digits = String(raw || "").replace(/\D+/g, "").slice(0, 13);
@@ -273,7 +278,33 @@ $("#adminSettingsLockBtn")?.addEventListener("click", () => signOut(auth));
 
 async function checkServerAdminStatus() {
   const note = $("#adminServerNote");
+  const pairWrap = $("#adminPairWrap");
+  const codeWrap = $("#adminSingleCodeWrap");
   if (note) note.hidden = true;
+  try {
+    const r = await fetch(`${API_BASE}/api/health`, { cache: "no-store" });
+    if (!r.ok) return;
+    const h = await r.json();
+    if (!h.adminPairConfigured && h.adminPasscodeConfigured) {
+      serverAdminMode = "code";
+      if (pairWrap) pairWrap.hidden = true;
+      if (codeWrap) codeWrap.hidden = false;
+    } else {
+      serverAdminMode = "pair";
+      if (pairWrap) pairWrap.hidden = false;
+      if (codeWrap) codeWrap.hidden = true;
+    }
+    if (h.adminUnlockReady === false && note) {
+      const missing = [];
+      if (h.adminConfigured === false) missing.push("Firebase Admin credentials (FIREBASE_SERVICE_ACCOUNT_JSON)");
+      if (!h.ownerEmailConfigured) missing.push("OWNER_EMAIL");
+      if (!h.adminCodeConfigured) missing.push("Admin verification hashes (ADMIN_ID_CARD_HASH & ADMIN_FAV_THING_HASH, or ADMIN_CODE_HASH)");
+      note.textContent = missing.length
+        ? `Server setup incomplete: add ${missing.join(", ")} in your hosting environment variables / .env before unlocking.`
+        : "Admin panel unlock is not configured on this server yet.";
+      note.hidden = false;
+    }
+  } catch { /* ignore transient health check errors */ }
 }
 
 $("#adminResendVerifyBtn")?.addEventListener("click", async () => {
@@ -331,7 +362,7 @@ async function handleAdminAuthState(user) {
   const isOwnerEmail = user.emailVerified && emailLower === ADMIN_OWNER_EMAIL;
   const hasAdminRole = isClaimedAdmin || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole) || isOwnerEmail;
   if (!hasAdminRole) {
-    notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have operations clearance.`, "error");
+    notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have operations clearance. Sign in with the authorized owner account or switch accounts below.`, "error");
     $("#notAdminActions").hidden = false;
     return showView("signin");
   }
@@ -348,16 +379,24 @@ onAuthStateChanged(auth, handleAdminAuthState);
 $("#codeForm").addEventListener("submit", async e => {
   e.preventDefault();
   $("#msgCode").hidden = true;
-  const idCard = $("#adminIdCard")?.value.trim() || "";
-  const favoriteThing = $("#adminFavThing")?.value.trim() || "";
-  if (!idCard || !favoriteThing) {
+  const payload = serverAdminMode === "code"
+    ? { code: $("#adminAccessCode")?.value || "" }
+    : {
+        idCard: $("#adminIdCard")?.value.trim() || "",
+        favoriteThing: $("#adminFavThing")?.value.trim() || ""
+      };
+  if (serverAdminMode === "code" && !payload.code) {
+    return notice($("#msgCode"), "Enter your private access code.", "error");
+  }
+  if (serverAdminMode === "pair" && (!payload.idCard || !payload.favoriteThing)) {
     return notice($("#msgCode"), "Enter both your ID card number and favourite thing.", "error");
   }
   const btn = $("#codeBtn"); btn.disabled = true; btn.textContent = "Verifying...";
   try {
-    const out = await api("/unlock", "POST", { idCard, favoriteThing });
+    const out = await api("/unlock", "POST", payload);
     if ($("#adminIdCard")) $("#adminIdCard").value = "";
     if ($("#adminFavThing")) $("#adminFavThing").value = "";
+    if ($("#adminAccessCode")) $("#adminAccessCode").value = "";
     await currentUser.getIdToken(true);
     enterDashboard(out.unlockUntil);
   } catch (err) { notice($("#msgCode"), err.message, "error"); }
@@ -675,6 +714,8 @@ async function openMemberProfile(uid) {
       ["Email", m.email || "-"],
       ["Mobile", m.mobile ? "+" + m.mobile : "-"],
       ["Location", [m.cityName, m.province, m.country].filter(Boolean).join(", ") || "-"],
+      ["Live detected location", m.detectedLocation ? ([m.detectedLocation.area, m.detectedLocation.city, m.detectedLocation.province, m.detectedLocation.country].filter(Boolean).join(", ") || "Detected") : "Not detected yet"],
+      ...(m.vpnDetected ? [["VPN flag", "Yes (VPN/Proxy detected on last check)"]] : []),
       ["Sign-in method", m.provider || "-"],
       ["Status", m.status],
       ["Verified returns", String(m.verifiedReturns || 0)],
@@ -682,6 +723,7 @@ async function openMemberProfile(uid) {
       ["Warnings", `${m.warningCount || 0} / 3`],
       ["Reputation", String(m.reputationScore ?? 100)],
       ["Registered", fmtDate(m.createdAt)],
+      ...(m.blockReason ? [["Block reason", m.blockReason]] : []),
       ...(m.rejectionReason ? [["Rejection reason", m.rejectionReason]] : []),
       ...(m.infoRequested ? [["Info requested", m.infoRequestedReason || "Yes"]] : [])
     ].forEach(([k, v]) => dl.append(h("dt", {}, k), h("dd", {}, v)));
@@ -757,7 +799,7 @@ function actionButtons(u) {
   }
   if (u.status === "APPROVED") out.push(b("block", "Suspend", "btn-danger"));
   if (u.status === "REJECTED") out.push(b("approve", "Approve", ""), b("block", "Suspend", "btn-danger"));
-  if (u.status === "BLOCKED") out.push(b("unblock", "Unblock", ""));
+  if (u.status === "BLOCKED") out.push(b("unblock", "Approve & Unblock", ""));
   return h("div", { class: "acts" }, out);
 }
 
@@ -766,10 +808,12 @@ function userRow(u, tbody, withStatus) {
   const viewBtn = h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openMemberProfile(u.uid) }, "Profile");
   const avatarEl = h("div", { class: "admin-avatar admin-avatar-sm" });
   renderAvatarEl(avatarEl, { uid: u.uid, path: u.profilePhotoPath || u.photoPath, name: u.fullName, email: u.email });
+  const warnText = Number(u.warningCount) > 0 ? `Warnings: ${u.warningCount}/3${u.blockReason ? ` — ${u.blockReason}` : ""}` : (u.blockReason || "");
   const nameWrap = h("div", { class: "admin-member-cell" },
     avatarEl,
     h("div", {}, h("strong", {}, u.fullName || "-"),
-      u.infoRequested ? h("div", { class: "hint", style: "color:#b26a00" }, "Info requested") : null));
+      u.infoRequested ? h("div", { class: "hint", style: "color:#b26a00" }, "Info requested") : null,
+      warnText ? h("div", { class: "hint", style: u.status === "BLOCKED" ? "color:#b3261e" : "" }, warnText) : null));
   const nameCell = h("td", {}, nameWrap);
   tr.append(nameCell, h("td", {}, u.email), h("td", {}, `${u.cityName || "-"}`));
   if (withStatus) tr.append(h("td", {}, badge(u.status)));
@@ -1005,7 +1049,9 @@ async function loadSafety() {
       catch (e) { toast(e.message, true); }
     };
     attachmentsBody.append(h("tr", {},
-      h("td", {}, a.chatId), h("td", {}, a.uploaderId), h("td", {}, a.scanStatus || "RULES_FALLBACK"),
+      h("td", {}, a.chatId),
+      h("td", {}, a.uploaderId),
+      h("td", {}, badge(a.scanStatus || "RULES_FALLBACK"), a.scanReason ? h("div", { class: "hint" }, a.scanReason) : null),
       h("td", {}, badge(a.status)),
       h("td", {}, h("div", { class: "acts" },
         h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve"),
@@ -1028,15 +1074,28 @@ async function loadSafety() {
   if (appeals.empty) appealsBody.append(h("tr", {}, h("td", { colspan: "4", class: "empty" }, "No appeals.")));
   appeals.docs.forEach(d => {
     const a = d.data();
+    const matchedUser = allUsers.find(u => u.uid === a.uid);
+    const displayUser = a.fullName || matchedUser?.fullName || a.uid;
+    const displayEmail = a.email || matchedUser?.email || "";
     const act = async action => {
-      if (!(await adminConfirm({ title: "Review Appeal", text: `Mark this appeal ${action}ed?`, okText: action === "approve" ? "Approve" : "Reject", danger: action === "reject" }))) return;
-      try { await api(`/appeals/${d.id}/${action}`, "POST"); toast("Appeal reviewed"); await Promise.all([loadSafety(), loadLogs()]); }
+      if (!(await adminConfirm({ title: "Review Appeal", text: `${action === "approve" ? "Approve appeal and restore account access" : "Reject appeal"} for ${displayUser}?`, okText: action === "approve" ? "Approve & Unblock" : "Reject", danger: action === "reject" }))) return;
+      try {
+        await api(`/appeals/${d.id}/${action}`, "POST");
+        toast(action === "approve" ? "Appeal approved & member account restored." : "Appeal rejected.");
+        await Promise.all([loadStats(), loadPending(), loadUsers(), loadSafety(), loadLogs(), extras.loadAll()]);
+      }
       catch (e) { toast(e.message, true); }
     };
-    appealsBody.append(h("tr", {}, h("td", {}, a.uid), h("td", {}, a.reason), h("td", {}, badge(a.status)),
-      h("td", {}, h("div", { class: "acts" },
-        h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve"),
-        h("button", { class: "btn btn-sm btn-warn", type: "button", onclick: () => act("reject") }, "Reject")))));
+    const isPending = (a.status || "PENDING") === "PENDING";
+    appealsBody.append(h("tr", {},
+      h("td", {}, h("strong", {}, displayUser), displayEmail ? h("div", { class: "hint" }, displayEmail) : null),
+      h("td", {}, h("div", {}, a.reason || "-"), a.blockReason ? h("div", { class: "hint", style: "color:#b3261e" }, `Block reason: ${a.blockReason}`) : null),
+      h("td", {}, badge(a.status)),
+      h("td", {}, isPending
+        ? h("div", { class: "acts" },
+            h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve & Unblock"),
+            h("button", { class: "btn btn-sm btn-warn", type: "button", onclick: () => act("reject") }, "Reject"))
+        : h("span", { class: "hint" }, "Reviewed"))));
   });
 }
 

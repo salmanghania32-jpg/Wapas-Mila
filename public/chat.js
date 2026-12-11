@@ -6,6 +6,7 @@ import {
 import { getProfile, canAccess, logout } from "./auth.js";
 import { readProfilePhoto } from "./profile-photos.js";
 import { messageReceipt, toMs, unreadCount } from "./chat-receipts.js";
+import { initLocationVpnGuard } from "./location-guard.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -103,7 +104,7 @@ async function api(path, method = "POST", body) {
     body: body ? JSON.stringify(body) : undefined
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Request failed");
+  if (!response.ok) throw Object.assign(new Error(data.error || "Request failed"), { data, status: response.status });
   return data;
 }
 
@@ -140,10 +141,11 @@ onAuthStateChanged(auth, async user => {
     return;
   }
 
-  if (profile?.status === "PENDING") {
-    location.href = "pending.html";
+  if (profile?.status === "PENDING" || profile?.status === "BLOCKED") {
+    location.replace("pending.html");
     return;
   }
+  initLocationVpnGuard({ requireLocation: true }).catch(() => {});
 
   if (!canAccess(user, profile)) {
     $("#chatList").textContent = "Only approved and verified accounts can use private chat.";
@@ -343,6 +345,7 @@ async function loadChatPartner(chat) {
   const container = $("#chatPartner");
   const image = $("#chatPartnerPhoto");
   const name = $("#chatPartnerName");
+  const cityBadge = $("#chatPartnerCity");
   if (!partnerUid) {
     container.hidden = true;
     return;
@@ -351,15 +354,26 @@ async function loadChatPartner(chat) {
   container.hidden = false;
   image.hidden = true;
   name.textContent = "Wapas Mila member";
+  if (cityBadge) { cityBadge.hidden = true; cityBadge.textContent = ""; }
   if (profilePhotoUrl) URL.revokeObjectURL(profilePhotoUrl);
   profilePhotoUrl = null;
   try {
-    const snapshot = await getDoc(doc(db, "profile_cards", partnerUid));
-    if (token !== profileLoadToken || !snapshot.exists()) return;
-    const card = snapshot.data();
-    name.textContent = card.displayName || "Wapas Mila member";
-    if (!card.photoPath) return;
-    const blob = await readProfilePhoto(card.photoPath);
+    const [snapshot, summaryRes] = await Promise.all([
+      getDoc(doc(db, "profile_cards", partnerUid)),
+      api("/me/chats", "GET").catch(() => null)
+    ]);
+    if (token !== profileLoadToken) return;
+    const card = snapshot.exists() ? snapshot.data() : {};
+    const convSummary = (summaryRes?.conversations || []).find(c => c.chatId === activeChat);
+    name.textContent = card.displayName || convSummary?.displayName || "Wapas Mila member";
+    const cityOnly = String(card.cityName || convSummary?.cityName || "").trim();
+    if (cityBadge && cityOnly) {
+      cityBadge.textContent = `📍 ${cityOnly}`;
+      cityBadge.hidden = false;
+    }
+    const photoPath = card.photoPath || convSummary?.photoPath;
+    if (!photoPath) return;
+    const blob = await readProfilePhoto(photoPath);
     if (token !== profileLoadToken) return;
     profilePhotoUrl = URL.createObjectURL(blob);
     image.src = profilePhotoUrl;
@@ -416,7 +430,11 @@ $("#chatForm").addEventListener("submit", async event => {
     $("#chatText").focus();
   } catch (error) {
     notice(error.message, "error");
-    if (/account restricted/i.test(error.message)) $("#appealRestriction").hidden = false;
+    if (error.data?.blocked) {
+      setTimeout(() => location.replace("pending.html"), 1400);
+    } else if (error.data?.restricted || /account restricted|appeal/i.test(error.message)) {
+      $("#appealRestriction").hidden = false;
+    }
   } finally {
     send.disabled = false;
   }
@@ -441,6 +459,7 @@ $("#chatAttachment").addEventListener("change", async event => {
     return;
   }
   try {
+    notice("Uploading & scanning attachment for phone numbers and outside links...", "info");
     const result = await api("/attachments/upload-url", "POST", {
       chatId: activeChat, contentType: file.type, size: file.size
     });
@@ -448,9 +467,15 @@ $("#chatAttachment").addEventListener("change", async event => {
       method: "PUT", headers: { "Content-Type": file.type }, body: file
     });
     if (!upload.ok) throw new Error("Attachment upload failed.");
-    notice("File is private and will be shared only after Admin review.", "success");
+    await api(`/attachments/${encodeURIComponent(result.id)}/scan`, "POST", {});
+    notice("File passed automatic check and will be shared once reviewed by Admin.", "success");
   } catch (error) {
     notice(error.message || "Attachment upload failed.", "error");
+    if (error.data?.blocked) {
+      setTimeout(() => location.replace("pending.html"), 1400);
+    } else if (error.data?.restricted) {
+      $("#appealRestriction").hidden = false;
+    }
   } finally {
     event.target.value = "";
   }

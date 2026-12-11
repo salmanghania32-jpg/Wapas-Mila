@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
-<link rel="stylesheet" href="workspace.css?v=7">
+<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="workspace.css?v=8">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -91,6 +91,22 @@
         <button class="btn btn-outline" id="logoutBtn" type="button">Logout</button>
       </div>
 
+      <section id="appealSection" class="appeal-card" hidden>
+        <h2>Account Blocked — Appeal (<span id="appealWarningCount">3/3</span> Warnings)</h2>
+        <p class="sub" id="appealLead">Your account was blocked after reaching 3 moderation warnings. Submit an appeal below so Admin can review and approve your account again.</p>
+        <form id="appealForm">
+          <div class="field">
+            <label for="appealReason">Why should Admin approve &amp; unblock your account?</label>
+            <textarea id="appealReason" rows="3" minlength="10" maxlength="500" required placeholder="Explain what happened and confirm you will keep all messages and files free of phone numbers or external links..."></textarea>
+          </div>
+          <div class="pending-actions" style="margin-top:8px">
+            <button class="btn" id="appealSubmitBtn" type="submit">Submit Appeal</button>
+          </div>
+        </form>
+        <div id="appealMsg" class="alert" hidden role="status"></div>
+        <ul id="appealHistoryList" class="appeal-list" hidden></ul>
+      </section>
+
       <form id="reviewForm" class="pending-review" hidden>
         <h2>Request Admin Review</h2>
         <p class="sub">Explain why your account should be reviewed or provide additional clarification.</p>
@@ -129,6 +145,6 @@
     </div>
   </section>
 </main>
-<script type="module" src="pending.js?v=5"></script>
+<script type="module" src="pending.js?v=6"></script>
 </body>
 </html>

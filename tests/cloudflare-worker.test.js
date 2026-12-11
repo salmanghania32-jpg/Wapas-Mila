@@ -30,12 +30,15 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 75);
-  assert.equal(apiRouteInventory.length, 74);
+  assert.equal(body.migratedRoutes.length, 78);
+  assert.equal(apiRouteInventory.length, 77);
+  assert.ok(body.migratedRoutes.includes("POST /api/public/check-registration"));
   assert.ok(body.migratedRoutes.includes("POST /api/ai/assist"));
   assert.ok(body.migratedRoutes.includes("POST /api/admin/unlock"));
   assert.ok(body.migratedRoutes.includes("POST /api/contact"));
   assert.ok(body.migratedRoutes.includes("POST /api/chats/:chatId/messages"));
+  assert.ok(body.migratedRoutes.includes("POST /api/attachments/:id/scan"));
+  assert.ok(body.migratedRoutes.includes("POST /api/location/verify"));
 });
 
 test("Worker app returns JSON 404 for unknown API routes", async () => {
@@ -69,4 +72,34 @@ test("Worker app returns security headers on API responses", async () => {
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   assert.equal(response.headers.get("x-frame-options"), "DENY");
   assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+});
+
+test("Worker serves private admin portal at /wm-ops-7x9k and blocks public admin paths", async () => {
+  let fetchedAssetPath = "";
+  const assetsEnv = {
+    ASSETS: {
+      async fetch(request) {
+        fetchedAssetPath = new URL(request.url).pathname;
+        return new Response("<!doctype html><title>Private Operations Gate</title>", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" }
+        });
+      }
+    }
+  };
+
+  const adminRes = await worker.fetch(new Request("https://wapas-mila-api.salmanghania32.workers.dev/wm-ops-7x9k"), assetsEnv);
+  assert.equal(adminRes.status, 200);
+  assert.equal(fetchedAssetPath, "/wm-ops-7x9k.html");
+  assert.equal(adminRes.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
+  assert.equal(adminRes.headers.get("cache-control"), "no-store");
+
+  const slashRes = await worker.fetch(new Request("https://wapas-mila-api.salmanghania32.workers.dev/wm-ops-7x9k/"), assetsEnv);
+  assert.equal(slashRes.status, 302);
+  assert.equal(slashRes.headers.get("location"), "https://wapas-mila-api.salmanghania32.workers.dev/wm-ops-7x9k");
+
+  for (const blocked of ["/admin.html", "/admin", "/admin/", "/admin-portal", "/staff-portal", "/wm-ops-7x9k.html"]) {
+    const blockedRes = await worker.fetch(new Request(`https://wapas-mila-api.salmanghania32.workers.dev${blocked}`), assetsEnv);
+    assert.equal(blockedRes.status, 404, `Expected 404 for ${blocked}`);
+  }
 });

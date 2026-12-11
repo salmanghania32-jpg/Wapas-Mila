@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v34";
+const CACHE = "wapas-mila-v38";
 const CORE = [
   "/",
   "/index.html",
@@ -17,16 +17,24 @@ const CORE = [
   "/workspace.css",
   "/site.js",
   "/welcome-intro.js",
+  "/welcome-init.js",
+  "/welcome-apply.js",
   "/welcome-photos.js",
   "/i18n.js",
   "/photo-similarity.js",
   "/geo.js",
+  "/location-guard.js",
   "/push-alerts.js",
   "/manifest.webmanifest",
   "/assets/logo.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
-  "/src/assets/images/wapas_mila_3d_crest_1796968755428.jpg"
+  "/assets/welcome/crest-3d.webp",
+  "/assets/welcome/scene-1-640.webp",
+  "/assets/welcome/scene-2-640.webp",
+  "/assets/welcome/scene-3-640.webp",
+  "/assets/welcome/scene-4-640.webp",
+  "/assets/welcome/scene-5-640.webp"
 ];
 
 self.addEventListener("install", event => {
@@ -57,8 +65,9 @@ self.addEventListener("fetch", event => {
       || url.hostname.includes("firebaseapp.com") || url.hostname.includes("firebaseio.com")) return;
 
   // Never cache private admin portal pages or scripts
-  if (url.pathname === "/wm-ops-7x9k" || url.pathname === "/wm-ops-7x9k.html"
-      || url.pathname === "/admin.html" || url.pathname === "/admin-portal" || url.pathname === "/staff-portal"
+  if (url.pathname.startsWith("/wm-ops-7x9k")
+      || url.pathname === "/admin.html" || url.pathname === "/admin" || url.pathname === "/admin/"
+      || url.pathname.startsWith("/admin-portal") || url.pathname.startsWith("/staff-portal")
       || url.pathname === "/admin.js" || url.pathname === "/admin-extras.js") return;
 
   // Network-first for HTML navigations and app scripts/styles so updates apply immediately without stale auth flows

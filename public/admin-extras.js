@@ -80,9 +80,11 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
   async function loadWarnings() {
     const { warnings } = await api("/warnings");
     rows($("#warningBody"), warnings, warning => h("tr", {},
-      cell(h("b", {}, warning.fullName || warning.uid)), cell(`${warning.warningCount} / 3`),
-      cell(warning.restrictedUntil > Date.now() ? `Restricted until ${when(warning.restrictedUntil)}` : "-"),
-      cell(warning.type || "-"), cell(when(warning.createdAt))), "No warnings recorded.", 5);
+      cell(h("b", {}, warning.fullName || warning.uid)),
+      cell(`${warning.warningCount} / 3`, Number(warning.warningCount) >= 3 ? h("div", { class: "hint", style: "color:#b3261e;font-weight:700" }, "BLOCKED (3/3)") : null),
+      cell(warning.restrictedUntil > Date.now() ? `Blocked until ${when(warning.restrictedUntil)}` : "-"),
+      cell(h("div", {}, warning.type || "-"), warning.text ? h("div", { class: "hint" }, String(warning.text).slice(0, 120)) : null),
+      cell(when(warning.createdAt))), "No warnings recorded.", 5);
   }
 
   // ----- contact us messages -----

@@ -1,6 +1,7 @@
 import { auth, API_BASE } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getProfile, canAccess } from "./auth.js";
+import { initLocationVpnGuard } from "./location-guard.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -84,8 +85,9 @@ onAuthStateChanged(auth, async user => {
     return;
   }
   if (!profile) { location.href = "signup.html?complete=1"; return; }
-  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+  if (profile.status === "PENDING" || profile.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (!canAccess(user, profile)) { location.href = "profile.html"; return; }
+  initLocationVpnGuard({ requireLocation: true }).catch(() => {});
   $("#startChat").hidden = false;
   $("#reportPost").hidden = false;
   loadPost();

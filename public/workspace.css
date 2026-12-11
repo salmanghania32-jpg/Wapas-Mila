@@ -453,3 +453,12 @@
   .ws-ai-extracted{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
+.chat-head-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chat-head .chat-head-title-row b{display:inline-block}
+.chat-city-badge{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:2px 8px;border-radius:7px;
+  background:var(--gl);border:1px solid #BCEAD0;color:var(--gd);
+  font-size:.75rem;font-weight:700;letter-spacing:.01em;white-space:nowrap;
+}
+.ws-loc-refresh-wrap{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%}

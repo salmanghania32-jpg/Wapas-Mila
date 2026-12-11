@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=23">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <title>My Account - Wapas Mila</title>
@@ -56,7 +56,12 @@
         <dt>Email</dt><dd id="dEmail"></dd>
         <dt>Email status</dt><dd id="dEmailVerified"></dd>
         <dt>Mobile</dt><dd id="dMobile"></dd>
-        <dt>Location</dt><dd id="dCity"></dd>
+        <dt>Registered Location</dt><dd id="dCity"></dd>
+        <dt>Live Detected Location</dt>
+        <dd class="detected-loc-inline">
+          <span id="dDetectedLocation">Detecting...</span>
+          <button class="btn btn-outline btn-sm" id="refreshLocationBtn" type="button">Refresh Location</button>
+        </dd>
         <dt>Member since</dt><dd id="dJoined"></dd>
       </dl>
     </div>
@@ -122,9 +127,9 @@
     <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="profile.html">My account</a><a href="chat.html">Private chat</a></div>
     <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
   </div>
-  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.</span></div>
 </footer>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 <script src="site.js?v=4" defer></script>
 </body>
 </html>
