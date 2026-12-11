@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <title>Create Account — Wapas Mila</title>
@@ -23,20 +23,27 @@
 <main class="page-wrap auth-layout signup-layout">
   <aside class="auth-aside">
     <a href="index.html" class="auth-back">← Back to home</a>
-    <div class="auth-aside-content"><span class="eyebrow"><span class="eyebrow-dot"></span> Join the community</span><h1>Make a little<br><em>good happen.</em></h1><p>Create your account to report lost items, share found belongings and help someone find their way home.</p></div>
-    <div class="auth-aside-photo"><img class="photo" src="assets/photos/community-help.webp" srcset="assets/photos/community-help-640.webp 640w, assets/photos/community-help.webp 1248w" sizes="(min-width:900px) 480px, 100vw" width="1248" height="832" alt="Two people smiling as one returns a tote bag to the other" loading="lazy" decoding="async"><div class="auth-photo-label"><strong>Every return matters.</strong><span>People helping people.</span></div></div>
-    <div class="auth-aside-foot">New accounts are reviewed by the Admin before use.</div>
+    <div class="auth-aside-content"><span class="eyebrow">Join the community</span><h1>Make a little<br><em>good happen.</em></h1><p>Create your account to report lost items, share found belongings and help someone find their way home.</p></div>
+    <div class="auth-aside-photo"><img class="photo" id="authWelcomeImg" src="/src/assets/images/welcome_campus_help_1796965645145.jpg" referrerpolicy="no-referrer" width="1280" height="720" alt="A smiling student in a sunny Islamabad campus courtyard returning a forgotten backpack and notebook" decoding="async"><div class="auth-photo-label"><strong id="authPhotoTitle">Every return matters.</strong><span id="authPhotoSubtitle">People helping people.</span></div></div>
+    <div class="auth-aside-foot">Fast signup → Pending approval → Automatic shift to My Account.</div>
   </aside>
   <section class="card auth-card signup-card">
-    <div class="auth-card-heading"><span class="auth-kicker">GET STARTED</span><h2 id="pageTitle">Create your account</h2><p class="sub" id="pageSub">Join Wapas Mila. New accounts are reviewed by the Admin before use. <span class="ur">اکاؤنٹ بنائیں</span></p></div>
-    <div id="msg" class="alert" hidden></div>
+    <div class="auth-card-heading"><span class="auth-kicker">GET STARTED</span><h2 id="pageTitle">Create your account</h2><p class="sub" id="pageSub">Join Wapas Mila in under a minute. After signup, you will go straight to your Pending page until approved by Admin. <span class="ur">اکاؤنٹ بنائیں</span></p></div>
+    <ol class="auth-flow-steps" aria-label="Registration workflow">
+      <li class="is-active"><span>1</span><strong>Create Profile</strong></li>
+      <li><span>2</span><strong>Pending Page</strong></li>
+      <li><span>3</span><strong>My Account</strong></li>
+    </ol>
+    <div id="msg" class="alert" hidden role="status"></div>
     <div id="googleBlock">
       <button class="btn btn-google btn-block" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Sign up with Google</button>
       <div class="divider"><span>or sign up with email</span></div>
     </div>
-    <form id="signupForm" novalidate>
-      <div class="field"><label for="fullName">Full name <small>(Poora naam)</small></label><input id="fullName" autocomplete="name" maxlength="80" placeholder="e.g. Ali Ahmed" required></div>
-      <div class="field"><label for="mobile">Mobile number <small>(Mobile number)</small></label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567" required><div class="hint">Pakistani mobile number only.</div></div>
+    <form id="signupForm" class="auth-modern-form" novalidate>
+      <div class="grid-2">
+        <div class="field"><label for="fullName">Full name <small>(Poora naam)</small></label><input id="fullName" autocomplete="name" maxlength="80" placeholder="e.g. Ali Ahmed" required></div>
+        <div class="field"><label for="mobile">Mobile number</label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567" required><div class="hint" id="mobileHint">Pakistani mobile number only.</div></div>
+      </div>
       <div class="field"><label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
       <div class="field">
         <label for="profilePhoto">Profile photo <small>(Mandatory for every user)</small></label>
@@ -47,18 +54,20 @@
           </div>
           <div class="signup-photo-controls">
             <input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profilePhotoHint" required>
-            <div class="hint" id="profilePhotoHint">Visible to signed-in members only. Clear face photo in JPG, PNG or WebP (max 10 MB).</div>
+            <div class="hint" id="profilePhotoHint">Visible to signed-in members only. Clear face photo in JPG, PNG or WebP (compressed automatically for fast upload).</div>
           </div>
         </div>
       </div>
-      <div class="field pw-only"><label for="password">Password</label><div class="password-control"><input id="password" type="password" autocomplete="new-password" placeholder="Create a strong password"><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">Use 8+ characters with upper, lower, number and symbol.</div></div>
-      <div class="field pw-only"><label for="confirm">Confirm password</label><div class="password-control"><input id="confirm" type="password" autocomplete="new-password" placeholder="Enter your password again"><button class="password-toggle" type="button" data-toggle-password="confirm" aria-label="Show password">Show</button></div></div>
-      <div class="field"><label for="country">Country</label><select id="country" required></select></div>
-      <div class="grid-2">
-        <div class="field"><label for="province">Province</label><select id="province" required></select></div>
-        <div class="field"><label for="city">City</label><select id="city" required></select></div>
+      <div class="grid-2 pw-only">
+        <div class="field"><label for="password">Password</label><div class="password-control"><input id="password" type="password" autocomplete="new-password" placeholder="Create password"><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">8+ chars, upper, lower, number &amp; symbol.</div></div>
+        <div class="field"><label for="confirm">Confirm password</label><div class="password-control"><input id="confirm" type="password" autocomplete="new-password" placeholder="Repeat password"><button class="password-toggle" type="button" data-toggle-password="confirm" aria-label="Show password">Show</button></div><div class="hint" id="confirmHint">Must match your password.</div></div>
       </div>
-      <div class="hint signup-city-hint">Only cities opened by the Admin can be selected.</div>
+      <div class="grid-3">
+        <div class="field"><label for="country">Country</label><select id="country" required></select></div>
+        <div class="field"><label for="province">Province / Region</label><select id="province" required></select></div>
+        <div class="field"><label for="city">City / University</label><select id="city" required></select></div>
+      </div>
+      <div class="hint signup-city-hint" id="signupCityHint">Only cities &amp; universities added and enabled by Admin can be selected.</div>
       <button class="btn btn-block auth-submit" id="submitBtn" type="submit">Create account <span aria-hidden="true">→</span></button>
     </form>
     <div class="links-row auth-bottom"><span>Already have an account? <a href="login.html">Log in</a></span></div>
@@ -74,7 +83,7 @@
   </div>
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
 </footer>
-<script src="site.js?v=2" defer></script>
+<script src="site.js?v=4" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

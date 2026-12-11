@@ -6,7 +6,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=21">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#15803D">
 <title>Lost & Found - Wapas Mila</title>
 </head>
@@ -52,32 +52,46 @@
   </div>
 
   <div class="card" id="submitPostCard" style="margin-top:16px" hidden>
-    <h2>Submit a post</h2>
+    <div class="lf-create-head">
+      <span class="section-kicker">Fast Submission</span>
+      <h2>Submit a Lost or Found Post</h2>
+      <p>Photos are compressed automatically in your browser and uploaded together for fast submission.</p>
+    </div>
     <form id="submitPostForm">
       <div class="grid-2">
-        <div class="field"><label>Post type</label><select id="postType"><option>LOST</option><option>FOUND</option></select></div>
-        <div class="field"><label>Category</label><select id="postCategory"><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select></div>
+        <div class="field"><label for="postType">Post type</label><select id="postType"><option>LOST</option><option>FOUND</option></select></div>
+        <div class="field"><label for="postCategory">Category</label><select id="postCategory"><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select></div>
       </div>
-      <div class="field"><label>Title</label><input id="postTitle" maxlength="100" required></div>
-      <div class="field"><label>Description</label><textarea id="postDescription" rows="4" maxlength="1500" required></textarea><small class="hint">Do not add phone numbers, email addresses or private contact details.</small></div>
+      <div class="field"><label for="postTitle">Title</label><input id="postTitle" maxlength="100" placeholder="e.g. Brown leather wallet near Gulberg Market" required></div>
+      <div class="field"><label for="postDescription">Description</label><textarea id="postDescription" rows="4" maxlength="1500" placeholder="Describe distinguishing marks, color, model or contents..." required></textarea><small class="hint">Do not add phone numbers, email addresses or private contact details.</small></div>
       <div class="grid-2">
-        <div class="field"><label>Brand</label><input id="postBrand" maxlength="60"></div>
-        <div class="field"><label>Color</label><input id="postColor" maxlength="40"></div>
+        <div class="field"><label for="postBrand">Brand</label><input id="postBrand" maxlength="60" placeholder="Optional (e.g. Samsung, Nike)"></div>
+        <div class="field"><label for="postColor">Color</label><input id="postColor" maxlength="40" placeholder="e.g. Black, Brown, Silver"></div>
       </div>
       <div class="grid-2">
-        <div class="field"><label>City</label><input id="postCity" maxlength="60"></div>
-        <div class="field"><label>Province</label><input id="postProvince" maxlength="60"></div>
+        <div class="field"><label for="postCity">City / University</label><input id="postCity" maxlength="80" placeholder="e.g. Lahore or Punjab University"></div>
+        <div class="field"><label for="postProvince">Province / Group</label><input id="postProvince" maxlength="80" placeholder="e.g. Punjab"></div>
       </div>
-      <div class="field"><label>Approximate location</label><input id="postApprox" maxlength="160" placeholder="Area or landmark only" required></div>
+      <div class="field"><label for="postApprox">Approximate location</label><input id="postApprox" maxlength="160" placeholder="Area or landmark only" required></div>
       <div class="field location-consent">
         <label><input id="postLocationConsent" type="checkbox"> I am at the item event area and agree to share only a coarse location (about 11 km precision) for nearby search.</label>
         <button id="tagPostLocation" class="btn btn-outline btn-sm" type="button" disabled>Tag approximate event area</button>
         <span id="postLocationStatus" class="hint">Optional. GPS is not used unless you opt in.</span>
       </div>
-      <div class="field"><label>Private exact location / clues (owner and Admin only)</label><textarea id="postExact" rows="3" maxlength="500"></textarea></div>
-      <div class="field"><label>Event date</label><input id="postDate" type="date" required></div>
-      <div class="field"><label>Item Photos (optional, up to 5)</label><input id="postPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple><small class="hint">Adding clear photos helps match items faster — optional, you can also submit without a photo.</small></div>
-      <button class="btn" id="submitPostBtn" type="submit">Submit for approval</button>
+      <div class="field"><label for="postExact">Private exact location / clues (owner and Admin only)</label><textarea id="postExact" rows="3" maxlength="500" placeholder="Private details only the real owner & Admin can check"></textarea></div>
+      <div class="field"><label for="postDate">Event date</label><input id="postDate" type="date" required></div>
+      <div class="field">
+        <label for="postPhotos">Item Photos (optional, up to 5)</label>
+        <div class="lf-photo-box">
+          <div class="lf-photo-toolbar">
+            <input id="postPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+            <button class="btn btn-outline btn-sm" id="postPhotosClear" type="button" hidden>Clear photos</button>
+          </div>
+          <div id="postPhotoPreview" class="lf-photo-grid" hidden></div>
+          <small class="hint" id="postPhotoHint">Adding clear photos helps match items faster — optional, you can also submit without a photo.</small>
+        </div>
+      </div>
+      <button class="btn btn-block auth-submit" id="submitPostBtn" type="submit">Submit for approval</button>
     </form>
   </div>
 </main>
@@ -90,7 +104,20 @@
   </div>
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
 </footer>
-<script src="site.js?v=2" defer></script>
-<script type="module" src="lost-found.js"></script>
+<dialog id="lfReportDialog" aria-labelledby="lfReportTitle">
+  <form id="lfReportForm">
+    <h3 id="lfReportTitle" style="margin-top:0">Report This Post</h3>
+    <p class="hint">Tell moderation why this post violates safety or community rules (5+ characters).</p>
+    <div class="field"><label for="lfReportReason">Reason</label><textarea id="lfReportReason" rows="3" maxlength="400" required placeholder="Describe the issue clearly..."></textarea></div>
+    <div id="lfReportMsg" class="alert" hidden></div>
+    <div class="acts" style="justify-content:flex-end">
+      <button class="btn btn-outline btn-sm" id="lfReportCancel" type="button">Cancel</button>
+      <button class="btn btn-sm btn-warn" id="lfReportSubmit" type="submit">Submit Report</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="site.js?v=4" defer></script>
+<script type="module" src="lost-found.js?v=2"></script>
 </body>
 </html>

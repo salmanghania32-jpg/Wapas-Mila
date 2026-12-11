@@ -16,6 +16,7 @@ const $ = selector => document.querySelector(selector);
 const isPreview = new URLSearchParams(location.search).get("preview") === "1";
 const SECTIONS = {
   dashboard: ["Dashboard", "M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"],
+  ai: ["AI Assistant", "M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.6 6.4 19.6l2.1-6.8L3 8.8h6.8Z"],
   explore: ["Explore Items", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"],
   lost: ["Find Lost Items", "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
   found: ["Report Found Items", "M20 6 9 17l-5-5"],
@@ -536,12 +537,21 @@ function route() {
 
 function show(key) {
   currentSection = key;
-  document.querySelectorAll(".ws-section").forEach(section => { section.hidden = section.id !== `sec-${BROWSE[key] !== undefined ? "explore" : key}`; });
+  const domKey = key === "ai" ? "dashboard" : (BROWSE[key] !== undefined ? "explore" : key);
+  document.querySelectorAll(".ws-section").forEach(section => { section.hidden = section.id !== `sec-${domKey}`; });
   document.querySelectorAll("#nav a").forEach(link => { if (link.dataset.key === key) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current"); });
   $("#ws").classList.remove("open");
   flash("");
   document.title = `${SECTIONS[key][0]} - Wapas Mila`;
-  if (key === "dashboard") renderDashboard();
+  if (key === "dashboard" || key === "ai") {
+    renderDashboard();
+    if (key === "ai") {
+      requestAnimationFrame(() => {
+        $("#wsAiCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        $("#wsAiInput")?.focus({ preventScroll: true });
+      });
+    }
+  }
   else if (key in BROWSE) renderBrowse(key);
   else if (key === "messages") renderMessages();
   else if (key === "posts") renderPosts();
@@ -615,6 +625,198 @@ function renderDashboard() {
   }) : [el("li", {}, empty("No conversations yet."))]));
 
   loadSmartMatches();
+}
+
+let wsAiWired = false;
+function initWorkspaceAiAssistant() {
+  if (wsAiWired) return;
+  const form = $("#wsAiAssistForm");
+  const input = $("#wsAiInput");
+  const btn = $("#wsAiSubmitBtn");
+  const clearBtn = $("#wsAiClearBtn");
+  const msgBox = $("#wsAiMsg");
+  const resultBox = $("#wsAiResult");
+  if (!form || !input || !btn || !resultBox) return;
+  wsAiWired = true;
+
+  let chosenType = "";
+  const segBtns = [...form.querySelectorAll("[data-ws-ai-type]")];
+  segBtns.forEach(sb => {
+    sb.addEventListener("click", () => {
+      chosenType = sb.dataset.wsAiType || "";
+      segBtns.forEach(x => {
+        const active = x === sb;
+        x.classList.toggle("active", active);
+        x.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    });
+  });
+
+  const syncClearVisibility = () => {
+    if (clearBtn) clearBtn.hidden = !input.value.trim() && resultBox.hidden;
+  };
+  input.addEventListener("input", syncClearVisibility);
+  clearBtn?.addEventListener("click", () => {
+    input.value = "";
+    resultBox.hidden = true;
+    resultBox.replaceChildren();
+    if (msgBox) { msgBox.hidden = true; msgBox.textContent = ""; }
+    syncClearVisibility();
+    input.focus();
+  });
+
+  form.querySelectorAll("[data-ws-ai-example]").forEach(exBtn => {
+    exBtn.addEventListener("click", () => {
+      const sample = exBtn.dataset.wsAiExample || "";
+      if (sample) {
+        input.value = sample;
+        syncClearVisibility();
+        input.focus();
+      }
+    });
+  });
+
+  const showAiMsg = (text, err = false) => {
+    if (!msgBox) return;
+    msgBox.hidden = !text;
+    msgBox.className = `ws-msg${err ? " error" : ""}`;
+    msgBox.textContent = text || "";
+  };
+
+  const renderAiOutput = (assist, matches, originalQuery) => {
+    resultBox.replaceChildren();
+    const badge = el("span", {
+      class: `ws-tag ${assist.postType === "FOUND" ? "FOUND" : "LOST"}`,
+      text: assist.postType === "FOUND" ? "FOUND ITEM" : "LOST ITEM"
+    });
+    const title = el("h3", { text: assist.suggestedTitle || "Item Recovery Summary" });
+    const metaText = [assist.category, assist.city, assist.brand, assist.color].filter(Boolean).join(" · ");
+    const top = el("div", { class: "ws-ai-result-top" },
+      el("div", {}, badge, title),
+      metaText ? el("span", { class: "ws-ai-meta", text: metaText }) : null);
+
+    const extractedItems = [
+      ["Direction", assist.postType === "FOUND" ? "Found Item" : "Lost Item"],
+      ["Category", assist.category || "Other"],
+      assist.city ? ["Location", assist.city] : null,
+      assist.brand ? ["Brand", assist.brand] : null,
+      assist.color ? ["Color", assist.color] : null
+    ].filter(Boolean);
+    const extractedRow = el("div", { class: "ws-ai-extracted" },
+      ...extractedItems.map(([k, v]) =>
+        el("span", { class: "ws-ai-field-pill" },
+          el("small", { text: k }),
+          el("strong", { text: v }))));
+
+    const summary = el("p", { class: "ws-ai-summary", text: assist.replySummary || "" });
+
+    const qList = el("ol", { class: "ws-ai-q-list" },
+      ...(assist.verificationQuestions || []).map(q => el("li", { text: q })));
+    const qBox = el("div", { class: "ws-ai-subbox" },
+      el("h4", { text: "Ownership Verification Questions" }),
+      qList);
+
+    const sBox = el("div", { class: "ws-ai-subbox" },
+      el("h4", { text: "Safe Handover Tip" }),
+      el("p", { text: assist.safetyAdvice || "" }));
+
+    if (Array.isArray(matches) && matches.length) {
+      const matchWrap = el("div", { class: "ws-ai-matches" });
+      matches.forEach(m => {
+        const href = isPreview ? "#explore" : `post.html?id=${encodeURIComponent(m.id)}`;
+        const link = el("a", {
+          class: "ws-ai-match-link",
+          href,
+          onclick: isPreview ? ev => {
+            ev.preventDefault();
+            const found = previewData.publicPosts.find(p => p.id === m.id) || previewData.publicPosts[0];
+            openPreviewItemModal(found);
+          } : null
+        }, el("span", { text: `${m.title || "Matching Post"} (${m.cityName || "Pakistan"})` }), el("span", { text: "Inspect →" }));
+        matchWrap.append(link);
+      });
+      sBox.append(el("h4", { text: "Matching Community Posts", style: "margin-top:8px" }), matchWrap);
+    }
+
+    const createFromAiBtn = el("button", {
+      class: "wbtn",
+      type: "button",
+      text: `Create ${assist.postType === "FOUND" ? "Found" : "Lost"} Post with AI Details →`,
+      onclick: () => {
+        openEditPostDialog({
+          id: "__new__",
+          postType: assist.postType === "FOUND" ? "FOUND" : "LOST",
+          category: assist.category || "Other",
+          title: assist.suggestedTitle || "",
+          brand: assist.brand || "",
+          color: assist.color || "",
+          cityName: assist.city || dash?.profile?.cityName || profile?.cityName || "",
+          province: dash?.profile?.province || profile?.province || "",
+          approximateLocation: assist.city || "",
+          description: originalQuery
+        });
+      }
+    });
+
+    const checkBoardBtn = el("button", {
+      class: "wbtn ghost",
+      type: "button",
+      text: `Search ${assist.postType === "LOST" ? "Found" : "Lost"} Matches in Workspace`,
+      onclick: () => {
+        const targetType = assist.postType === "LOST" ? "FOUND" : "LOST";
+        exploreTypeFilter = targetType;
+        if ($("#browseQuery")) $("#browseQuery").value = [assist.brand, assist.color].filter(Boolean).join(" ") || "";
+        if ($("#browseCategory") && assist.category) {
+          $("#browseCategory").dataset.pending = assist.category;
+          $("#browseCategory").value = assist.category;
+        }
+        location.hash = targetType === "FOUND" ? "#found" : "#lost";
+      }
+    });
+
+    const actions = el("div", { class: "ws-ai-result-actions" }, createFromAiBtn, checkBoardBtn);
+    resultBox.append(top, extractedRow, summary, el("div", { class: "ws-ai-grid" }, qBox, sBox), actions);
+    resultBox.hidden = false;
+    syncClearVisibility();
+  };
+
+  form.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    showAiMsg("");
+    const queryText = input.value.replace(/\s+/g, " ").trim();
+    if (queryText.length < 4) {
+      showAiMsg("Please describe the item in at least 4 characters.", true);
+      return;
+    }
+    const prevLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Analyzing with AI...";
+    try {
+      const response = await A.withTimeout(
+        fetch(`${API_BASE}/api/ai/assist`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: queryText, postType: chosenType })
+        }),
+        18000,
+        "AI Assistant timed out. Please try again."
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.assist) {
+        resultBox.hidden = true;
+        showAiMsg(data.error || "Could not reach Wapas Mila AI right now.", true);
+        return;
+      }
+      renderAiOutput(data.assist, data.matches || [], queryText);
+    } catch (err) {
+      resultBox.hidden = true;
+      showAiMsg(err.message || "Network error while contacting AI Assistant.", true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevLabel;
+      syncClearVisibility();
+    }
+  });
 }
 
 let smartMatchesLoaded = false;
@@ -691,10 +893,15 @@ async function renderBrowse(key) {
     grid.replaceChildren(empty("Loading items..."));
     try { postsCache = (await apiJson("/public/posts")).posts; }
     catch (error) { grid.replaceChildren(empty(error.message)); return; }
-    const categories = [...new Set(postsCache.map(post => post.category).filter(Boolean))].sort();
+    const pendingCategory = $("#browseCategory")?.dataset.pending || "";
+    const categories = [...new Set([...postsCache.map(post => post.category).filter(Boolean), ...(pendingCategory ? [pendingCategory] : [])])].sort();
     const cities = [...new Set(postsCache.map(post => post.cityName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     $("#cityFilter").replaceChildren(el("option", { value: "", text: "All cities" }), ...cities.map(c => el("option", { value: c, text: c })));
     $("#browseCategory").replaceChildren(el("option", { value: "", text: "All categories" }), ...categories.map(c => el("option", { value: c, text: c })));
+    if (pendingCategory) {
+      $("#browseCategory").value = pendingCategory;
+      delete $("#browseCategory").dataset.pending;
+    }
   }
   const needle = $("#browseQuery").value.trim().toLowerCase();
   const category = $("#browseCategory").value, city = $("#cityFilter").value;
@@ -1162,15 +1369,13 @@ $("#editPostForm")?.addEventListener("submit", async event => {
     };
 
     if (isNew) {
-      const files = [];
+      let files = [];
       if (selectedPostPhotos.length) {
-        saveBtn.textContent = "Preparing photos...";
-        for (const rawFile of selectedPostPhotos) {
-          files.push(await optimizePostPhoto(rawFile));
-        }
+        saveBtn.textContent = `Optimizing ${selectedPostPhotos.length} photo(s)...`;
+        files = await Promise.all(selectedPostPhotos.map(rawFile => optimizePostPhoto(rawFile)));
       }
       const exactText = $("#epExact")?.value.trim() || "";
-      saveBtn.textContent = "Submitting post...";
+      saveBtn.textContent = files.length ? "Saving & uploading photos..." : "Submitting post...";
 
       if (isPreview) {
         const previewPhotoUrl = files[0] ? await fileToDataUrl(files[0]) : "";
@@ -1186,36 +1391,54 @@ $("#editPostForm")?.addEventListener("submit", async event => {
           ? `Post created with ${files.length} photo(s) in preview!`
           : "Post created without photos in preview!");
       } else {
-        const created = await apiJson("/posts", "POST", {
-          ...payload,
-          exactLocation: exactText,
-          privateClues: exactText,
-          photoCount: files.length
-        });
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-          const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-          let uploaded = false;
-          try {
-            const signed = await apiJson(`/posts/${encodeURIComponent(created.id)}/upload-url`, "POST", {
-              contentType: file.type,
-              index: i
-            });
-            const putRes = await fetch(signed.uploadUrl, {
-              method: "PUT",
-              headers: { "Content-Type": file.type },
-              body: file
-            });
-            if (putRes.ok) uploaded = true;
-          } catch { /* fall back to Firebase Storage SDK below */ }
-          if (!uploaded) {
-            const storage = await getFirebaseStorage();
-            await uploadBytes(
-              storageRef(storage, `lost-found/${user.uid}/${created.id}/${i}.${ext}`),
-              file,
-              { contentType: file.type }
-            );
-          }
+        const created = await A.withTimeout(
+          apiJson("/posts", "POST", {
+            ...payload,
+            exactLocation: exactText,
+            privateClues: exactText,
+            photoCount: files.length
+          }),
+          15000,
+          "Submitting your post took too long. Please check your connection and try again."
+        );
+        if (files.length) {
+          saveBtn.textContent = `Uploading ${files.length} photo(s)...`;
+          await Promise.all(files.map(async (file, i) => {
+            const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+            let uploaded = false;
+            try {
+              const signed = await A.withTimeout(
+                apiJson(`/posts/${encodeURIComponent(created.id)}/upload-url`, "POST", {
+                  contentType: file.type,
+                  index: i
+                }),
+                10000,
+                ""
+              );
+              const putRes = await A.withTimeout(
+                fetch(signed.uploadUrl, {
+                  method: "PUT",
+                  headers: { "Content-Type": file.type },
+                  body: file
+                }),
+                15000,
+                ""
+              );
+              if (putRes.ok) uploaded = true;
+            } catch { /* fall back to Firebase Storage SDK below */ }
+            if (!uploaded) {
+              const storage = await A.withTimeout(getFirebaseStorage(), 6000, "Photo storage connection timed out.");
+              await A.withTimeout(
+                uploadBytes(
+                  storageRef(storage, `lost-found/${user.uid}/${created.id}/${i}.${ext}`),
+                  file,
+                  { contentType: file.type }
+                ),
+                16000,
+                "Photo upload timed out. Please try smaller images."
+              );
+            }
+          }));
         }
         $("#editPostDialog").close();
         flash(files.length
@@ -1432,10 +1655,23 @@ async function renderAccount() {
     } else {
       try {
         const enabled = (await A.loadCities()).filter(c => c.enabled);
-        citySel.replaceChildren(...enabled.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` })));
+        const options = enabled.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` }));
+        if (info.cityId && !enabled.some(c => c.id === info.cityId)) {
+          options.unshift(el("option", {
+            value: info.cityId,
+            text: [info.cityName || "Current location", info.province].filter(Boolean).join(", ")
+          }));
+        }
+        if (!options.length) {
+          options.push(el("option", { value: "", text: "No active cities or universities available" }));
+        }
+        citySel.replaceChildren(...options);
         citiesLoaded = true;
       } catch {
-        citySel.replaceChildren(el("option", { value: info.cityId || "", text: info.cityName || "Current city" }));
+        citySel.replaceChildren(el("option", {
+          value: info.cityId || "",
+          text: [info.cityName || "Current location", info.province].filter(Boolean).join(", ")
+        }));
       }
     }
   }
@@ -1576,6 +1812,7 @@ async function start() {
     waWrap.hidden = false;
   }
   startNotifications();
+  initWorkspaceAiAssistant();
   $("#loading").hidden = true;
   $("#ws").hidden = false;
   document.querySelectorAll('a[href^="lost-found.html?create=1"]').forEach(link => {
@@ -1606,8 +1843,8 @@ async function start() {
     openEditPostDialog({
       id: "__new__",
       postType: type,
-      category: "Wallet",
-      title: "",
+      category: urlParams.get("category") || "Wallet",
+      title: urlParams.get("search") || "",
       cityName: dash?.profile?.cityName || profile?.cityName || "",
       province: dash?.profile?.province || profile?.province || "",
       approximateLocation: "",

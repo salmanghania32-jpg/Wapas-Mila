@@ -1,7 +1,7 @@
 // Shared account services: validation, signup, login, profile and status helpers.
 import { auth, db, API_BASE } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
-import { COUNTRY, CITY_DATA, cityId } from "./cities.js";
+import { COUNTRY } from "./cities.js";
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect,
   getRedirectResult, GoogleAuthProvider, sendEmailVerification, sendPasswordResetEmail, signOut, updateProfile
@@ -76,38 +76,36 @@ export function friendlyError(e) {
   return map[e?.code] || (e?.message ? e.message : "Something went wrong: " + firebaseAuthDiagnostic(e).message);
 }
 
-// ---------- Firestore reads ----------
-export async function getProfile(uid) {
-  const snap = await getDoc(doc(db, "users", uid));
-  return snap.exists() ? snap.data() : null;
+export function withTimeout(promise, ms, message = "Request timed out. Please try again.") {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise).finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    })
+  ]);
 }
 
-function defaultCitiesFallback() {
-  const list = [];
-  for (const [province, names] of Object.entries(CITY_DATA)) {
-    for (const name of names) {
-      list.push({
-        id: cityId(COUNTRY, province, name),
-        name,
-        province,
-        country: COUNTRY,
-        enabled: name === "Shorkot" || name === "Lahore" || name === "Karachi" || name === "Islamabad"
-      });
-    }
-  }
-  return list;
+// ---------- Firestore reads ----------
+export async function getProfile(uid) {
+  const snap = await withTimeout(
+    getDoc(doc(db, "users", uid)),
+    9000,
+    "Could not verify your account status in time. Please check your connection and try again."
+  );
+  return snap.exists() ? snap.data() : null;
 }
 
 export async function loadCities() {
-  const snap = await getDocs(collection(db, "cities"));
+  const snap = await withTimeout(getDocs(collection(db, "cities")), 5000, "Could not load cities in time.");
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 export async function loadPublicSettings() {
-  const snap = await getDoc(doc(db, "website_settings", "public"));
+  const snap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 5000, "Could not load registration settings in time.");
   return snap.exists() ? snap.data() : null;
 }
 
-const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v1";
+const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v2";
 const SIGNUP_CACHE_TTL = 5 * 60 * 1000;
 
 export function getSignupBootstrapCache() {
@@ -124,36 +122,39 @@ export function getSignupBootstrapCache() {
 export async function refreshSignupBootstrap() {
   let cities = [];
   let settings = null;
-  let firestoreFailed = false;
+  let serverReachable = false;
 
-  try {
-    const [loadedCities, loadedSettings] = await Promise.all([
-      loadCities().catch(() => { firestoreFailed = true; return []; }),
-      loadPublicSettings().catch(() => { firestoreFailed = true; return null; })
-    ]);
-    cities = loadedCities;
-    settings = loadedSettings;
-  } catch {
-    firestoreFailed = true;
-  }
+  const [firestoreResult, serverResult] = await Promise.all([
+    Promise.all([
+      loadCities().catch(() => []),
+      loadPublicSettings().catch(() => null)
+    ]).catch(() => [[], null]),
+    withTimeout(
+      fetch(`${API_BASE}/api/public/signup-bootstrap`)
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
+      4500,
+      ""
+    ).catch(() => null)
+  ]);
 
-  if (!cities.length || !settings) {
-    try {
-      const response = await fetch(`${API_BASE}/api/public/signup-bootstrap`);
-      if (response.ok) {
-        const data = await response.json();
-        if (!cities.length && Array.isArray(data.cities) && data.cities.length) cities = data.cities;
-        if (!settings && data.settings) settings = data.settings;
-      }
-    } catch {
-      // Fall through to safe defaults if needed
+  const [loadedCities, loadedSettings] = firestoreResult || [[], null];
+  cities = Array.isArray(loadedCities) ? loadedCities : [];
+  settings = loadedSettings || null;
+
+  if (serverResult) {
+    serverReachable = true;
+    if (!cities.length && Array.isArray(serverResult.cities) && serverResult.cities.length) {
+      cities = serverResult.cities;
+    }
+    if (!settings && serverResult.settings) {
+      settings = serverResult.settings;
     }
   }
 
-  if (!cities.length) cities = defaultCitiesFallback();
   if (!settings) {
-    if (firestoreFailed) {
-      throw new Error("Could not connect to Firebase Firestore to verify registration status.");
+    if (typeof navigator !== "undefined" && navigator.onLine === false && !serverReachable) {
+      throw new Error("You appear to be offline. Connect to the internet and try again.");
     }
     settings = { registrationOpen: true, countries: { [COUNTRY]: true } };
   }
@@ -204,7 +205,11 @@ export async function createProfile(user, data, provider, photoPath) {
     photoPath,
     createdAt: serverTimestamp()
   });
-  await batch.commit();
+  await withTimeout(
+    batch.commit(),
+    12000,
+    "Saving your profile took too long. Please check your connection and try again."
+  );
 }
 
 // ---------- auth actions ----------
@@ -212,11 +217,13 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
   const cred = await createUserWithEmailAndPassword(auth, email, password);
   let photoUploaded = false;
   try {
-    const photoPath = await uploadProfilePhoto(cred.user, photoFile).then(path => {
-      photoUploaded = true;
-      return path;
-    });
-    await updateProfile(cred.user, { displayName: data.fullName });
+    const [, photoPath] = await Promise.all([
+      updateProfile(cred.user, { displayName: data.fullName }).catch(() => {}),
+      uploadProfilePhoto(cred.user, photoFile).then(path => {
+        photoUploaded = true;
+        return path;
+      })
+    ]);
     await createProfile(cred.user, data, "password", photoPath);
   } catch (e) {
     if (photoUploaded) {
@@ -229,7 +236,10 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
     });
     throw e;
   }
-  await sendEmailVerification(cred.user).catch(() => {});
+  await Promise.race([
+    sendEmailVerification(cred.user).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 450))
+  ]);
   return cred.user;
 }
 

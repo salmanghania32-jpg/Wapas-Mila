@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
-<link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/style.css?v=21">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -15,7 +15,7 @@
   <div class="card admin-gate-card">
     <div class="admin-gate-head">
       <div class="admin-gate-brand">
-        <img src="assets/logo.svg" alt="" width="32" height="32">
+        <img src="/assets/logo.svg" alt="" width="32" height="32">
         <span>Wapas Mila</span>
       </div>
       <span class="admin-gate-tag">
@@ -59,7 +59,7 @@
     </div>
     <div class="admin-gate-foot">
       <span>Protected by server-side access verification</span>
-      <a href="index.html">← Return to site</a>
+      <a href="/">← Return to site</a>
     </div>
   </div>
 </section>
@@ -69,7 +69,7 @@
   <div class="card admin-gate-card">
     <div class="admin-gate-head">
       <div class="admin-gate-brand">
-        <img src="assets/logo.svg" alt="" width="32" height="32">
+        <img src="/assets/logo.svg" alt="" width="32" height="32">
         <span>Wapas Mila</span>
       </div>
       <span class="admin-gate-tag">
@@ -114,7 +114,7 @@
 <!-- 3) Dashboard -->
 <div id="viewDash" class="admin-shell" hidden>
   <aside class="sidebar" id="adminSidebar">
-    <div class="brand"><img src="assets/logo.svg" width="34" height="34" alt=""><span>Wapas Mila Admin</span></div>
+    <div class="brand"><img src="/assets/logo.svg" width="34" height="34" alt=""><span>Wapas Mila Admin</span></div>
     <button class="tab active" data-tab="overview">1. Overview</button>
     <button class="tab" data-tab="users">2. Members</button>
     <button class="tab" data-tab="approvals">3. Pending Approvals</button>
@@ -125,7 +125,7 @@
     <button class="tab" data-tab="moderation">8. Messages &amp; Moderation</button>
     <button class="tab" data-tab="reports">9. Reports</button>
     <button class="tab" data-tab="rewards">10. Rewards Management</button>
-    <button class="tab" data-tab="cities">11. City Management</button>
+    <button class="tab" data-tab="cities">11. Cities &amp; Universities</button>
     <button class="tab" data-tab="contact-messages">12. Contact Messages</button>
     <button class="tab" data-tab="notifications">13. Notifications</button>
     <button class="tab" data-tab="emails">14. Email Management</button>
@@ -180,7 +180,7 @@
           </div>
         </div>
         <div class="admin-hero-media">
-          <img src="assets/photos/community-help-640.webp" alt="Wapas Mila community item return support" loading="lazy">
+          <img src="/assets/photos/community-help-640.webp" alt="Wapas Mila community item return support" loading="lazy">
         </div>
       </div>
 
@@ -318,16 +318,26 @@
       <div class="table-wrap"><table><thead><tr><th>Hero</th><th>Verified returns</th><th>Monthly stars</th><th>Reputation</th></tr></thead><tbody id="adminHeroesBody"></tbody></table></div>
     </section>
 
-    <!-- 11. City Management -->
+    <!-- 11. Cities, Universities & Campuses Management -->
     <section id="tab-cities" hidden>
-      <h2>City Management</h2>
+      <h2>Cities, Universities &amp; Locations</h2>
+      <p class="hint">Add any city, university, campus, college, or area. Only <strong>Enabled</strong> locations appear on the Homepage and Signup form.</p>
       <div class="toolbar">
-        <select id="cityProvince"></select>
-        <input id="citySearch" placeholder="Search city">
-        <select id="cityState"><option value="">All</option><option value="on">Enabled</option><option value="off">Disabled</option></select>
-        <button class="btn btn-sm" id="addCityBtn" type="button">+ Add city</button>
+        <select id="cityKind" aria-label="Filter location type">
+          <option value="">All types</option>
+          <option value="City">City</option>
+          <option value="University">University</option>
+          <option value="Campus">Campus</option>
+          <option value="College">College</option>
+          <option value="Town / Area">Town / Area</option>
+          <option value="Other">Other</option>
+        </select>
+        <select id="cityProvince" aria-label="Filter province or group"></select>
+        <input id="citySearch" placeholder="Search city, university or campus">
+        <select id="cityState" aria-label="Filter status"><option value="">All</option><option value="on">Enabled</option><option value="off">Disabled</option></select>
+        <button class="btn btn-sm" id="addCityBtn" type="button">+ Add City / University</button>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>City</th><th>Province</th><th>Country</th><th>Status</th><th>Actions</th></tr></thead><tbody id="citiesBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Province / Group</th><th>Country</th><th>Status</th><th>Actions</th></tr></thead><tbody id="citiesBody"></tbody></table></div>
     </section>
 
     <!-- 12. Contact Messages -->
@@ -358,21 +368,21 @@
       </div>
     </section>
 
-    <!-- 13. Email Management -->
+    <!-- 14. Email Management -->
     <section id="tab-emails" hidden>
       <h2>Email Management</h2>
       <p class="hint">Monitor automated approval emails and safely retry failed deliveries.</p>
       <div class="table-wrap"><table><thead><tr><th>Recipient</th><th>Type</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Sent / next retry</th><th>Action</th></tr></thead><tbody id="emailBody"></tbody></table></div>
     </section>
 
-    <!-- 14. Audit Logs -->
+    <!-- 15. Audit Logs -->
     <section id="tab-logs" hidden>
       <h2>Audit Logs</h2>
       <div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody id="logsBody"></tbody></table></div>
       <p class="hint">Latest 50 administrative audit events.</p>
     </section>
 
-    <!-- 15. Website Management -->
+    <!-- 16. Website Management -->
     <section id="tab-website" hidden>
       <h2>Website Management</h2>
       <div class="card" style="max-width:560px">
@@ -386,7 +396,7 @@
       </div>
     </section>
 
-    <!-- 16. Admin Settings -->
+    <!-- 17. Admin Settings -->
     <section id="tab-admin-settings" hidden>
       <h2>Admin Settings</h2>
       <div class="card" style="max-width:620px">
@@ -458,12 +468,37 @@
 </dialog>
 
 <dialog id="cityDialog">
-  <h3 id="cityDialogTitle" style="margin-top:0">City</h3>
-  <div class="field"><label for="cName">City name</label><input id="cName" maxlength="60"></div>
-  <div class="field"><label for="cProvince">Province</label><input id="cProvince" list="provList" maxlength="60"><datalist id="provList"></datalist></div>
+  <h3 id="cityDialogTitle" style="margin-top:0">Add City or University</h3>
+  <div class="field"><label for="cKind">Location Type</label>
+    <select id="cKind">
+      <option value="City">City</option>
+      <option value="University">University</option>
+      <option value="Campus">Campus</option>
+      <option value="College">College</option>
+      <option value="Town / Area">Town / Area</option>
+      <option value="Other">Other</option>
+    </select>
+  </div>
+  <div class="field"><label for="cName">City / University / Campus Name</label><input id="cName" maxlength="80" placeholder="e.g. Lahore, Punjab University, LUMS, NUST"></div>
+  <div class="field"><label for="cProvince">Province / Group</label><input id="cProvince" list="provList" maxlength="80" placeholder="e.g. Punjab, Sindh, Islamabad Capital Territory"><datalist id="provList"></datalist></div>
   <div class="field"><label for="cCountry">Country</label><input id="cCountry" maxlength="60"></div>
+  <div class="toggle-row" style="border-bottom:0;padding:4px 0 10px">
+    <input type="checkbox" id="cEnabled" checked>
+    <label for="cEnabled"><strong>Enable immediately on Homepage &amp; Signup</strong></label>
+  </div>
+  <div id="cityQuickPresets" class="city-presets-box" style="margin-bottom:12px">
+    <small class="hint" style="display:block;margin-bottom:6px">Quick fill examples (or type any location manually):</small>
+    <div class="acts" style="gap:6px">
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="Lahore|City|Punjab">Lahore</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="Karachi|City|Sindh">Karachi</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="Islamabad|City|Islamabad Capital Territory">Islamabad</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="University of the Punjab|University|Punjab">Punjab University</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="NUST Islamabad|University|Islamabad Capital Territory">NUST</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="LUMS Lahore|University|Punjab">LUMS</button>
+    </div>
+  </div>
   <div id="cityDialogMsg" class="alert" hidden></div>
-  <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-outline btn-sm" id="cCancel" type="button">Cancel</button><button class="btn btn-sm" id="cSave" type="button">Save</button></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-outline btn-sm" id="cCancel" type="button">Cancel</button><button class="btn btn-sm" id="cSave" type="button">Save Location</button></div>
 </dialog>
 
 <dialog id="postEditDialog">
@@ -480,8 +515,8 @@
       <div class="field"><label for="editPostColor">Colour</label><input id="editPostColor" maxlength="40"></div>
     </div>
     <div class="grid-2">
-      <div class="field"><label for="editPostCity">City</label><input id="editPostCity" maxlength="60" required></div>
-      <div class="field"><label for="editPostProvince">Province</label><input id="editPostProvince" maxlength="60" required></div>
+      <div class="field"><label for="editPostCity">City / University</label><input id="editPostCity" maxlength="80" required></div>
+      <div class="field"><label for="editPostProvince">Province / Group</label><input id="editPostProvince" maxlength="80" required></div>
     </div>
     <div class="field"><label for="editPostArea">Approximate area only</label><input id="editPostArea" maxlength="160" required></div>
     <div class="field"><label for="editPostDate">Event date</label><input id="editPostDate" type="date" required></div>
@@ -499,6 +534,6 @@
   </div>
 </dialog>
 
-<script type="module" src="admin.js?v=9"></script>
+<script type="module" src="/admin.js?v=11"></script>
 </body>
 </html>

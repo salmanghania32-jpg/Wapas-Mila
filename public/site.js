@@ -1,5 +1,5 @@
 document.querySelectorAll("#yr").forEach(element => {
-  element.textContent = String(new Date().getFullYear());
+  element.textContent = String(Math.max(2027, new Date().getFullYear()));
 });
 
 const menuButton = document.getElementById("navToggle");

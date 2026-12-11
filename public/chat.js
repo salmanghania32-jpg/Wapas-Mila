@@ -3,7 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/f
 import {
   doc, collection, query, where, onSnapshot, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getProfile, canAccess } from "./auth.js";
+import { getProfile, canAccess, logout } from "./auth.js";
 import { readProfilePhoto } from "./profile-photos.js";
 import { messageReceipt, toMs, unreadCount } from "./chat-receipts.js";
 import "./pwa.js";
@@ -128,7 +128,11 @@ onAuthStateChanged(auth, async user => {
     return;
   }
 
-  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">Member Workspace</a>');
+  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">My Account</a><button class="btn btn-outline btn-sm" id="logoutBtn" type="button">Logout</button>');
+  $("#logoutBtn")?.addEventListener("click", async () => {
+    await logout();
+    location.href = "index.html";
+  });
   try {
     profile = await getProfile(user.uid);
   } catch {

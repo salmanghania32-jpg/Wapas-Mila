@@ -101,9 +101,44 @@ $("#startChat").addEventListener("click", async () => {
   }
 });
 
+function askReportReason() {
+  return new Promise(resolve => {
+    const dlg = $("#postReportDialog");
+    if (!dlg) { resolve(null); return; }
+    const input = $("#postReportReason");
+    const msgBox = $("#postReportMsg");
+    const form = $("#postReportForm");
+    const cancelBtn = $("#postReportCancel");
+    input.value = "";
+    if (msgBox) msgBox.hidden = true;
+    const cleanup = () => {
+      form.removeEventListener("submit", onSubmit);
+      cancelBtn.removeEventListener("click", onCancel);
+      dlg.removeEventListener("cancel", onCancel);
+    };
+    const onCancel = () => { cleanup(); dlg.close(); resolve(null); };
+    const onSubmit = ev => {
+      ev.preventDefault();
+      const val = input.value.trim();
+      if (val.length < 5) {
+        if (msgBox) { msgBox.className = "alert alert-error"; msgBox.textContent = "Please write at least 5 characters."; msgBox.hidden = false; }
+        return;
+      }
+      cleanup();
+      dlg.close();
+      resolve(val);
+    };
+    form.addEventListener("submit", onSubmit);
+    cancelBtn.addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onCancel);
+    dlg.showModal();
+    input.focus();
+  });
+}
+
 $("#reportPost").addEventListener("click", async () => {
   if (!canAccess(currentUser, profile)) return notice("Sign in with an approved account to report a post.", "warn");
-  const reason = prompt("Why are you reporting this item?");
+  const reason = await askReportReason();
   if (!reason) return;
   try {
     await api("/posts/" + encodeURIComponent(postId) + "/report", "POST", { reason });

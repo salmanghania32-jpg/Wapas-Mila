@@ -7,6 +7,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import nodemailer from "nodemailer";
+import { GoogleGenAI, Type } from "@google/genai";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -175,19 +176,6 @@ app.get("/api/public/signup-bootstrap", async (_req, res) => {
         id: String(d.name || "").split("/").pop(),
         ...decodeRestFields(d.fields || {})
       }));
-    }
-    if (!cities.length) {
-      for (const [province, names] of Object.entries(CITY_DATA)) {
-        for (const name of names) {
-          cities.push({
-            id: cityId(COUNTRY, province, name),
-            name,
-            province,
-            country: COUNTRY,
-            enabled: ["Shorkot", "Lahore", "Karachi", "Islamabad"].includes(name)
-          });
-        }
-      }
     }
     let settings = { registrationOpen: true, countries: { [COUNTRY]: true } };
     if (settingsRes?.ok) {
@@ -434,36 +422,41 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
 });
 
 // ---------- 3) cities ----------
+const CITY_KINDS = new Set(["City", "University", "Campus", "College", "Town / Area", "Other"]);
 function readCityBody(body) {
-  const name = cleanText(body.name, 2, 60);
-  const province = cleanText(body.province, 2, 60);
+  const name = cleanText(body.name, 2, 80);
+  const province = cleanText(body.province, 2, 80);
   const country = cleanText(body.country, 2, 60);
-  return { name, province, country };
+  const kind = CITY_KINDS.has(body.kind) ? body.kind : "City";
+  return { name, province, country, kind };
 }
 
 app.post("/api/admin/cities", requireAdmin, async (req, res) => {
   try {
-    const { name, province, country } = readCityBody(req.body || {});
-    if (!name || !province || !country) return res.status(400).json({ error: "Name, province and country are required (2-60 characters)." });
+    const { name, province, country, kind } = readCityBody(req.body || {});
+    if (!name || !province || !country) return res.status(400).json({ error: "Name, province and country are required (2-80 characters)." });
+    const enabled = req.body?.enabled === true;
     const id = cityId(country, province, name);
     const ref = adminDb.doc("cities/" + id);
-    if ((await ref.get()).exists) return res.status(409).json({ error: "This city already exists." });
-    await ref.set({ name, province, country, enabled: false, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
-    await writeLog(req.admin, "CITY_ADDED", "city", id, `${name}, ${province}, ${country}`);
-    res.json({ ok: true, id });
-  } catch (e) { console.error(e); res.status(500).json({ error: "Could not add the city." }); }
+    if ((await ref.get()).exists) return res.status(409).json({ error: "This location already exists." });
+    await ref.set({ name, province, country, kind, enabled, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    await writeLog(req.admin, "CITY_ADDED", "city", id, `${name} (${kind}), ${province}, ${country}${enabled ? " [ENABLED]" : ""}`);
+    res.json({ ok: true, id, enabled });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not add the location." }); }
 });
 
 app.put("/api/admin/cities/:id", requireAdmin, async (req, res) => {
   try {
-    const { name, province, country } = readCityBody(req.body || {});
+    const { name, province, country, kind } = readCityBody(req.body || {});
     if (!name || !province || !country) return res.status(400).json({ error: "Name, province and country are required." });
     const ref = adminDb.doc("cities/" + req.params.id);
-    if (!(await ref.get()).exists) return res.status(404).json({ error: "City not found." });
-    await ref.update({ name, province, country, updatedAt: FieldValue.serverTimestamp() });
-    await writeLog(req.admin, "CITY_EDITED", "city", req.params.id, `${name}, ${province}, ${country}`);
+    if (!(await ref.get()).exists) return res.status(404).json({ error: "Location not found." });
+    const update = { name, province, country, kind, updatedAt: FieldValue.serverTimestamp() };
+    if (typeof req.body?.enabled === "boolean") update.enabled = req.body.enabled;
+    await ref.update(update);
+    await writeLog(req.admin, "CITY_EDITED", "city", req.params.id, `${name} (${kind}), ${province}, ${country}`);
     res.json({ ok: true });
-  } catch (e) { console.error(e); res.status(500).json({ error: "Could not edit the city." }); }
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not edit the location." }); }
 });
 
 app.post("/api/admin/cities/:id/toggle", requireAdmin, async (req, res) => {
@@ -880,8 +873,8 @@ app.post("/api/posts", requireApproved, async (req, res) => {
     const title = cleanText(b.title, 5, 100);
     const description = cleanText(b.description, 10, 1500);
     const category = CATEGORIES.includes(b.category) ? b.category : null;
-    const city = cleanText(b.cityName, 2, 60);
-    const province = cleanText(b.province, 2, 60);
+    const city = cleanText(b.cityName, 2, 80);
+    const province = cleanText(b.province, 2, 80);
     const approximateLocation = cleanText(b.approximateLocation, 3, 160);
     const brand = cleanText(b.brand, 0, 60) || "";
     const color = cleanText(b.color, 0, 40) || "";
@@ -1086,7 +1079,7 @@ app.post("/api/saved-searches", requireApproved, async (req, res) => {
     const search = {
       uid: req.member.uid,
       query: cleanText(body.query, 0, 80) || "",
-      cityName: cleanText(body.cityName, 0, 60) || "",
+      cityName: cleanText(body.cityName, 0, 80) || "",
       category: CATEGORIES.includes(body.category) ? body.category : "",
       postType: ["LOST", "FOUND"].includes(body.postType) ? body.postType : "",
       emailAlerts: body.emailAlerts === true,
@@ -1532,8 +1525,8 @@ app.post("/api/admin/posts/:id/edit", requireAdmin, async (req, res) => {
     const title = cleanText(body.title, 5, 100);
     const description = cleanText(body.description, 10, 1500);
     const category = CATEGORIES.includes(body.category) ? body.category : null;
-    const cityName = cleanText(body.cityName, 2, 60);
-    const province = cleanText(body.province, 2, 60);
+    const cityName = cleanText(body.cityName, 2, 80);
+    const province = cleanText(body.province, 2, 80);
     const approximateLocation = cleanText(body.approximateLocation, 3, 160);
     const brand = cleanText(body.brand, 0, 60) || "";
     const color = cleanText(body.color, 0, 40) || "";
@@ -2589,7 +2582,7 @@ app.get("/api/home/showcase", async (_req, res) => {
       ok: true,
       recentItems,
       returnStories,
-      cities: citiesSnap.docs.map(d => ({ id: d.id, name: d.data().name || "", province: d.data().province || "", country: d.data().country || "Pakistan" })),
+      cities: citiesSnap.docs.map(d => ({ id: d.id, name: d.data().name || "", province: d.data().province || "", country: d.data().country || "Pakistan", kind: d.data().kind || "City" })),
       stats: { activePosts: recentItems.length, verifiedReturns: returnsSnap.size, enabledCities: citiesSnap.size }
     });
   } catch {
@@ -2608,8 +2601,8 @@ app.put("/api/posts/:id", requireApproved, async (req, res) => {
     const title = cleanText(body.title, 5, 100);
     const description = cleanText(body.description, 10, 1500);
     const category = CATEGORIES.includes(body.category) ? body.category : null;
-    const cityName = cleanText(body.cityName, 2, 60);
-    const province = cleanText(body.province, 2, 60);
+    const cityName = cleanText(body.cityName, 2, 80);
+    const province = cleanText(body.province, 2, 80);
     const approximateLocation = cleanText(body.approximateLocation, 3, 160);
     const brand = cleanText(body.brand, 0, 60) || "";
     const color = cleanText(body.color, 0, 40) || "";
@@ -2862,19 +2855,165 @@ app.post("/api/admin/contact-messages/:id/reply", requireAdmin, async (req, res)
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not save reply." }); }
 });
 
-// ---------- website files + private stealth admin portal routes ----------
-const adminHtmlPath = path.join(__dirname, "..", "public", "admin.html");
-app.get(["/admin.html", "/admin-portal", "/staff-portal"], (_req, res) => {
+// ---------- Gemini AI Lost & Found assistant ----------
+let geminiClient = null;
+function getGeminiClient() {
+  const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) return null;
+  if (!geminiClient) {
+    geminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build"
+        }
+      }
+    });
+  }
+  return geminiClient;
+}
+
+app.post("/api/ai/assist", rateLimit(25, 10 * 60 * 1000, "ai-assist"), async (req, res) => {
+  try {
+    const query = cleanText(req.body?.query, 4, 600);
+    const requestedType = ["LOST", "FOUND"].includes(req.body?.postType) ? req.body.postType : "";
+    if (!query) {
+      return res.status(400).json({ error: "Describe the lost or found item in at least 4 characters." });
+    }
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: "AI assistant requires a Gemini API key in Settings > Secrets (GEMINI_API_KEY)."
+      });
+    }
+
+    const systemInstruction = [
+      "You are the Wapas Mila AI Lost & Found Assistant for Pakistan.",
+      "Analyze the user's description (which may be in English, Urdu, or Roman Urdu) and return clean, safe structured guidance.",
+      "Reply in the same language style as the user (e.g. Roman Urdu if the user wrote Roman Urdu, Urdu if Urdu, English if English).",
+      "Allowed categories: Mobile, Wallet, ID Card, Keys, Bag, Laptop, Watch, Jewellery, Documents, Pets, Other.",
+      "Never include phone numbers, CNIC numbers, or private addresses in suggestedTitle or replySummary.",
+      "Keep replySummary concise (2-3 sentences), safetyAdvice concise (1-2 sentences), and provide exactly 3 practical ownership-verification questions for private chat."
+    ].join(" ");
+
+    const prompt = [
+      requestedType ? `Preferred post type: ${requestedType}` : "Detect whether the item is LOST or FOUND.",
+      `User description: ${query}`
+    ].join("\n");
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            postType: { type: Type.STRING, description: "Either LOST or FOUND." },
+            category: { type: Type.STRING, description: "One of the allowed Wapas Mila categories." },
+            suggestedTitle: { type: Type.STRING, description: "Clean privacy-safe listing title under 80 characters." },
+            brand: { type: Type.STRING, description: "Detected brand or empty string." },
+            color: { type: Type.STRING, description: "Detected primary color or empty string." },
+            city: { type: Type.STRING, description: "Detected Pakistani city or empty string." },
+            replySummary: { type: Type.STRING, description: "Helpful response in the user's language summarizing next steps." },
+            verificationQuestions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: "Three private-chat verification questions to confirm true ownership."
+            },
+            safetyAdvice: { type: Type.STRING, description: "Short safety reminder for handover and privacy." }
+          },
+          required: ["postType", "category", "suggestedTitle", "replySummary", "verificationQuestions", "safetyAdvice"]
+        }
+      }
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    const normalizedType = parsed.postType === "FOUND" ? "FOUND" : "LOST";
+    const normalizedCategory = CATEGORIES.includes(parsed.category) ? parsed.category : "Other";
+    const searchCity = String(parsed.city || "").trim();
+    const searchColor = String(parsed.color || "").trim();
+
+    let matches = [];
+    try {
+      const targetType = normalizedType === "LOST" ? "FOUND" : "LOST";
+      const snap = await adminDb.collection("lost_found_posts")
+        .where("status", "==", "APPROVED")
+        .where("postType", "==", targetType)
+        .limit(60)
+        .get();
+      const visible = await filterPublicPosts(snap.docs);
+      const pseudoPost = {
+        postType: normalizedType,
+        category: normalizedCategory,
+        title: String(parsed.suggestedTitle || query),
+        description: query,
+        brand: String(parsed.brand || ""),
+        color: searchColor,
+        cityName: searchCity
+      };
+      matches = visible
+        .map(d => ({ id: d.id, data: d.data(), score: scoreMatch(pseudoPost, d.data()) }))
+        .filter(m => m.score >= 30)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+        .map(m => ({
+          id: m.id,
+          postType: m.data.postType,
+          title: m.data.title,
+          category: m.data.category,
+          cityName: m.data.cityName,
+          publishedAt: toMs(m.data.publishedAt || m.data.createdAt)
+        }));
+    } catch {
+      matches = [];
+    }
+
+    res.json({
+      ok: true,
+      assist: {
+        postType: normalizedType,
+        category: normalizedCategory,
+        suggestedTitle: String(parsed.suggestedTitle || "").slice(0, 100),
+        brand: String(parsed.brand || "").slice(0, 60),
+        color: searchColor.slice(0, 40),
+        city: searchCity.slice(0, 60),
+        replySummary: String(parsed.replySummary || "").slice(0, 500),
+        verificationQuestions: Array.isArray(parsed.verificationQuestions)
+          ? parsed.verificationQuestions.slice(0, 3).map(q => String(q).slice(0, 180))
+          : [],
+        safetyAdvice: String(parsed.safetyAdvice || "").slice(0, 300)
+      },
+      matches
+    });
+  } catch (error) {
+    const status = Number(error?.status) || 500;
+    const message = error?.message || "Could not get AI assistance right now.";
+    console.error("AI assistant error:", message);
+    res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
+  }
+});
+
+// ---------- website files + private bookmarkable admin portal route ----------
+const adminHtmlPath = path.join(__dirname, "private-admin.html");
+app.get(["/admin.html", "/admin", "/admin/", "/admin-portal", "/admin-portal/", "/staff-portal", "/staff-portal/", "/wm-ops-7x9k.html"], (_req, res) => {
+  res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+  res.status(404).send("Not Found");
+});
+app.get(["/wm-ops-7x9k"], (req, res) => {
+  if (req.path === "/wm-ops-7x9k/") return res.redirect(302, "/wm-ops-7x9k");
   res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(adminHtmlPath);
 });
+app.use("/src/assets/images", express.static(path.join(__dirname, "..", "src", "assets", "images")));
 app.use(express.static(path.join(__dirname, "..", "public")));
 
 if (!process.env.VERCEL) {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`\nWapas Mila is running:  http://0.0.0.0:${PORT}`);
-    console.log(`Admin panel:            http://0.0.0.0:${PORT}/admin.html\n`);
+    console.log(`Private Admin portal:   http://0.0.0.0:${PORT}/wm-ops-7x9k\n`);
   });
 }
 

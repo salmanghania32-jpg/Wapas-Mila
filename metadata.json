@@ -1,0 +1,7 @@
+{
+  "name": "Wapas Mila",
+  "description": "Wapas Mila helps people reconnect with lost belongings through a trusted community across Pakistan.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

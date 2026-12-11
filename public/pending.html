@@ -7,8 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17">
-<link rel="stylesheet" href="workspace.css?v=5">
+<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="workspace.css?v=7">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -78,6 +78,11 @@
         Please verify your email address too (check Spam). <button class="btn btn-outline btn-sm" id="resendBtn" type="button">Resend verification email</button>
       </div>
 
+      <div id="liveSyncNote" class="pending-live-banner" hidden>
+        <span class="pending-live-dot" aria-hidden="true"></span>
+        <span>Checking approval live — as soon as the Admin approves your account, you will shift to <strong>My Account</strong> automatically.</span>
+      </div>
+
       <div id="msg" class="alert" hidden role="status"></div>
 
       <div class="pending-actions">
@@ -124,6 +129,6 @@
     </div>
   </section>
 </main>
-<script type="module" src="pending.js?v=4"></script>
+<script type="module" src="pending.js?v=5"></script>
 </body>
 </html>

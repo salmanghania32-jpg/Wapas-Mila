@@ -1,6 +1,6 @@
 // Admin additions: account review requests (with inline approve/reject/info actions),
 // returned-item records, e-mail delivery tracking, and member warning history.
-export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDecision }) {
+export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDecision, confirmAction }) {
   const $ = selector => document.querySelector(selector);
   const when = ms => (ms ? new Date(ms).toLocaleString() : "-");
   const cell = (...kids) => h("td", {}, ...kids);
@@ -117,7 +117,14 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
   }
 
   async function reconcile() {
-    if (!confirm("Close out previously verified returns that are still public? This is safe to repeat.")) return;
+    const ok = confirmAction
+      ? await confirmAction({
+        title: "Close Out Older Verified Returns",
+        text: "Close out previously verified returns that are still public? This is safe to repeat.",
+        okText: "Close Out Returns"
+      })
+      : false;
+    if (!ok) return;
     try {
       const result = await api("/returns/reconcile", "POST");
       toast(`Reconciled: ${result.closed} closed, ${result.alreadyReturned} already returned.`);

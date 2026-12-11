@@ -12,10 +12,22 @@ export function validateProfilePhoto(file) {
   return "";
 }
 
+const STORAGE_TIMEOUT_MS = 15000;
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise).finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    })
+  ]);
+}
+
 async function decodeImage(file) {
   if (typeof createImageBitmap === "function") {
     try {
-      const bitmap = await createImageBitmap(file);
+      const bitmap = await withTimeout(createImageBitmap(file), 6000, "Could not decode image in time.");
       return { width: bitmap.width, height: bitmap.height, source: bitmap, cleanup: () => bitmap.close?.() };
     } catch {
       // Fall back to HTMLImageElement below for browsers/WebViews where createImageBitmap fails on certain images.
@@ -23,12 +35,12 @@ async function decodeImage(file) {
   }
   const objectUrl = URL.createObjectURL(file);
   try {
-    const img = await new Promise((resolve, reject) => {
+    const img = await withTimeout(new Promise((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error("Could not read this photo. Please choose another JPG, PNG or WebP image."));
       el.src = objectUrl;
-    });
+    }), 6000, "Could not load this photo. Please choose another image.");
     return { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height, source: img, cleanup: () => URL.revokeObjectURL(objectUrl) };
   } catch (error) {
     URL.revokeObjectURL(objectUrl);
@@ -63,19 +75,27 @@ async function compressPhoto(file) {
 export async function uploadProfilePhoto(user, file) {
   if (!user?.uid) throw new Error("Sign in before uploading a profile photo.");
   const blob = await compressPhoto(file);
-  const storage = await getFirebaseStorage();
+  const storage = await withTimeout(
+    getFirebaseStorage(),
+    8000,
+    "Storage service took too long to connect. Please try again."
+  );
   const photoRef = ref(storage, `profile-photos/${user.uid}/avatar.jpg`);
-  await uploadBytes(photoRef, blob, { contentType: "image/jpeg" });
+  await withTimeout(
+    uploadBytes(photoRef, blob, { contentType: "image/jpeg" }),
+    STORAGE_TIMEOUT_MS,
+    "Profile photo upload timed out. Please check your internet connection or choose a smaller photo."
+  );
   return photoRef.fullPath;
 }
 
 export async function readProfilePhoto(path) {
-  const storage = await getFirebaseStorage();
-  const bytes = await getBytes(ref(storage, path), MAX_STORED_BYTES);
+  const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
+  const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), 8000, "Photo download timed out.");
   return new Blob([bytes], { type: "image/jpeg" });
 }
 
 export async function deleteProfilePhoto(uid) {
-  const storage = await getFirebaseStorage();
-  await deleteObject(ref(storage, `profile-photos/${uid}/avatar.jpg`));
+  const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
+  await withTimeout(deleteObject(ref(storage, `profile-photos/${uid}/avatar.jpg`)), 8000, "Could not clean up photo.");
 }

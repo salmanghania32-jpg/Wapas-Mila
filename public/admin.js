@@ -133,7 +133,8 @@ async function api(path, method = "GET", body) {
 const extras = createAdminExtras({
   api, h, toast, apiBase: API_BASE,
   getToken: () => currentUser.getIdToken(),
-  onUserDecision: (u, action) => userAction(u, action)
+  onUserDecision: (u, action) => userAction(u, action),
+  confirmAction: opts => adminConfirm(opts)
 });
 
 function adminError(e) {
@@ -1097,56 +1098,81 @@ $("#adminNotifForm")?.addEventListener("submit", async e => {
   finally { btn.disabled = false; }
 });
 
-// ---------- cities ----------
+// ---------- cities & universities ----------
 async function loadCities() {
   cities = (await getDocs(collection(db, "cities"))).docs.map(d => ({ id: d.id, ...d.data() }));
   const sel = $("#cityProvince"), prev = sel.value;
-  const provinces = [...new Set([...PROVINCES, ...cities.map(c => c.province)])];
-  sel.innerHTML = ""; sel.append(h("option", { value: "" }, "All provinces"));
+  const provinces = [...new Set([...PROVINCES, "Universities", ...cities.map(c => c.province)].filter(Boolean))];
+  sel.innerHTML = ""; sel.append(h("option", { value: "" }, "All provinces / groups"));
   provinces.forEach(p => sel.append(h("option", { value: p }, p)));
   sel.value = prev;
   const dl = $("#provList"); dl.innerHTML = ""; provinces.forEach(p => dl.append(h("option", { value: p })));
   renderCities();
 }
 function renderCities() {
+  const kind = $("#cityKind")?.value || "";
   const prov = $("#cityProvince").value, term = $("#citySearch").value.trim().toLowerCase(), st = $("#cityState").value;
   const body = $("#citiesBody"); body.innerHTML = "";
   const list = cities
-    .filter(c => (!prov || c.province === prov) && (!term || c.name.toLowerCase().includes(term)) &&
-      (!st || (st === "on") === !!c.enabled))
-    .sort((a, b) => (b.enabled - a.enabled) || a.province.localeCompare(b.province) || a.name.localeCompare(b.name));
-  if (!list.length) return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No cities found. (First time? Run: npm run seed)")));
+    .filter(c => (!kind || (c.kind || "City") === kind)
+      && (!prov || c.province === prov)
+      && (!term || [c.name, c.province, c.kind].some(v => String(v || "").toLowerCase().includes(term)))
+      && (!st || (st === "on") === !!c.enabled))
+    .sort((a, b) => (b.enabled - a.enabled) || (a.province || "").localeCompare(b.province || "") || (a.name || "").localeCompare(b.name || ""));
+  if (!list.length) return body.append(h("tr", {}, h("td", { colspan: "6", class: "empty" }, "No cities or universities added yet. Click '+ Add City / University' to add and enable your first location.")));
   list.forEach(c => body.append(h("tr", {},
-    h("td", {}, c.name), h("td", {}, c.province), h("td", {}, c.country),
+    h("td", {}, c.name),
+    h("td", {}, badge(c.kind || "City")),
+    h("td", {}, c.province),
+    h("td", {}, c.country),
     h("td", {}, badge(c.enabled ? "ENABLED" : "DISABLED")),
     h("td", {}, h("div", { class: "acts" },
       h("button", { class: "btn btn-sm " + (c.enabled ? "btn-warn" : ""), type: "button", onclick: () => toggleCity(c) }, c.enabled ? "Disable" : "Enable"),
       h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openCityDialog(c) }, "Edit"))))));
 }
-["#cityProvince", "#cityState"].forEach(s => $(s).addEventListener("change", renderCities));
+["#cityKind", "#cityProvince", "#cityState"].forEach(s => $(s)?.addEventListener("change", renderCities));
 $("#citySearch").addEventListener("input", renderCities);
 
 async function toggleCity(c) {
   const action = c.enabled ? "Disable" : "Enable";
-  if (!(await adminConfirm({ title: `${action} City`, text: `${action} ${c.name}?`, okText: action, danger: c.enabled }))) return;
+  if (!(await adminConfirm({ title: `${action} Location`, text: `${action} ${c.name}?`, okText: action, danger: c.enabled }))) return;
   try { await api(`/cities/${c.id}/toggle`, "POST", { enabled: !c.enabled }); toast(`${c.name} ${c.enabled ? "disabled" : "enabled"}`); await Promise.all([loadCities(), loadStats(), loadLogs()]); }
   catch (e) { toast(e.message, true); }
 }
 const dlg = $("#cityDialog");
 function openCityDialog(c) {
   editingCityId = c ? c.id : null;
-  $("#cityDialogTitle").textContent = c ? "Edit city" : "Add city";
+  $("#cityDialogTitle").textContent = c ? "Edit City or University" : "Add City or University";
+  if ($("#cKind")) $("#cKind").value = c?.kind || "City";
   $("#cName").value = c?.name || ""; $("#cProvince").value = c?.province || $("#cityProvince").value || "";
-  $("#cCountry").value = c?.country || COUNTRY; $("#cityDialogMsg").hidden = true;
+  $("#cCountry").value = c?.country || COUNTRY;
+  if ($("#cEnabled")) $("#cEnabled").checked = c ? Boolean(c.enabled) : true;
+  if ($("#cityQuickPresets")) $("#cityQuickPresets").hidden = Boolean(c);
+  $("#cityDialogMsg").hidden = true;
   dlg.showModal();
 }
+document.querySelectorAll("[data-city-preset]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const [name, kind, province] = (btn.dataset.cityPreset || "").split("|");
+    if ($("#cName") && name) $("#cName").value = name;
+    if ($("#cKind") && kind) $("#cKind").value = kind;
+    if ($("#cProvince") && province) $("#cProvince").value = province;
+    if ($("#cCountry")) $("#cCountry").value = COUNTRY;
+  });
+});
 $("#addCityBtn").addEventListener("click", () => openCityDialog(null));
 $("#cCancel").addEventListener("click", () => dlg.close());
 $("#cSave").addEventListener("click", async () => {
-  const body = { name: $("#cName").value, province: $("#cProvince").value, country: $("#cCountry").value };
+  const body = {
+    name: $("#cName").value,
+    province: $("#cProvince").value,
+    country: $("#cCountry").value,
+    kind: $("#cKind")?.value || "City",
+    enabled: $("#cEnabled") ? $("#cEnabled").checked : false
+  };
   try {
     if (editingCityId) await api(`/cities/${editingCityId}`, "PUT", body); else await api("/cities", "POST", body);
-    dlg.close(); toast("City saved"); await Promise.all([loadCities(), loadLogs()]);
+    dlg.close(); toast("Location saved"); await Promise.all([loadCities(), loadStats(), loadLogs()]);
   } catch (e) { notice($("#cityDialogMsg"), e.message, "error"); }
 });
 

@@ -30,8 +30,9 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 74);
-  assert.equal(apiRouteInventory.length, 73);
+  assert.equal(body.migratedRoutes.length, 75);
+  assert.equal(apiRouteInventory.length, 74);
+  assert.ok(body.migratedRoutes.includes("POST /api/ai/assist"));
   assert.ok(body.migratedRoutes.includes("POST /api/admin/unlock"));
   assert.ok(body.migratedRoutes.includes("POST /api/contact"));
   assert.ok(body.migratedRoutes.includes("POST /api/chats/:chatId/messages"));

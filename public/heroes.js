@@ -1,7 +1,7 @@
 import { auth, db, configured } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getProfile, canAccess } from "./auth.js";
+import { getProfile, canAccess, logout } from "./auth.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -22,7 +22,11 @@ onAuthStateChanged(auth, async user => {
     location.href = "profile.html";
     return;
   }
-  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a><a href="workspace.html">Member Workspace</a>';
+  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a><a href="workspace.html">My Account</a><button class="btn btn-outline btn-sm" id="logoutBtn" type="button">Logout</button>';
+  $("#logoutBtn")?.addEventListener("click", async () => {
+    await logout();
+    location.href = "index.html";
+  });
   loadHeroes();
 });
 

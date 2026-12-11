@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17">
-<link rel="stylesheet" href="workspace.css?v=6">
+<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="workspace.css?v=7">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
-<title>Member Workspace - Wapas Mila</title>
+<title>My Account - Wapas Mila</title>
 </head>
 <body data-page="workspace" class="ws-body">
 <div id="configBanner" class="config-banner" hidden></div>
@@ -85,8 +85,43 @@
           <div class="ws-actions">
             <a class="wbtn" href="lost-found.html?create=1&amp;type=LOST">Report Lost Item</a>
             <a class="wbtn ghost" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
+            <a class="wbtn ghost" href="#ai" id="dashQuickAiBtn">Ask AI Assistant</a>
           </div>
         </div>
+
+        <section class="ws-card ws-ai-card" id="wsAiCard" aria-labelledby="wsAiTitle" style="margin-top:16px">
+          <div class="ws-ai-head">
+            <div class="ws-ai-head-top">
+              <span class="ws-ai-kicker">AI RECOVERY ASSISTANT · WORKSPACE</span>
+              <span class="ws-ai-pill">Smart Matching &amp; Post Drafts</span>
+            </div>
+            <h2 id="wsAiTitle">Describe what you lost or found — AI fills your post &amp; checks live matches</h2>
+            <p class="ws-sub">Write in English, Urdu, or Roman Urdu. Works smoothly on mobile &amp; desktop.</p>
+          </div>
+          <form class="ws-ai-form" id="wsAiAssistForm">
+            <div class="ws-ai-seg" role="group" aria-label="Select item direction">
+              <button type="button" class="ws-ai-seg-btn active" data-ws-ai-type="" aria-pressed="true">Auto-detect</button>
+              <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="LOST" aria-pressed="false">I Lost Item</button>
+              <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="FOUND" aria-pressed="false">I Found Item</button>
+            </div>
+            <textarea id="wsAiInput" rows="3" maxlength="600" placeholder="e.g. Mera brown leather wallet Gulberg Lahore mein gir gaya hai, ya NUST university campus mein black laptop bag mila hai..." aria-label="Describe lost or found item for AI assistant"></textarea>
+            <div class="ws-ai-examples" aria-label="Quick examples">
+              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Mera brown leather wallet Gulberg Lahore mein kho gaya hai, bank card aur metro card inside.">Lost wallet · Lahore</button>
+              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found a black Samsung smartphone near Clifton Block 4 Karachi park bench.">Found phone · Karachi</button>
+              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="University campus library mein green backpack aur laptop charger reh gaya hai.">Lost bag · University Campus</button>
+              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found silver Honda bike keys with green keychain near Islamabad Sector F-7.">Found keys · Islamabad</button>
+            </div>
+            <div class="ws-ai-actions">
+              <div class="ws-ai-action-btns">
+                <button class="wbtn ws-ai-submit" id="wsAiSubmitBtn" type="submit">Analyze with AI →</button>
+                <button class="wbtn ghost small" id="wsAiClearBtn" type="button" hidden>Clear</button>
+              </div>
+              <small class="ws-ai-tip">Do not enter CNIC numbers or personal phone numbers.</small>
+            </div>
+            <div id="wsAiMsg" class="ws-msg" hidden role="status"></div>
+          </form>
+          <div id="wsAiResult" class="ws-ai-result" hidden aria-live="polite"></div>
+        </section>
 
         <div class="ws-card ws-hero-progress" id="heroProgressCard" style="margin-top:16px">
           <div class="ws-hero-progress-head">
@@ -333,8 +368,8 @@
       <div class="ws-field"><label for="epDate">Event Date</label><input id="epDate" type="date" required></div>
       <div class="ws-field"><label for="epBrand">Brand (optional)</label><input id="epBrand" maxlength="60" placeholder="e.g. Samsung, Jafferjees"></div>
       <div class="ws-field"><label for="epColor">Colour (optional)</label><input id="epColor" maxlength="40" placeholder="e.g. Black, Brown"></div>
-      <div class="ws-field"><label for="epCity">City</label><input id="epCity" minlength="2" maxlength="60" required></div>
-      <div class="ws-field"><label for="epProvince">Province</label><input id="epProvince" minlength="2" maxlength="60" required></div>
+      <div class="ws-field"><label for="epCity">City</label><input id="epCity" minlength="2" maxlength="80" required></div>
+      <div class="ws-field"><label for="epProvince">Province</label><input id="epProvince" minlength="2" maxlength="80" required></div>
     </div>
     <div class="ws-field" style="margin-top:10px"><label for="epArea">Approximate Area / Landmark</label><input id="epArea" minlength="3" maxlength="160" required placeholder="Public landmark or sector only"></div>
     <div class="ws-field" style="margin-top:10px"><label for="epDesc">Description (no phone numbers or links)</label><textarea id="epDesc" rows="3" minlength="10" maxlength="1500" required placeholder="Describe key details without sharing personal contact info"></textarea></div>
@@ -400,6 +435,6 @@
   </div>
 </dialog>
 
-<script type="module" src="workspace.js?v=6"></script>
+<script type="module" src="workspace.js?v=8"></script>
 </body>
 </html>

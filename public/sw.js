@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v29";
+const CACHE = "wapas-mila-v34";
 const CORE = [
   "/",
   "/index.html",
@@ -16,6 +16,8 @@ const CORE = [
   "/style.css",
   "/workspace.css",
   "/site.js",
+  "/welcome-intro.js",
+  "/welcome-photos.js",
   "/i18n.js",
   "/photo-similarity.js",
   "/geo.js",
@@ -24,8 +26,7 @@ const CORE = [
   "/assets/logo.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
-  "/assets/photos/hero-wallet.webp",
-  "/assets/photos/hero-wallet-640.webp"
+  "/src/assets/images/wapas_mila_3d_crest_1796968755428.jpg"
 ];
 
 self.addEventListener("install", event => {
@@ -55,8 +56,9 @@ self.addEventListener("fetch", event => {
       || url.hostname.includes("googleapis.com") || url.hostname.includes("gstatic.com")
       || url.hostname.includes("firebaseapp.com") || url.hostname.includes("firebaseio.com")) return;
 
-  // Never cache admin portal pages or scripts
-  if (url.pathname === "/admin.html" || url.pathname === "/admin-portal" || url.pathname === "/staff-portal"
+  // Never cache private admin portal pages or scripts
+  if (url.pathname === "/wm-ops-7x9k" || url.pathname === "/wm-ops-7x9k.html"
+      || url.pathname === "/admin.html" || url.pathname === "/admin-portal" || url.pathname === "/staff-portal"
       || url.pathname === "/admin.js" || url.pathname === "/admin-extras.js") return;
 
   // Network-first for HTML navigations and app scripts/styles so updates apply immediately without stale auth flows

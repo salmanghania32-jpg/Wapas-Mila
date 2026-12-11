@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="View a public Wapas Mila lost or found item report.">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2E7D32">
 <title>Item details - Wapas Mila</title>
@@ -47,9 +47,22 @@
   </div>
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
 </footer>
+<dialog id="postReportDialog" aria-labelledby="postReportTitle">
+  <form id="postReportForm">
+    <h3 id="postReportTitle" style="margin-top:0">Report This Item</h3>
+    <p class="hint">Describe why this item report should be reviewed by moderation (5+ characters).</p>
+    <div class="field"><label for="postReportReason">Reason</label><textarea id="postReportReason" rows="3" maxlength="400" required placeholder="Describe the issue clearly..."></textarea></div>
+    <div id="postReportMsg" class="alert" hidden></div>
+    <div class="acts" style="justify-content:flex-end">
+      <button class="btn btn-outline btn-sm" id="postReportCancel" type="button">Cancel</button>
+      <button class="btn btn-sm btn-warn" id="postReportSubmit" type="submit">Submit Report</button>
+    </div>
+  </form>
+</dialog>
+
 <script type="module" src="app.js"></script>
-<script type="module" src="post.js"></script>
-<script src="site.js?v=2" defer></script>
+<script type="module" src="post.js?v=2"></script>
+<script src="site.js?v=4" defer></script>
 <script type="module" src="pwa.js"></script>
 </body>
 </html>

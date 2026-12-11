@@ -1,13 +1,17 @@
 // Pending-approval workspace controller. Shows account verification status, registration details,
 // 4-step progress tracker, review requests + follow-ups, admin replies, and account notifications.
-import { auth, API_BASE } from "./firebase-config.js";
+import { auth, db, API_BASE } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import * as A from "./auth.js";
 import "./pwa.js";
 
 const $ = selector => document.querySelector(selector);
 const isPreview = new URLSearchParams(location.search).get("preview") === "1";
 let currentUser = null;
+let pendingDocUnsub = null;
+let emailPollTimer = null;
+let shiftingToAccount = false;
 
 const previewState = {
   profile: {
@@ -292,9 +296,68 @@ function showAccountStatus(profile, account = {}) {
     : "Your account is suspended. Please contact support if you believe this is a mistake.", "error");
 }
 
+async function handleApprovedTransition() {
+  if (shiftingToAccount) return;
+  shiftingToAccount = true;
+  if (pendingDocUnsub) { pendingDocUnsub(); pendingDocUnsub = null; }
+  if (emailPollTimer) { clearInterval(emailPollTimer); emailPollTimer = null; }
+  const badge = $("#statusBadge");
+  if (badge) {
+    badge.textContent = "Approved — Opening My Account";
+    badge.className = "pending-badge done";
+  }
+  if ($("#stepAdmin")) $("#stepAdmin").className = "pending-step done";
+  if ($("#stepDone")) {
+    $("#stepDone").className = "pending-step done";
+    const doneSub = $("#stepDone small");
+    if (doneSub) doneSub.textContent = "Unlocked! Shifting...";
+  }
+  if ($("#liveSyncNote")) $("#liveSyncNote").hidden = true;
+  say("Account approved by Admin! Shifting you to My Account automatically...", "success");
+  try {
+    await currentUser.reload();
+    await currentUser.getIdToken(true);
+  } catch { /* proceed with verified flag below */ }
+  const target = currentUser.emailVerified ? "workspace.html" : "profile.html";
+  setTimeout(() => { location.replace(target); }, 550);
+}
+
+function stopWatchers() {
+  if (pendingDocUnsub) { pendingDocUnsub(); pendingDocUnsub = null; }
+  if (emailPollTimer) { clearInterval(emailPollTimer); emailPollTimer = null; }
+}
+
+function watchPendingProfile(user) {
+  if (isPreview || !user || pendingDocUnsub) return;
+  pendingDocUnsub = onSnapshot(doc(db, "users", user.uid), snap => {
+    if (!snap.exists()) return;
+    const data = snap.data();
+    if (data?.status === "APPROVED") {
+      handleApprovedTransition();
+    } else if (data?.status === "REJECTED" || data?.status === "BLOCKED") {
+      stopWatchers();
+      load().catch(() => {});
+    }
+  }, () => { /* keep working silently even if snapshot temporarily drops */ });
+
+  if (!emailPollTimer) {
+    emailPollTimer = setInterval(async () => {
+      if (document.hidden || !currentUser || shiftingToAccount) return;
+      try {
+        const wasVerified = currentUser.emailVerified;
+        await currentUser.reload();
+        if (!wasVerified && currentUser.emailVerified) {
+          $("#verifyNote").hidden = true;
+          updateProgress({ status: "PENDING" });
+        }
+      } catch { /* ignore background poll error */ }
+    }, 10000);
+  }
+}
+
 async function load() {
   const profile = isPreview ? previewState.profile : await A.getProfile(currentUser.uid);
-  if (!profile) { location.href = "signup.html?complete=1"; return; }
+  if (!profile) { location.replace("signup.html?complete=1"); return; }
   let data = null;
   try {
     data = await api("/account/status");
@@ -302,17 +365,19 @@ async function load() {
     data = null;
   }
   if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
+    stopWatchers();
     showAccountStatus(profile, data?.account || {});
     renderNotifications(data?.notifications || []);
     return;
   }
   if (profile.status === "APPROVED") {
-    location.href = currentUser.emailVerified ? "workspace.html" : "profile.html";
+    await handleApprovedTransition();
     return;
   }
   const account = data?.account || {};
   $("#loading").hidden = true;
   $("#pendingBox").hidden = false;
+  if ($("#liveSyncNote") && !isPreview) $("#liveSyncNote").hidden = false;
   $("#statusBadge").textContent = account.infoRequested ? "Additional Info Requested" : "Pending Approval";
   $("#statusBadge").className = `pending-badge${account.infoRequested ? " warn" : ""}`;
   $("#factStatus").textContent = account.infoRequested ? "Pending Approval (Info Requested)" : "Pending Approval";
@@ -487,8 +552,9 @@ if (isPreview) {
   load().catch(() => { $("#loading").textContent = "Could not load preview."; });
 } else {
   onAuthStateChanged(auth, async user => {
-    if (!user) { location.href = "login.html"; return; }
+    if (!user) { stopWatchers(); location.replace("login.html"); return; }
     currentUser = user;
+    watchPendingProfile(user);
     try { await load(); }
     catch { $("#loading").textContent = "Could not load your account. Please refresh the page."; }
   });

@@ -3,7 +3,8 @@ import { auth, configured } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import * as A from "./auth.js";
-import { COUNTRY, PROVINCES } from "./cities.js";
+import { COUNTRY } from "./cities.js";
+import { WELCOME_PHOTOS, getDailyWelcomeIndex, getDailyWelcomePhoto } from "./welcome-photos.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -14,8 +15,17 @@ const $ = (s, r = document) => r.querySelector(s);
 function notice(el, msg, type = "info") { if (!el) return; el.className = "alert alert-" + type; el.textContent = msg; el.hidden = false; }
 function busy(btn, on, text) {
   if (!btn) return;
-  if (on) { btn.dataset.label = btn.textContent; btn.textContent = text || "Please wait..."; btn.disabled = true; }
-  else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; }
+  if (on) {
+    if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+    btn.textContent = text || "Please wait...";
+    btn.disabled = true;
+  } else {
+    if (btn.dataset.label) {
+      btn.textContent = btn.dataset.label;
+      delete btn.dataset.label;
+    }
+    btn.disabled = false;
+  }
 }
 function option(value, text, disabled = false) {
   const o = document.createElement("option"); o.value = value; o.textContent = text; o.disabled = disabled; return o;
@@ -85,14 +95,14 @@ function updateHomeAuthViews(user, profile, isAdm) {
   let primaryHref = "pending.html";
   let primaryLabel = "Open Approval Status";
 
-  if (isAdm) {
-    title = "Administrator Account";
-    subtitle = `${user.email || ADMIN_EMAIL} · Admin Control Panel`;
+  if (isAdm && !profile) {
+    title = "Signed in";
+    subtitle = user.email || "";
     badgeClass = "badge-APPROVED";
-    badgeLabel = "ADMIN";
-    primaryHref = "admin-portal";
-    primaryLabel = "Open Operations Portal";
-    if (sideLogin) { sideLogin.href = "admin-portal"; sideLogin.querySelector("span").textContent = "Operations Portal"; }
+    badgeLabel = "VERIFIED";
+    primaryHref = "lost-found.html";
+    primaryLabel = "Browse Lost & Found";
+    if (sideLogin) { sideLogin.href = "lost-found.html"; sideLogin.querySelector("span").textContent = "Browse Board"; }
     if (sideSignup) sideSignup.hidden = true;
   } else if (!profile) {
     title = "Complete Your Registration";
@@ -109,12 +119,12 @@ function updateHomeAuthViews(user, profile, isAdm) {
     badgeClass = "badge-APPROVED";
     badgeLabel = "APPROVED";
     primaryHref = "workspace.html";
-    primaryLabel = "Open Member Workspace";
-    if (sideLogin) { sideLogin.href = "workspace.html"; sideLogin.querySelector("span").textContent = "Member Workspace"; }
-    if (sideSignup) { sideSignup.hidden = false; sideSignup.href = "workspace.html#account"; sideSignup.querySelector("span").textContent = "My Account"; }
+    primaryLabel = "My Account";
+    if (sideLogin) { sideLogin.href = "workspace.html"; sideLogin.querySelector("span").textContent = "My Account"; }
+    if (sideSignup) { sideSignup.hidden = true; }
   } else if (profile.status === "APPROVED") {
     title = `Verify Your Email, ${profile.fullName || "Member"}`;
-    subtitle = "Your account is approved. Confirm your email address to unlock Member Workspace.";
+    subtitle = "Your account is approved. Confirm your email address to unlock your account.";
     badgeClass = "badge-PENDING";
     badgeLabel = "VERIFY EMAIL";
     primaryHref = "profile.html";
@@ -206,6 +216,8 @@ function buildNav(user) {
   if (!user) {
     currentAuthProfile = null;
     currentIsAdmin = false;
+    try { localStorage.removeItem("wm_user_first_name"); } catch { /* ignore */ }
+    window.WapasMilaIntro?.setName?.("");
     if (page === "home") updateHomeAuthViews(null, null, false);
     return;
   }
@@ -216,6 +228,11 @@ function buildNav(user) {
       || (user.emailVerified && String(user.email || "").toLowerCase() === ADMIN_EMAIL);
     currentAuthProfile = p;
     currentIsAdmin = isAdm;
+    const displayWho = p?.fullName || user.displayName || "";
+    try {
+      if (displayWho) localStorage.setItem("wm_user_first_name", displayWho);
+    } catch { /* ignore */ }
+    window.WapasMilaIntro?.setName?.(displayWho);
     if (error && !isAdm) {
       if (page === "home") updateHomeAuthViews(user, null, false);
       return;
@@ -223,17 +240,15 @@ function buildNav(user) {
     if (nav) {
       const dashLink = nav.querySelector('a[href="profile.html"]');
       if (dashLink) {
-        if (isAdm) {
-          dashLink.textContent = "Operations";
-          dashLink.href = "admin-portal";
-        } else if (p && p.status === "APPROVED" && user.emailVerified) {
-          dashLink.textContent = "Member Workspace";
+        if (p && p.status === "APPROVED" && user.emailVerified) {
+          dashLink.textContent = "My Account";
           dashLink.href = "workspace.html";
-          const acc = document.createElement("a"); acc.textContent = "My Account"; acc.href = "workspace.html#account";
-          nav.insertBefore(acc, nav.querySelector(".btn") || null);
         } else if (p && p.status === "PENDING") {
           dashLink.textContent = "Approval Status";
           dashLink.href = "pending.html";
+        } else if (isAdm) {
+          dashLink.textContent = "Browse Board";
+          dashLink.href = "lost-found.html";
         }
       }
     }
@@ -278,28 +293,31 @@ function safeNextTarget(raw) {
 }
 async function afterLogin(user, msgEl) {
   const { profile, error } = await fetchProfileSafe(user.uid);
-  if (String(user.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(user, profile)) {
-    location.href = "admin-portal";
-    return;
-  }
   if (error) {
     notice(msgEl, A.friendlyError(error), "error");
     return;
   }
-  if (!profile) { location.href = "signup.html?complete=1"; return; }
+  if (!profile) {
+    if (String(user.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(user, null)) {
+      location.replace("index.html");
+      return;
+    }
+    location.replace("signup.html?complete=1");
+    return;
+  }
   if (profile.status === "BLOCKED" || profile.status === "REJECTED") {
     const detail = profile.rejectionReason ? ` Reason: ${profile.rejectionReason}` : "";
     notice(msgEl, `${A.STATUS_MESSAGES[profile.status]}${detail}`, "error");
     await A.logout();
     return;
   }
-  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+  if (profile.status === "PENDING") { location.replace("pending.html"); return; }
   const nextTarget = safeNextTarget(new URLSearchParams(location.search).get("next"));
   if (profile.status === "APPROVED" && user.emailVerified) {
-    location.href = nextTarget || "workspace.html";
+    location.replace(nextTarget || "workspace.html");
     return;
   }
-  location.href = "profile.html";
+  location.replace("profile.html");
 }
 let authBusy = false;
 async function googleLogin(msgEl, btn) {
@@ -321,29 +339,105 @@ async function googleLogin(msgEl, btn) {
 // =====================================================================
 // HOME
 // =====================================================================
-function renderShowcaseCards(container, items, { emptyText, isReturn = false }) {
+const DEMO_RECENT_ITEMS = [
+  {
+    id: "demo-wallet", isDemo: true, postType: "FOUND", category: "Wallet",
+    title: "Demo: Brown Leather Wallet & Cardholder",
+    description: "Found near Liberty Market bench. Private chat checks owner card clues safely before daytime handover.",
+    cityName: "Lahore", province: "Punjab", eventDate: "Sample Listing",
+    thumb: "assets/photos/hero-wallet-640.webp",
+    thumbAlt: "Sample brown leather wallet showcase photo"
+  },
+  {
+    id: "demo-keys", isDemo: true, postType: "LOST", category: "Keys",
+    title: "Demo: House & Car Keys on Green Key Tag",
+    description: "Misplaced near F-9 Park walking track. Finder receives instant match alerts for matching key descriptions.",
+    cityName: "Islamabad", province: "ICT", eventDate: "Sample Listing",
+    thumb: "assets/photos/lost-keys-640.webp",
+    thumbAlt: "Sample silver keys with green leather key tag showcase photo"
+  },
+  {
+    id: "demo-phone", isDemo: true, postType: "FOUND", category: "Mobile",
+    title: "Demo: Smartphone Found on Park Bench",
+    description: "Owner verifies lockscreen wallpaper and device clues privately in-app before pickup — zero phone numbers exposed.",
+    cityName: "Karachi", province: "Sindh", eventDate: "Sample Listing",
+    thumb: "assets/photos/found-smartphone-640.webp",
+    thumbAlt: "Sample found smartphone showcase photo"
+  }
+];
+
+const DEMO_RETURN_STORIES = [
+  {
+    id: "demo-return-1", isDemo: true, category: "Wallet",
+    title: "Demo Return: Leather Wallet Reunited in Lahore",
+    description: "Owner confirmed bank card initials in private chat and safely collected the wallet at Liberty Roundabout.",
+    cityName: "Lahore", province: "Punjab", eventDate: "Sample Verified Return",
+    thumb: "assets/photos/returning-wallet-640.webp",
+    thumbAlt: "Sample safe daytime wallet return showcase photo"
+  },
+  {
+    id: "demo-return-2", isDemo: true, category: "Bag",
+    title: "Demo Return: Student Tote & Notebooks Returned",
+    description: "Returned inside campus courtyard with full Admin moderation & 1 Hero Star awarded to the helper.",
+    cityName: "Islamabad", province: "ICT", eventDate: "Sample Verified Return",
+    thumb: "assets/photos/community-help-640.webp",
+    thumbAlt: "Sample community bag handover showcase photo"
+  },
+  {
+    id: "demo-return-3", isDemo: true, category: "Backpack",
+    title: "Demo Return: Study Backpack & Charger Recovered",
+    description: "Smart city & category alerts matched the lost post within hours for a safe public handover.",
+    cityName: "Karachi", province: "Sindh", eventDate: "Sample Verified Return",
+    thumb: "assets/photos/personal-bag-640.webp",
+    thumbAlt: "Sample returned backpack and study items showcase photo"
+  }
+];
+
+function renderShowcaseCards(container, items, { emptyText, isReturn = false, demoFallback = [] }) {
   if (!container) return;
   container.replaceChildren();
-  if (!Array.isArray(items) || !items.length) {
+  const list = Array.isArray(items) && items.length ? items : demoFallback;
+  if (!list.length) {
     const empty = document.createElement("div");
     empty.className = "showcase-empty";
     empty.textContent = emptyText;
     container.appendChild(empty);
     return;
   }
-  const sorted = [...items].sort((a, b) => {
+  const sorted = [...list].sort((a, b) => {
     const aTs = isReturn ? (a.verifiedAt || 0) : (a.publishedAt || 0);
     const bTs = isReturn ? (b.verifiedAt || 0) : (b.publishedAt || 0);
     return bTs - aTs;
   });
   sorted.forEach(item => {
     const card = document.createElement("article");
-    card.className = "showcase-card";
+    card.className = `showcase-card${item.isDemo ? " is-demo" : ""}`;
+
+    if (item.thumb) {
+      const media = document.createElement("div");
+      media.className = "showcase-media";
+      const img = document.createElement("img");
+      img.src = item.thumb;
+      img.alt = item.thumbAlt || item.title || "Community showcase photo";
+      img.loading = "lazy";
+      img.decoding = "async";
+      media.appendChild(img);
+      if (item.isDemo) {
+        const tag = document.createElement("span");
+        tag.className = "showcase-demo-pill";
+        tag.textContent = isReturn ? "Sample Story" : "Demo Example";
+        media.appendChild(tag);
+      }
+      card.appendChild(media);
+    }
+
     const top = document.createElement("div");
     top.className = "showcase-card-top";
     const badge = document.createElement("span");
     badge.className = `showcase-badge ${isReturn ? "returned" : String(item.postType || "").toLowerCase()}`;
-    badge.textContent = isReturn ? "RETURNED VERIFIED" : (item.postType === "FOUND" ? "FOUND" : "LOST");
+    badge.textContent = isReturn
+      ? (item.isDemo ? "DEMO RETURN" : "RETURNED VERIFIED")
+      : (item.isDemo ? `DEMO ${item.postType || "LISTING"}` : (item.postType === "FOUND" ? "FOUND" : "LOST"));
     const cat = document.createElement("span");
     cat.className = "showcase-cat";
     cat.textContent = item.category || "Item";
@@ -352,7 +446,7 @@ function renderShowcaseCards(container, items, { emptyText, isReturn = false }) 
     const h3 = document.createElement("h3");
     h3.textContent = item.title || "Lost & Found Item";
     const desc = document.createElement("p");
-    desc.textContent = isReturn
+    desc.textContent = (isReturn && !item.isDemo)
       ? `Reunited in ${item.cityName || "Pakistan"}${item.province ? ", " + item.province : ""}.`
       : (item.description || item.approximateLocation || "Community listing");
     const meta = document.createElement("div");
@@ -365,7 +459,14 @@ function renderShowcaseCards(container, items, { emptyText, isReturn = false }) 
     meta.append(loc, when);
 
     card.append(top, h3, desc, meta);
-    if (!isReturn && item.id) {
+    if (item.isDemo) {
+      const link = document.createElement("a");
+      link.className = "showcase-link";
+      link.href = isReturn ? "heroes.html" : `lost-found.html?category=${encodeURIComponent(item.category || "")}`;
+      link.dataset.requiresAuth = "1";
+      link.textContent = isReturn ? "Explore Hero Wall →" : "Try in Lost & Found Board →";
+      card.appendChild(link);
+    } else if (!isReturn && item.id) {
       const link = document.createElement("a");
       link.className = "showcase-link";
       link.href = `post.html?id=${encodeURIComponent(item.id)}`;
@@ -377,7 +478,124 @@ function renderShowcaseCards(container, items, { emptyText, isReturn = false }) 
   });
 }
 
+function initDailyHeroShowcase() {
+  const img = $("#heroWelcomeImg");
+  const prevBtn = $("#heroPhotoPrev");
+  const nextBtn = $("#heroPhotoNext");
+  const dotsWrap = $("#heroPhotoDots");
+  const noteTitle = $("#heroNoteTitle");
+  const noteSubtitle = $("#heroNoteSubtitle");
+  const labelEl = $("#heroPhotoLabel");
+  const captionEl = $("#heroPhotoCaption");
+  const showcaseEl = $("#heroShowcase");
+  if (!img || !WELCOME_PHOTOS.length) return;
+
+  let activeIndex = getDailyWelcomeIndex();
+  const dailyIndex = activeIndex;
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  const renderDots = () => {
+    if (!dotsWrap) return;
+    dotsWrap.replaceChildren();
+    WELCOME_PHOTOS.forEach((photo, idx) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = "hero-slide-dot";
+      dot.setAttribute("role", "tab");
+      dot.setAttribute("aria-selected", idx === activeIndex ? "true" : "false");
+      dot.setAttribute("aria-label", `Scene ${idx + 1}: ${photo.title}`);
+      dot.addEventListener("click", () => showScene(idx));
+      dotsWrap.appendChild(dot);
+    });
+  };
+
+  let swapTimer = null;
+  const showScene = (idx, immediate = false) => {
+    activeIndex = ((idx % WELCOME_PHOTOS.length) + WELCOME_PHOTOS.length) % WELCOME_PHOTOS.length;
+    const item = WELCOME_PHOTOS[activeIndex];
+    if (dotsWrap) {
+      dotsWrap.querySelectorAll(".hero-slide-dot").forEach((dot, i) => {
+        dot.setAttribute("aria-selected", i === activeIndex ? "true" : "false");
+      });
+    }
+    if (labelEl) {
+      labelEl.textContent = activeIndex === dailyIndex
+        ? "Today’s Welcome Scene"
+        : `Welcome Scene ${activeIndex + 1} of ${WELCOME_PHOTOS.length}`;
+    }
+    if (noteTitle) noteTitle.textContent = item.title;
+    if (noteSubtitle) noteSubtitle.textContent = item.subtitle;
+    if (captionEl) captionEl.textContent = `Demo Spotlight: ${item.title} — ${item.subtitle}.`;
+
+    if (immediate || reducedMotion) {
+      img.src = item.src;
+      img.alt = item.alt;
+      return;
+    }
+    clearTimeout(swapTimer);
+    img.classList.add("is-fading");
+    swapTimer = setTimeout(() => {
+      img.src = item.src;
+      img.alt = item.alt;
+      requestAnimationFrame(() => img.classList.remove("is-fading"));
+    }, 170);
+  };
+
+  renderDots();
+  showScene(activeIndex, true);
+
+  prevBtn?.addEventListener("click", () => showScene(activeIndex - 1));
+  nextBtn?.addEventListener("click", () => showScene(activeIndex + 1));
+
+  if (!reducedMotion) {
+    let paused = false;
+    showcaseEl?.addEventListener("mouseenter", () => { paused = true; });
+    showcaseEl?.addEventListener("mouseleave", () => { paused = false; });
+    showcaseEl?.addEventListener("focusin", () => { paused = true; });
+    showcaseEl?.addEventListener("focusout", () => { paused = false; });
+    setInterval(() => {
+      if (!paused && !document.hidden) showScene(activeIndex + 1);
+    }, 6500);
+  }
+}
+
+function initDailyAuthPhoto() {
+  const img = $("#authWelcomeImg");
+  if (!img) return;
+  const daily = getDailyWelcomePhoto();
+  const titleEl = $("#authPhotoTitle");
+  const subtitleEl = $("#authPhotoSubtitle");
+  img.src = daily.src;
+  img.alt = daily.alt;
+  if (titleEl) titleEl.textContent = daily.title;
+  if (subtitleEl) subtitleEl.textContent = daily.subtitle;
+}
+
+function initScrollReveal() {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || !("IntersectionObserver" in window)) return;
+  const targets = document.querySelectorAll(".step-card, .feature-card, .item-card, .split");
+  if (!targets.length) return;
+  document.documentElement.classList.add("reveal-ready");
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("is-revealed");
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: "0px 0px -24px 0px" });
+
+  targets.forEach(el => {
+    el.setAttribute("data-reveal", "1");
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight * 0.92) el.classList.add("is-revealed");
+    else io.observe(el);
+  });
+}
+
 async function initHome() {
+  initDailyHeroShowcase();
+  initScrollReveal();
   const box = $("#cityList");
   const recentGrid = $("#recentItemsGrid");
   const storiesGrid = $("#returnStoriesGrid");
@@ -386,55 +604,67 @@ async function initHome() {
   const renderCities = cities => {
     if (!box) return;
     box.replaceChildren();
-    if (!cities.length) {
-      box.textContent = "No city is open yet. Please check back soon.";
+    if (!Array.isArray(cities) || !cities.length) {
+      const note = document.createElement("p");
+      note.className = "empty-cities-note";
+      note.textContent = "No cities or universities added yet. Enabled locations will appear here once opened.";
+      box.appendChild(note);
       return;
     }
     cities.forEach(c => {
       const s = document.createElement("span");
       s.className = "chip";
-      s.textContent = `${c.name}, ${c.country || "Pakistan"}`;
+      const kindSuffix = c.kind && c.kind !== "City" ? ` · ${c.kind}` : "";
+      s.textContent = `${c.name}${kindSuffix}, ${c.country || "Pakistan"}`;
       box.appendChild(s);
     });
   };
 
   let showcase = null;
   try {
-    const r = await fetch("/api/home/showcase");
-    if (r.ok) showcase = await r.json();
-  } catch { /* fall back below */ }
+    const r = await A.withTimeout(fetch("/api/home/showcase"), 4500, "");
+    if (r && r.ok) showcase = await r.json();
+  } catch { /* fall back to direct Firestore check */ }
 
-  if (showcase) {
-    if (Array.isArray(showcase.cities) && showcase.cities.length) {
-      renderCities(showcase.cities);
-    } else if (showcase.unconfigured) {
-      if (box) box.textContent = "Cities load automatically once Firebase server credentials are configured.";
-    } else {
-      renderCities([]);
-    }
-    if (!showcase.unconfigured && showcase.stats && statsWrap) {
-      $("#statActivePosts").textContent = String(showcase.stats.activePosts ?? 0);
-      $("#statVerifiedReturns").textContent = String(showcase.stats.verifiedReturns ?? 0);
-      $("#statEnabledCities").textContent = String(showcase.stats.enabledCities ?? 0);
-      statsWrap.hidden = false;
-    }
-    renderShowcaseCards(recentGrid, showcase.recentItems || [], {
-      emptyText: "No public posts published yet. Sign in with an approved account to report a lost or found item."
-    });
-    renderShowcaseCards(storiesGrid, showcase.returnStories || [], {
-      emptyText: "Verified return stories will appear here automatically once items are confirmed returned.",
-      isReturn: true
-    });
+  let displayCities = [];
+  if (showcase && Array.isArray(showcase.cities) && showcase.cities.length) {
+    displayCities = showcase.cities;
   } else {
     try {
-      const cities = (await A.loadCities()).filter(c => c.enabled);
-      renderCities(cities);
-    } catch {
-      if (box) box.textContent = configured ? "Could not load cities right now. Please try again shortly." : "Waiting for Firebase setup.";
-    }
-    renderShowcaseCards(recentGrid, [], { emptyText: "No recent items to display right now. Approved members can search inside the Lost & Found board." });
-    renderShowcaseCards(storiesGrid, [], { emptyText: "Verified return stories will appear here automatically once confirmed by Admin.", isReturn: true });
+      const loaded = (await A.loadCities()).filter(c => c.enabled);
+      if (loaded.length) displayCities = loaded;
+    } catch { /* keep empty until Admin configures & enables locations */ }
   }
+  renderCities(displayCities);
+
+  if (statsWrap) {
+    if (showcase && !showcase.unconfigured && showcase.stats) {
+      $("#statActivePosts").textContent = String(showcase.stats.activePosts ?? 0);
+      $("#statLabelPosts").textContent = "Active Posts";
+      $("#statVerifiedReturns").textContent = String(showcase.stats.verifiedReturns ?? 0);
+      $("#statLabelReturns").textContent = "Verified Returns";
+      $("#statEnabledCities").textContent = String(showcase.stats.enabledCities ?? displayCities.length);
+      $("#statLabelCities").textContent = "Active Locations";
+    } else {
+      $("#statActivePosts").textContent = "Verified";
+      $("#statLabelPosts").textContent = "Member Approval";
+      $("#statVerifiedReturns").textContent = "100%";
+      $("#statLabelReturns").textContent = "Moderated Chat";
+      $("#statEnabledCities").textContent = String(displayCities.length);
+      $("#statLabelCities").textContent = "Active Locations";
+    }
+    statsWrap.hidden = false;
+  }
+
+  renderShowcaseCards(recentGrid, showcase?.recentItems || [], {
+    emptyText: "No public posts published yet. Sign in with an approved account to report a lost or found item.",
+    demoFallback: DEMO_RECENT_ITEMS
+  });
+  renderShowcaseCards(storiesGrid, showcase?.returnStories || [], {
+    emptyText: "Verified return stories will appear here automatically once items are confirmed returned.",
+    isReturn: true,
+    demoFallback: DEMO_RETURN_STORIES
+  });
 
   $("#googleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#googleBtn")));
   $("#heroGoogleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#heroGoogleBtn")));
@@ -514,10 +744,10 @@ async function initHome() {
       return;
     }
     const profile = await A.getProfile(user.uid).catch(() => null);
-    if (profile?.status === "PENDING") { location.href = "pending.html"; return; }
+    if (!profile) { location.href = "signup.html?complete=1"; return; }
+    if (profile.status === "PENDING") { location.href = "pending.html"; return; }
     if (!A.canAccess(user, profile)) {
-      notice($("#msg"), "Please log in with an approved, email-verified account to search posts.", "warn");
-      location.href = "login.html";
+      location.href = "profile.html";
       return;
     }
     const term = $("#homeSearch")?.value.trim() || "";
@@ -534,11 +764,13 @@ async function initHome() {
 // SIGNUP (also used for "complete your profile" after Google login)
 // =====================================================================
 async function initSignup() {
+  initDailyAuthPhoto();
   const form = $("#signupForm"), msg = $("#msg"), submit = $("#submitBtn");
   const completing = new URLSearchParams(location.search).get("complete") === "1";
   const countrySel = $("#country"), provSel = $("#province"), citySel = $("#city");
   let cities = [], settings = null, user = null;
   let bootstrapVerified = false, bootstrapError = null;
+  let signupInFlight = false;
   const cachedBootstrap = A.getSignupBootstrapCache();
   if (cachedBootstrap) {
     cities = cachedBootstrap.cities;
@@ -549,7 +781,7 @@ async function initSignup() {
 
   if (completing) {
     user = await authReady;
-    if (!user) { location.href = "login.html"; return; }
+    if (!user) { location.replace("login.html"); return; }
     const { profile: existingProfile, error } = await fetchProfileSafe(user.uid);
     if (error) {
       notice(msg, A.friendlyError(error), "error");
@@ -558,22 +790,22 @@ async function initSignup() {
     if (existingProfile) { await afterLogin(user, msg); return; }
     document.querySelectorAll(".pw-only").forEach(e => e.remove());
     $("#pageTitle").textContent = "Complete your profile";
-    $("#pageSub").textContent = "Signed in with Google. Please add the remaining details to finish registration.";
+    $("#pageSub").textContent = "Signed in with Google. Add your mobile number, city & photo to enter your Pending Approval page.";
     $("#email").value = user.email || ""; $("#email").readOnly = true;
     $("#fullName").value = user.displayName || "";
     $("#googleBlock").remove();
-    submit.textContent = "Finish registration";
+    submit.textContent = "Finish & Go to Pending Page →";
   } else {
     $("#googleBtn")?.addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
     authReady.then(async signedIn => {
-      if (!signedIn) return;
+      if (!signedIn || signupInFlight) return;
       const { profile: existingProfile, error } = await fetchProfileSafe(signedIn.uid);
       if (error) {
         notice(msg, A.friendlyError(error), "error");
         return;
       }
       if (!existingProfile && !(await isAdminAccount(signedIn, null))) {
-        location.href = "signup.html?complete=1";
+        location.replace("signup.html?complete=1");
       } else if (existingProfile) {
         await afterLogin(signedIn, msg);
       }
@@ -582,23 +814,39 @@ async function initSignup() {
 
   function fillCities(preferredCity = citySel.value) {
     const available = cities.filter(c => c.country === countrySel.value && c.province === provSel.value)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    citySel.replaceChildren(option("", "Select city"));
-    available.forEach(c => citySel.appendChild(option(c.id, c.enabled ? c.name : `${c.name} (not available yet)`, !c.enabled)));
+      .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
+    if (!available.length) {
+      citySel.replaceChildren(option("", "No cities or universities added yet", true));
+      return;
+    }
+    citySel.replaceChildren(option("", "Select city or university"));
+    available.forEach(c => {
+      const kindSuffix = c.kind && c.kind !== "City" ? ` (${c.kind})` : "";
+      const label = c.enabled ? `${c.name}${kindSuffix}` : `${c.name}${kindSuffix} (not available yet)`;
+      citySel.appendChild(option(c.id, label, !c.enabled));
+    });
     if (available.some(c => c.enabled && c.id === preferredCity)) citySel.value = preferredCity;
   }
   function fillProvinces(preferredProvince = provSel.value, preferredCity = citySel.value) {
     const inCountry = cities.filter(c => c.country === countrySel.value);
-    const provinces = [...new Set(inCountry.map(c => c.province))];
-    const list = provinces.length ? provinces : (countrySel.value === COUNTRY ? PROVINCES : []);
-    provSel.replaceChildren(option("", "Select province"));
-    list.forEach(p => provSel.appendChild(option(p, p)));
-    if (list.includes(preferredProvince)) provSel.value = preferredProvince;
+    const provinces = [...new Set(inCountry.map(c => c.province))].sort((a, b) => a.localeCompare(b));
+    if (!provinces.length) {
+      provSel.replaceChildren(option("", "No locations opened by Admin yet", true));
+      fillCities("");
+      return;
+    }
+    provSel.replaceChildren(option("", "Select province / region"));
+    provinces.forEach(p => provSel.appendChild(option(p, p)));
+    if (provinces.includes(preferredProvince)) provSel.value = preferredProvince;
+    else {
+      const firstEnabled = inCountry.find(c => c.enabled);
+      if (firstEnabled) provSel.value = firstEnabled.province;
+    }
     fillCities(preferredCity);
   }
   function applyBootstrap(data) {
     const selection = { country: countrySel.value, province: provSel.value, city: citySel.value };
-    cities = data.cities;
+    cities = Array.isArray(data.cities) ? data.cities : [];
     settings = data.settings;
     const openCountries = Object.entries(settings?.countries || { [COUNTRY]: true })
       .filter(([, enabled]) => enabled).map(([name]) => name);
@@ -606,6 +854,13 @@ async function initSignup() {
     countrySel.replaceChildren(...countries.map(country => option(country, country)));
     countrySel.value = countries.includes(selection.country) ? selection.country : countries[0];
     fillProvinces(selection.province, selection.city);
+    const hint = $("#signupCityHint");
+    const hasEnabled = cities.some(c => c.enabled);
+    if (hint) {
+      hint.textContent = hasEnabled
+        ? "Only currently enabled cities & universities can be selected."
+        : "No cities or universities have been enabled yet. Please check back once locations are opened.";
+    }
     submit.disabled = settings?.registrationOpen === false;
     if (submit.disabled) notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
   }
@@ -647,56 +902,83 @@ async function initSignup() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, { once: true });
 
-  const pw = $("#password"), bar = $("#meterBar"), pwHint = $("#pwHint");
+  const pw = $("#password"), bar = $("#meterBar"), pwHint = $("#pwHint"), confirmEl = $("#confirm"), confirmHint = $("#confirmHint");
+  const updateConfirmHint = () => {
+    if (!confirmHint || !confirmEl || !pw) return;
+    if (!confirmEl.value) { confirmHint.textContent = "Must match your password."; confirmHint.style.color = ""; return; }
+    const matched = pw.value === confirmEl.value;
+    confirmHint.textContent = matched ? "Passwords match" : "Passwords do not match yet";
+    confirmHint.style.color = matched ? "#15803D" : "#B91C1C";
+  };
   pw?.addEventListener("input", () => {
     const s = A.passwordScore(pw.value);
     bar.style.width = (s / 5 * 100) + "%";
     bar.style.background = s <= 2 ? "#c62828" : s <= 3 ? "#ef6c00" : "#2E7D32";
     const issues = A.passwordIssues(pw.value);
     pwHint.textContent = issues.length ? "Needs: " + issues.join(", ") : "Strong password";
+    updateConfirmHint();
+  });
+  confirmEl?.addEventListener("input", updateConfirmHint);
+
+  const mobileEl = $("#mobile"), mobileHint = $("#mobileHint");
+  mobileEl?.addEventListener("input", () => {
+    if (!mobileHint) return;
+    if (!mobileEl.value.trim()) { mobileHint.textContent = "Pakistani mobile number only."; mobileHint.style.color = ""; return; }
+    const ok = Boolean(A.normalizePkMobile(mobileEl.value));
+    mobileHint.textContent = ok ? "Valid Pakistani mobile number" : "Use format 0300 1234567 or +92 300 1234567";
+    mobileHint.style.color = ok ? "#15803D" : "#B45309";
   });
 
   form.addEventListener("submit", async e => {
     e.preventDefault();
+    if (signupInFlight) return;
     msg.hidden = true;
-    if (!bootstrapVerified && !bootstrapError) {
-      busy(submit, true, "Checking registration...");
-      await bootstrapPromise;
-      busy(submit, false);
-    }
-    if (bootstrapError) {
-      return notice(msg, "Could not verify the current city list and registration status. Please refresh and try again.", "error");
-    }
-    if (settings?.registrationOpen === false) {
-      submit.disabled = true;
-      return notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
-    }
+
     const fullName = $("#fullName").value.replace(/\s+/g, " ").trim();
     const email = $("#email").value.trim();
     const mobile = A.normalizePkMobile($("#mobile").value);
     const cityId = citySel.value;
-    const city = cities.find(c => c.id === cityId);
     const photoFile = photoInput.files[0];
-    const errors = [];
-    if (fullName.length < 3) errors.push("Enter your full name.");
-    if (!A.isEmail(email)) errors.push("Enter a valid email address.");
-    if (!mobile) errors.push("Enter a valid Pakistani mobile number, e.g. 0300 1234567.");
-    if (!provSel.value) errors.push("Select your province.");
-    if (!city) errors.push("Select your city.");
-    else if (!city.enabled) errors.push("This city is not available yet. Please choose an available city.");
-    if (!photoFile) errors.push("Choose a profile photo.");
-    else if (!["image/jpeg", "image/png", "image/webp"].includes(photoFile.type)) errors.push("Choose a JPG, PNG or WebP profile photo.");
-    else if (photoFile.size > 10 * 1024 * 1024) errors.push("The profile photo must be 10 MB or smaller.");
+
+    const earlyErrors = [];
+    if (fullName.length < 3) earlyErrors.push("Enter your full name.");
+    if (!A.isEmail(email)) earlyErrors.push("Enter a valid email address.");
+    if (!mobile) earlyErrors.push("Enter a valid Pakistani mobile number, e.g. 0300 1234567.");
+    if (!provSel.value) earlyErrors.push("Select your province.");
+    if (!cityId) earlyErrors.push("Select your city.");
+    if (!photoFile) earlyErrors.push("Choose a profile photo.");
+    else if (!["image/jpeg", "image/png", "image/webp"].includes(photoFile.type)) earlyErrors.push("Choose a JPG, PNG or WebP profile photo.");
+    else if (photoFile.size > 10 * 1024 * 1024) earlyErrors.push("The profile photo must be 10 MB or smaller.");
     if (!completing) {
       const issues = A.passwordIssues(pw.value);
-      if (issues.length) errors.push("Password needs: " + issues.join(", ") + ".");
-      if (pw.value !== $("#confirm").value) errors.push("Passwords do not match.");
+      if (issues.length) earlyErrors.push("Password needs: " + issues.join(", ") + ".");
+      if (pw.value !== $("#confirm").value) earlyErrors.push("Passwords do not match.");
     }
-    if (errors.length) return notice(msg, errors.join(" "), "error");
+    if (earlyErrors.length) return notice(msg, earlyErrors.join(" "), "error");
 
-    const data = { fullName, mobile, country: countrySel.value, province: provSel.value, cityId, cityName: city.name };
+    signupInFlight = true;
     try {
-      busy(submit, true, "Creating account...");
+      if (!bootstrapVerified && !bootstrapError) {
+        busy(submit, true, "Verifying city availability...");
+        await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 4500))]);
+      }
+      if (bootstrapError && !cities.length) {
+        busy(submit, false);
+        return notice(msg, A.friendlyError(bootstrapError), "error");
+      }
+      if (settings?.registrationOpen === false) {
+        submit.disabled = true;
+        busy(submit, false);
+        return notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
+      }
+      const city = cities.find(c => c.id === citySel.value);
+      if (!city || !city.enabled) {
+        busy(submit, false);
+        return notice(msg, "This city is not available yet. Please choose an enabled city.", "error");
+      }
+
+      const data = { fullName, mobile, country: countrySel.value, province: provSel.value, cityId: city.id, cityName: city.name };
+      busy(submit, true, "Creating your account...");
       if (completing) {
         const photoPath = await A.uploadProfilePhoto(user, photoFile);
         try {
@@ -707,21 +989,17 @@ async function initSignup() {
           });
           throw error;
         }
-        location.href = "pending.html";
       } else {
         await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
-        notice(msg, "Account created! We sent a verification link to your email (check Spam too). Redirecting to approval status...", "success");
-        const statusLink = document.createElement("a");
-        statusLink.href = "pending.html";
-        statusLink.textContent = " Open Approval Status →";
-        statusLink.style.fontWeight = "700";
-        msg.appendChild(statusLink);
-        form.querySelectorAll("input,select,button").forEach(x => (x.disabled = true));
-        setTimeout(() => (location.href = "pending.html"), 1800);
       }
+      notice(msg, "Account created! Opening your Pending Approval page...", "success");
+      submit.textContent = "Opening Pending Page...";
+      location.replace("pending.html");
     } catch (err) {
       notice(msg, A.friendlyError(err), "error");
       busy(submit, false);
+    } finally {
+      signupInFlight = false;
     }
   });
 }
@@ -730,6 +1008,7 @@ async function initSignup() {
 // LOGIN
 // =====================================================================
 async function initLogin() {
+  initDailyAuthPhoto();
   const form = $("#loginForm"), msg = $("#msg"), btn = $("#submitBtn");
   const q = new URLSearchParams(location.search);
   if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
@@ -743,32 +1022,37 @@ async function initLogin() {
     const email = $("#email").value.trim(), password = $("#password").value;
     if (!A.isEmail(email) || !password) return notice(msg, "Enter a valid email address and password.", "error");
     authBusy = true;
-    try { busy(btn, true, "Logging in..."); const u = await A.loginWithEmail(email, password); await afterLogin(u, msg); }
+    try {
+      busy(btn, true, "Signing in...");
+      const u = await A.loginWithEmail(email, password);
+      busy(btn, true, "Opening your dashboard...");
+      await afterLogin(u, msg);
+    }
     catch (err) { notice(msg, A.friendlyError(err), "error"); }
     finally { authBusy = false; busy(btn, false); }
   });
   $("#googleBtn").addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
 
   authReady.then(async signedIn => {
-    if (!signedIn || q.get("blocked") || q.get("logout")) return;
+    if (!signedIn || authBusy || q.get("blocked") || q.get("logout")) return;
     const { profile: p, error } = await fetchProfileSafe(signedIn.uid);
-    if (String(signedIn.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(signedIn, p)) {
-      location.href = "admin-portal";
-      return;
-    }
     if (error) {
       notice(msg, A.friendlyError(error), "error");
       return;
     }
     if (!p) {
-      location.href = "signup.html?complete=1";
+      if (String(signedIn.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(signedIn, null)) {
+        location.replace("index.html");
+        return;
+      }
+      location.replace("signup.html?complete=1");
     } else if (p.status === "PENDING") {
-      location.href = "pending.html";
+      location.replace("pending.html");
     } else if (p.status === "APPROVED" && signedIn.emailVerified) {
       const nextTarget = safeNextTarget(q.get("next"));
-      location.href = nextTarget || "workspace.html";
+      location.replace(nextTarget || "workspace.html");
     } else {
-      location.href = "profile.html";
+      location.replace("profile.html");
     }
   });
 
@@ -868,7 +1152,24 @@ async function initProfile() {
       try { await A.resendVerification(user); notice($("#verifyMsg"), "Verification email sent. Check your inbox and Spam.", "success"); }
       catch (e) { notice($("#verifyMsg"), A.friendlyError(e), "error"); }
     };
-    $("#refreshBtn").onclick = async () => { await user.reload(); location.reload(); };
+    $("#refreshBtn").onclick = async () => {
+      await user.reload();
+      if (user.emailVerified && profile.status === "APPROVED") {
+        location.replace("workspace.html");
+      } else {
+        location.reload();
+      }
+    };
+    const verifyTimer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        await user.reload();
+        if (user.emailVerified && profile.status === "APPROVED") {
+          clearInterval(verifyTimer);
+          location.replace("workspace.html");
+        }
+      } catch { /* ignore background poll error */ }
+    }, 8000);
   }
 
   const hasMemberAccess = A.canAccess(user, profile);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2E7D32">
 <title>Login — Wapas Mila</title>
@@ -20,13 +20,18 @@
 <main class="page-wrap auth-layout">
   <aside class="auth-aside">
     <a href="index.html" class="auth-back">← Back to home</a>
-    <div class="auth-aside-content"><span class="eyebrow"><span class="eyebrow-dot"></span> Welcome back</span><h1>Good to have<br><em>you with us.</em></h1><p>Sign in to continue helping people reconnect with the things that matter.</p></div>
-    <div class="auth-aside-photo"><img class="photo" src="assets/photos/returning-wallet.webp" srcset="assets/photos/returning-wallet-640.webp 640w, assets/photos/returning-wallet.webp 1248w" sizes="(min-width:900px) 480px, 100vw" width="1248" height="832" alt="A lost wallet being handed back to its owner in a park" loading="lazy" decoding="async"><div class="auth-photo-label"><strong>Wapas Mila</strong><span>Khoi hui cheez, wapas mil jayegi!</span></div></div>
+    <div class="auth-aside-content"><span class="eyebrow">Welcome back</span><h1>Good to have<br><em>you with us.</em></h1><p>Sign in to continue helping people reconnect with the things that matter.</p></div>
+    <div class="auth-aside-photo"><img class="photo" id="authWelcomeImg" src="/src/assets/images/welcome_community_return_1796965645044.jpg" referrerpolicy="no-referrer" width="1280" height="720" alt="Two smiling community members in a sunlit Lahore park returning a leather satchel and keys" decoding="async"><div class="auth-photo-label"><strong id="authPhotoTitle">Wapas Mila</strong><span id="authPhotoSubtitle">Khoi hui cheez, wapas mil jayegi!</span></div></div>
     <div class="auth-aside-foot">A trusted community for meaningful returns.</div>
   </aside>
   <section class="card auth-card">
-    <div class="auth-card-heading"><span class="auth-kicker">YOUR ACCOUNT</span><h2>Welcome back</h2><p class="sub">Log in to your Wapas Mila account.</p></div>
-    <div id="msg" class="alert" hidden></div>
+    <div class="auth-card-heading"><span class="auth-kicker">YOUR ACCOUNT</span><h2>Welcome back</h2><p class="sub">Sign in fast with Google or Email. Approved members go straight to <strong>My Account</strong>.</p></div>
+    <ol class="auth-flow-steps" aria-label="Account routing flow">
+      <li class="is-active"><span>1</span><strong>Sign In</strong></li>
+      <li><span>2</span><strong>Pending Check</strong></li>
+      <li><span>3</span><strong>My Account</strong></li>
+    </ol>
+    <div id="msg" class="alert" hidden role="status"></div>
     <button class="btn btn-google btn-block" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Continue with Google</button>
     <div class="divider"><span>or continue with email</span></div>
     <form id="loginForm" novalidate>
@@ -51,7 +56,7 @@
   </div>
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Khoi hui cheez, wapas mil jayegi!</span></div>
 </footer>
-<script src="site.js?v=2" defer></script>
+<script src="site.js?v=4" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

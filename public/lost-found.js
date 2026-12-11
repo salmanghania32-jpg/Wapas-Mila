@@ -1,6 +1,7 @@
-import { auth, API_BASE, configured } from "./firebase-config.js";
+import { auth, API_BASE, configured, getFirebaseStorage } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getProfile, canAccess } from "./auth.js";
+import { ref, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+import { getProfile, canAccess, withTimeout, logout } from "./auth.js";
 import "./pwa.js";
 import "./i18n.js";
 import { histogramSimilarity } from "./photo-similarity.js";
@@ -8,6 +9,21 @@ import { coarseCoordinates, distanceKm } from "./geo.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null, profile = null, posts = [], nearbyPosition = null, photoResults = null;
+let previewObjectUrls = [];
+
+function clearPostPhotoPreview() {
+  previewObjectUrls.forEach(url => URL.revokeObjectURL(url));
+  previewObjectUrls = [];
+  const box = $("#postPhotoPreview");
+  const clearBtn = $("#postPhotosClear");
+  const hint = $("#postPhotoHint");
+  if (box) {
+    box.replaceChildren();
+    box.hidden = true;
+  }
+  if (clearBtn) clearBtn.hidden = true;
+  if (hint) hint.textContent = "Adding clear photos helps match items faster — optional, you can also submit without a photo.";
+}
 
 function notice(msg, type = "info") {
   const el = $("#lfMsg"); el.hidden = false; el.className = "alert alert-" + type; el.textContent = msg;
@@ -21,10 +37,14 @@ function featureNotice(message, type = "info") {
 async function api(path, method = "GET", body) {
   const headers = { "Content-Type": "application/json" };
   if (currentUser) headers.Authorization = "Bearer " + await currentUser.getIdToken();
-  const r = await fetch(API_BASE + "/api" + path, {
-    method, headers,
-    body: body ? JSON.stringify(body) : undefined
-  });
+  const r = await withTimeout(
+    fetch(API_BASE + "/api" + path, {
+      method, headers,
+      body: body ? JSON.stringify(body) : undefined
+    }),
+    15000,
+    "Request timed out. Check your connection and try again."
+  );
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || "Request failed");
   return data;
@@ -38,7 +58,13 @@ onAuthStateChanged(auth, async user => {
     location.href = "login.html?next=" + encodeURIComponent("lost-found.html" + location.search);
     return;
   }
-  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">Member Workspace</a><a href="chat.html">Chat</a>');
+  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">My Account</a><a href="chat.html">Chat</a>');
+  const outBtn = document.createElement("button");
+  outBtn.type = "button";
+  outBtn.className = "btn btn-outline btn-sm";
+  outBtn.textContent = "Logout";
+  outBtn.addEventListener("click", async () => { await logout(); location.href = "index.html"; });
+  nav.appendChild(outBtn);
   try {
     profile = await getProfile(user.uid);
   } catch {
@@ -46,14 +72,35 @@ onAuthStateChanged(auth, async user => {
     notice("Could not verify your account. Refresh and try again.", "error");
   }
   if (profile?.status === "PENDING") {
-    location.href = "pending.html";
+    location.replace("pending.html");
     return;
   }
-  $("#submitPostCard").hidden = !canAccess(user, profile);
-  if (new URLSearchParams(location.search).get("create") === "1") {
-    if (canAccess(user, profile)) {
-      $("#postType").value = new URLSearchParams(location.search).get("type") === "FOUND" ? "FOUND" : "LOST";
+  const allowed = canAccess(user, profile);
+  $("#submitPostCard").hidden = !allowed;
+  const params = new URLSearchParams(location.search);
+  if (allowed) {
+    if ($("#postDate") && !$("#postDate").value) {
+      $("#postDate").value = new Date().toISOString().slice(0, 10);
+    }
+    if ($("#postCity") && !$("#postCity").value && profile?.cityName) {
+      $("#postCity").value = profile.cityName;
+    }
+    if ($("#postProvince") && !$("#postProvince").value && profile?.province) {
+      $("#postProvince").value = profile.province;
+    }
+    const requestedCategory = params.get("category");
+    if (requestedCategory && $("#postCategory")?.querySelector(`option[value="${CSS.escape(requestedCategory)}"]`)) {
+      $("#postCategory").value = requestedCategory;
+    }
+    if (params.get("search") && $("#postTitle") && !$("#postTitle").value) {
+      $("#postTitle").value = params.get("search").slice(0, 100);
+    }
+  }
+  if (params.get("create") === "1") {
+    if (allowed) {
+      $("#postType").value = params.get("type") === "FOUND" ? "FOUND" : "LOST";
       $("#submitPostCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      setTimeout(() => $("#postTitle")?.focus(), 250);
     } else {
       $("#createCallout").hidden = false;
       $("#createCallout").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -148,9 +195,9 @@ function renderPosts() {
       matchedScore !== undefined ? `${Math.round(matchedScore * 100)}% visual colour similarity` : ""
     ].filter(Boolean).join(" · ");
     if (memberCanAct) card.querySelector(".report").onclick = async () => {
-        const reason = prompt("Why are you reporting this post?");
+        const reason = await askReportReason();
         if (!reason) return;
-        try { await api("/posts/" + p.id + "/report", "POST", { reason }); notice("Report submitted.", "success"); }
+        try { await api("/posts/" + encodeURIComponent(p.id) + "/report", "POST", { reason }); notice("Report submitted.", "success"); }
         catch (e) { notice(e.message, "error"); }
       };
     card.querySelector(".chat")?.addEventListener("click", async () => {
@@ -160,6 +207,41 @@ function renderPosts() {
       } catch (e) { notice(e.message, "error"); }
     });
     box.append(card);
+  });
+}
+
+function askReportReason() {
+  return new Promise(resolve => {
+    const dlg = $("#lfReportDialog");
+    if (!dlg) { resolve(null); return; }
+    const input = $("#lfReportReason");
+    const msgBox = $("#lfReportMsg");
+    const form = $("#lfReportForm");
+    const cancelBtn = $("#lfReportCancel");
+    input.value = "";
+    if (msgBox) msgBox.hidden = true;
+    const cleanup = () => {
+      form.removeEventListener("submit", onSubmit);
+      cancelBtn.removeEventListener("click", onCancel);
+      dlg.removeEventListener("cancel", onCancel);
+    };
+    const onCancel = () => { cleanup(); dlg.close(); resolve(null); };
+    const onSubmit = ev => {
+      ev.preventDefault();
+      const val = input.value.trim();
+      if (val.length < 5) {
+        if (msgBox) { msgBox.className = "alert alert-error"; msgBox.textContent = "Please write at least 5 characters."; msgBox.hidden = false; }
+        return;
+      }
+      cleanup();
+      dlg.close();
+      resolve(val);
+    };
+    form.addEventListener("submit", onSubmit);
+    cancelBtn.addEventListener("click", onCancel);
+    dlg.addEventListener("cancel", onCancel);
+    dlg.showModal();
+    input.focus();
   });
 }
 
@@ -352,27 +434,63 @@ $("#tagPostLocation").addEventListener("click", async () => {
 });
 const initialFilters = new URLSearchParams(location.search);
 if (["LOST", "FOUND"].includes(initialFilters.get("type"))) $("#lfType").value = initialFilters.get("type");
+if (initialFilters.has("category") && $("#lfCategory")?.querySelector(`option[value="${CSS.escape(initialFilters.get("category"))}"]`)) {
+  $("#lfCategory").value = initialFilters.get("category");
+}
 if (initialFilters.has("search")) $("#lfSearch").value = initialFilters.get("search").slice(0, 80);
 ["lfType","lfCategory","lfCity","lfSort","lfSearch","lfDate"].forEach(id => $("#" + id)?.addEventListener(id === "lfSearch" ? "input" : "change", renderPosts));
+
+$("#postPhotos")?.addEventListener("change", () => {
+  clearPostPhotoPreview();
+  const files = [...($("#postPhotos")?.files || [])].slice(0, 5);
+  const box = $("#postPhotoPreview");
+  const clearBtn = $("#postPhotosClear");
+  const hint = $("#postPhotoHint");
+  if (!files.length || !box) return;
+  files.forEach(file => {
+    const url = URL.createObjectURL(file);
+    previewObjectUrls.push(url);
+    const img = document.createElement("img");
+    img.className = "lf-photo-thumb";
+    img.alt = file.name || "Selected photo preview";
+    img.src = url;
+    box.append(img);
+  });
+  box.hidden = false;
+  if (clearBtn) clearBtn.hidden = false;
+  if (hint) hint.textContent = `${files.length} photo(s) selected — ready for fast compression & upload.`;
+});
+
+$("#postPhotosClear")?.addEventListener("click", () => {
+  if ($("#postPhotos")) $("#postPhotos").value = "";
+  clearPostPhotoPreview();
+});
 
 $("#submitPostForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (!canAccess(currentUser, profile)) return notice("Only approved verified users can submit posts.", "warn");
-  const selectedFiles = [...$("#postPhotos").files].slice(0, 5);
+  const selectedFiles = [...($("#postPhotos")?.files || [])].slice(0, 5);
   const button = $("#submitPostBtn");
-  const originalLabel = button.textContent;
+  const originalLabel = button.dataset.label || button.textContent;
+  button.dataset.label = originalLabel;
   button.disabled = true;
   try {
-    button.textContent = "Preparing photos...";
-    const files = [];
+    let files = [];
     let optimizedCount = 0;
-    for (const file of selectedFiles) {
-      const prepared = await optimizePhotoForUpload(file);
-      if (prepared.file.size >= MAX_PHOTO_BYTES) {
-        throw new Error("Each photo must be smaller than 5 MB. Choose a smaller image and try again.");
+    if (selectedFiles.length) {
+      button.textContent = `Preparing ${selectedFiles.length} photo(s)...`;
+      const preparedList = await withTimeout(
+        Promise.all(selectedFiles.map(optimizePhotoForUpload)),
+        15000,
+        "Preparing photos timed out. Choose smaller images or try fewer photos."
+      );
+      for (const prepared of preparedList) {
+        if (prepared.file.size >= MAX_PHOTO_BYTES) {
+          throw new Error("Each photo must be smaller than 5 MB. Choose a smaller image and try again.");
+        }
+        files.push(prepared.file);
+        if (prepared.optimized) optimizedCount++;
       }
-      files.push(prepared.file);
-      if (prepared.optimized) optimizedCount++;
     }
 
     const body = {
@@ -384,26 +502,51 @@ $("#submitPostForm").addEventListener("submit", async e => {
       privateClues: $("#postExact").value, eventDate: $("#postDate").value,
       photoCount: files.length, approxCoordinates: postCoordinates
     };
-    button.textContent = "Uploading post...";
+    button.textContent = files.length ? "Creating post & uploading photos..." : "Submitting post...";
     const out = await api("/posts", "POST", body);
-    for (let i = 0; i < files.length; i++) {
-      const signed = await api("/posts/" + out.id + "/upload-url", "POST", { contentType: files[i].type, index: i });
-      const upload = await fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": files[i].type }, body: files[i] });
-      if (!upload.ok) throw new Error("One photo could not be uploaded.");
+
+    if (files.length) {
+      button.textContent = `Uploading ${files.length} photo(s)...`;
+      await Promise.all(files.map(async (file, i) => {
+        try {
+          const signed = await api("/posts/" + out.id + "/upload-url", "POST", { contentType: file.type, index: i });
+          const upload = await withTimeout(
+            fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file }),
+            15000,
+            "Photo upload timed out."
+          );
+          if (!upload.ok) throw new Error("Signed upload rejected");
+        } catch {
+          const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+          const storage = await withTimeout(getFirebaseStorage(), 6000, "Storage connection timed out.");
+          await withTimeout(
+            uploadBytes(ref(storage, `posts/${out.id}/${i}.${ext}`), file, { contentType: file.type }),
+            15000,
+            "Photo upload timed out. Please try again."
+          );
+        }
+      }));
     }
+
     e.target.reset();
+    clearPostPhotoPreview();
     postCoordinates = null;
+    if ($("#postDate")) $("#postDate").value = new Date().toISOString().slice(0, 10);
+    if ($("#postCity") && profile?.cityName) $("#postCity").value = profile.cityName;
+    if ($("#postProvince") && profile?.province) $("#postProvince").value = profile.province;
     $("#tagPostLocation").disabled = true;
     $("#postLocationStatus").textContent = "Optional. GPS is not used unless you opt in.";
     notice(
       optimizedCount
-        ? `Post submitted and waiting for Admin approval. ${optimizedCount} photo(s) optimized for faster upload.`
+        ? `Post submitted and waiting for Admin approval. ${optimizedCount} photo(s) optimized automatically.`
         : "Post submitted and waiting for Admin approval.",
       "success"
     );
+    $("#lfMsg")?.scrollIntoView({ behavior: "smooth", block: "center" });
     await loadPosts();
   } catch (e2) {
-    notice(e2.message, "error");
+    notice(e2.message || "Could not submit your post.", "error");
+    $("#lfMsg")?.scrollIntoView({ behavior: "smooth", block: "center" });
   } finally {
     button.disabled = false;
     button.textContent = originalLabel;
