@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=25">
 <link rel="stylesheet" href="workspace.css?v=8">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -136,15 +136,16 @@
 
       <section id="pendingSupportBox" class="pending-info-banner" hidden style="margin-top:20px;margin-bottom:0">
         <strong>Contact Administrator — Salman Ghani</strong>
-        <p style="margin-bottom:10px">Official Gmail: <a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a></p>
+        <p style="margin-bottom:10px">Official Gmail: <a href="mailto:salmanghania32@gmail.com" title="Click to message Salman Ghani on Wapas Mila">salmanghania32@gmail.com</a></p>
         <div class="pending-actions" style="margin-top:0">
+          <button class="btn btn-sm" type="button" data-open-support-modal data-support-topic="Account Approval">Message Admin Directly</button>
           <a class="btn btn-sm" id="pendingWhatsappBtn" target="_blank" rel="noopener noreferrer" hidden style="background:#128C7E;border-color:#128C7E">WhatsApp Direct Message</a>
-          <a class="btn btn-outline btn-sm" href="index.html#contact">Open Contact Form</a>
         </div>
       </section>
     </div>
   </section>
 </main>
+<script type="module" src="support-composer.js?v=1"></script>
 <script type="module" src="pending.js?v=6"></script>
 </body>
 </html>

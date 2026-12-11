@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 <script src="welcome-init.js?v=1"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -333,7 +333,7 @@
           <div class="section-head" id="contact">
             <span class="section-kicker">Contact Us &amp; Help</span>
             <h2 id="supportTitle">Contact Us &amp; Support Center</h2>
-            <p>Need help with account approval, reporting an item, or verifying a return? Reach Salman Ghani directly or email <strong>salmanghania32@gmail.com</strong>.</p>
+            <p>Need help with account approval, reporting an item, or verifying a return? Reach Salman Ghani directly or click <a href="mailto:salmanghania32@gmail.com"><strong>salmanghania32@gmail.com</strong></a> to message here.</p>
           </div>
           <div class="contact-layout">
             <article class="feature-card contact-info-card">
@@ -341,7 +341,7 @@
               <h3>Salman Ghani</h3>
               <p>Administrator &amp; Founder, Wapas Mila</p>
               <dl class="contact-meta-list">
-                <div><dt>Official Gmail</dt><dd><a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a></dd></div>
+                <div><dt>Official Gmail</dt><dd><a href="mailto:salmanghania32@gmail.com" title="Click to message Salman Ghani on Wapas Mila">salmanghania32@gmail.com</a></dd></div>
                 <div><dt>Account Status Help</dt><dd><a href="pending.html" data-requires-auth="1">Check Approval Status →</a></dd></div>
               </dl>
               <div id="whatsappSupportWrap" class="whatsapp-support-card" hidden>
@@ -357,9 +357,10 @@
             <article class="feature-card contact-form-card">
               <h3>Send a Message</h3>
               <div id="contactGuestGate" class="contact-guest-gate">
-                <p>Please log in with your Wapas Mila or Google account to message Salman Ghani, check your approval status, or unlock direct WhatsApp support.</p>
+                <p>Send a message directly to Salman Ghani’s Admin Dashboard right now, or log in with your Wapas Mila / Google account to track replies inside your account.</p>
                 <div class="acts" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
-                  <a class="btn btn-sm" href="login.html">Log in to Contact</a>
+                  <button class="btn btn-sm" type="button" data-open-support-modal>Message Admin Directly</button>
+                  <a class="btn btn-outline btn-sm" href="login.html">Log in</a>
                   <button class="btn btn-google btn-sm" id="contactGoogleBtn" type="button">Continue with Google</button>
                 </div>
               </div>
@@ -377,6 +378,7 @@
                 <div id="contactFormMsg" class="alert" hidden></div>
                 <button class="btn" id="contactSubmitBtn" type="submit">Send Message</button>
               </form>
+              <div id="myContactMessagesWrap" class="wm-my-messages-wrap" hidden></div>
             </article>
           </div>
           <div class="support-grid" style="margin-top:18px">
@@ -420,6 +422,7 @@
 </div>
 <script src="welcome-intro.js?v=3" defer></script>
 <script src="site.js?v=4" defer></script>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="support-composer.js?v=1"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

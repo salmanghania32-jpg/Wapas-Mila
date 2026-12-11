@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="icon" href="/assets/logo.svg">
-<link rel="stylesheet" href="/style.css?v=23">
+<link rel="stylesheet" href="/style.css?v=25">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -151,7 +151,7 @@
     <button class="tab" data-tab="reports">9. Reports</button>
     <button class="tab" data-tab="rewards">10. Rewards Management</button>
     <button class="tab" data-tab="cities">11. Cities &amp; Universities</button>
-    <button class="tab" data-tab="contact-messages">12. Contact Messages</button>
+    <button class="tab" data-tab="contact-messages"><span class="admin-tab-label">12. Contact Messages</span> <span class="admin-tab-count" id="contactTabBadge" hidden>0</span></button>
     <button class="tab" data-tab="notifications">13. Notifications</button>
     <button class="tab" data-tab="emails">14. Email Management</button>
     <button class="tab" data-tab="logs">15. Audit Logs</button>
@@ -367,9 +367,29 @@
 
     <!-- 12. Contact Messages -->
     <section id="tab-contact-messages" hidden>
-      <h2>Contact Us Messages (Salman Ghani / Gmail)</h2>
-      <p class="hint">Messages sent through Contact Us are saved here and forwarded to <strong>salmanghania32@gmail.com</strong> when SMTP/email delivery is enabled.</p>
-      <div class="table-wrap"><table><thead><tr><th>Sender</th><th>Topic &amp; Subject</th><th>Message</th><th>Gmail Status</th><th>Reply &amp; Action</th></tr></thead><tbody id="contactMessagesBody"></tbody></table></div>
+      <div class="admin-contact-head">
+        <div>
+          <h2>Contact Us &amp; Support Inbox</h2>
+          <p class="hint">All messages from clicking <strong>salmanghania32@gmail.com</strong> or Contact Us arrive here immediately. Reply directly below to notify users in-app (and via email when SMTP is enabled).</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="contactReloadBtn" type="button">Refresh Inbox</button>
+      </div>
+      <div class="admin-contact-stats" id="contactInboxStats"></div>
+      <div class="toolbar">
+        <select id="contactStatusFilter" aria-label="Filter by reply status">
+          <option value="">All messages</option>
+          <option value="NEW">Needs Reply (NEW)</option>
+          <option value="REPLIED">Replied</option>
+          <option value="RESOLVED">Resolved</option>
+        </select>
+        <select id="contactAccountFilter" aria-label="Filter by sender type">
+          <option value="">All senders (Members &amp; Guests)</option>
+          <option value="MEMBER">Signed-in Members</option>
+          <option value="GUEST">Website Guests</option>
+        </select>
+        <input id="contactSearchInput" type="search" placeholder="Search sender name, email, subject or message...">
+      </div>
+      <div id="contactMessagesList" class="admin-contact-list"></div>
     </section>
 
     <!-- 13. Notifications -->
@@ -560,6 +580,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=13"></script>
+<script type="module" src="/admin.js?v=14"></script>
 </body>
 </html>

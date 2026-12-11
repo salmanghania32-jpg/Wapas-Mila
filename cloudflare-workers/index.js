@@ -21,6 +21,9 @@ async function fetchRequest(request, env, context) {
     const indexUrl = new URL("/index.html", url);
     return env.ASSETS.fetch(new Request(indexUrl, request));
   }
+  if (!url.pathname.startsWith("/api/") && url.pathname !== "/api" && (request.method === "GET" || request.method === "HEAD") && env.ASSETS) {
+    return env.ASSETS.fetch(request);
+  }
   return handleRequest(request, env, context);
 }
 

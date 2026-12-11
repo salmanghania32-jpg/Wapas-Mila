@@ -3503,6 +3503,88 @@ register("POST", "/api/contact", "auth", async ({ authUser, body, db, env }) => 
   }
 });
 
+register("POST", "/api/public/contact", "public", async ({ body, db, env }) => {
+  try {
+    const senderName = text(body.name, 2, 100);
+    const rawEmail = String(body.email || "").trim().toLowerCase();
+    const senderEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail) && rawEmail.length <= 254 ? rawEmail : "";
+    const subject = text(body.subject, 3, 120);
+    const message = text(body.message, 10, 2000);
+    const category = text(body.category, 2, 60) || "General Inquiry";
+    if (!senderName || !senderEmail) {
+      return apiError("Please enter your name (2+ chars) and a valid email address.", 400);
+    }
+    if (!subject || !message) {
+      return apiError("Please enter a subject (3+ chars) and message (10+ chars).", 400);
+    }
+    const recipientEmail = String(env.OWNER_EMAIL || "").trim() || DEFAULT_CONTACT_EMAIL;
+    const now = FirestoreTimestamp.now();
+    const record = {
+      uid: "",
+      senderName,
+      senderEmail,
+      accountStatus: "GUEST",
+      category,
+      subject,
+      message,
+      recipientName: "Salman Ghani",
+      recipientEmail,
+      status: "NEW",
+      emailStatus: "ADMIN_DASHBOARD_ONLY",
+      createdAt: now,
+      updatedAt: now
+    };
+    const id = await db.addDocument(CONTACT_COLLECTION, record);
+    let emailSent = false;
+    if (String(env.EMAIL_API_KEY || "").trim() && String(env.EMAIL_FROM || "").trim()) {
+      const outcome = await sendEmail(db, env, {
+        idempotencyKey: `contact_${id}`,
+        to: recipientEmail,
+        subject: `[Wapas Mila Guest Contact] ${subject}`,
+        text: `From: ${senderName} (${senderEmail})\nStatus: GUEST\nTopic: ${category}\n\n${message}`,
+        html: `<p><strong>From:</strong> ${escapeHtmlText(senderName)} (${escapeHtmlText(senderEmail)})</p>` +
+          `<p><strong>Account Status:</strong> GUEST<br><strong>Topic:</strong> ${escapeHtmlText(category)}</p>` +
+          `<p>${escapeHtmlText(message).replace(/\n/g, "<br>")}</p>`
+      });
+      emailSent = outcome.ok === true;
+      await db.updateDocument(`${CONTACT_COLLECTION}/${id}`, {
+        emailStatus: emailSent ? "SENT" : "FAILED",
+        updatedAt: FirestoreTimestamp.now()
+      }).catch(() => {});
+    }
+    return json({ ok: true, id, emailSent, recipientEmail }, 201);
+  } catch (error) {
+    cleanError(error, "Guest Contact Us submission");
+    return apiError("Could not submit your message.");
+  }
+});
+
+register("GET", "/api/me/contact-messages", "auth", async ({ authUser, db }) => {
+  try {
+    const docs = await db.queryCollection(CONTACT_COLLECTION, {
+      where: [["uid", "==", authUser.uid]],
+      limit: 50
+    });
+    const messages = docs
+      .map(d => ({
+        id: uidFromDocument(d),
+        category: d.fields.category || "General Inquiry",
+        subject: d.fields.subject || "",
+        message: d.fields.message || "",
+        status: d.fields.status || "NEW",
+        adminReply: d.fields.adminReply || "",
+        createdAt: toMillis(d.fields.createdAt),
+        repliedAt: toMillis(d.fields.repliedAt)
+      }))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 25);
+    return json({ ok: true, messages });
+  } catch (error) {
+    cleanError(error, "Member contact messages");
+    return apiError("Could not load your support messages.");
+  }
+});
+
 register("GET", "/api/admin/contact-messages", "admin", async ({ db }) => {
   try {
     const docs = await db.queryCollection(CONTACT_COLLECTION, {
@@ -3888,6 +3970,10 @@ export async function handleRequest(request, env = {}, options = {}) {
     if (url.pathname === "/api/public/check-registration") {
       const checkLimit = await rateLimit(request, db, env, 25, 15 * 60 * 1000, "check-registration");
       if (checkLimit) return applyHeaders(checkLimit, request, env);
+    }
+    if (url.pathname === "/api/public/contact") {
+      const contactLimit = await rateLimit(request, db, env, 10, 15 * 60 * 1000, "public-contact");
+      if (contactLimit) return applyHeaders(contactLimit, request, env);
     }
   }
 

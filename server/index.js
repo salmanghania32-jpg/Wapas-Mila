@@ -3297,6 +3297,88 @@ app.post("/api/contact", requireSignedIn, async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not submit your message." }); }
 });
 
+app.post("/api/public/contact", rateLimit(10, 15 * 60 * 1000, "public-contact"), async (req, res) => {
+  try {
+    const senderName = cleanText(req.body?.name, 2, 100);
+    const rawEmail = String(req.body?.email || "").trim().toLowerCase();
+    const senderEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail) && rawEmail.length <= 254 ? rawEmail : "";
+    const subject = cleanText(req.body?.subject, 3, 120);
+    const message = cleanText(req.body?.message, 10, 2000);
+    const category = cleanText(req.body?.category, 2, 60) || "General Inquiry";
+    if (!senderName || !senderEmail) {
+      return res.status(400).json({ error: "Please enter your name (2+ chars) and a valid email address." });
+    }
+    if (!subject || !message) {
+      return res.status(400).json({ error: "Please enter a subject (3+ chars) and message (10+ chars)." });
+    }
+    const recipientEmail = OWNER_EMAIL || DEFAULT_CONTACT_EMAIL;
+    const now = Timestamp.now();
+    const record = {
+      uid: "",
+      senderName,
+      senderEmail,
+      accountStatus: "GUEST",
+      category,
+      subject,
+      message,
+      recipientName: "Salman Ghani",
+      recipientEmail,
+      status: "NEW",
+      emailStatus: "ADMIN_DASHBOARD_ONLY",
+      createdAt: now,
+      updatedAt: now
+    };
+    const docRef = await adminDb.collection(CONTACT_COLLECTION).add(record);
+    let emailSent = false;
+    if (mailTransport && EMAIL_FROM) {
+      try {
+        await mailTransport.sendMail({
+          from: EMAIL_FROM,
+          to: recipientEmail,
+          replyTo: senderEmail,
+          subject: `[Wapas Mila Guest Contact] ${subject}`,
+          text: `From: ${senderName} (${senderEmail})\nStatus: GUEST\nTopic: ${category}\n\n${message}`,
+          html: `<p><strong>From:</strong> ${escapeHtmlText(senderName)} (${escapeHtmlText(senderEmail)})</p>` +
+            `<p><strong>Account Status:</strong> GUEST<br><strong>Topic:</strong> ${escapeHtmlText(category)}</p>` +
+            `<p>${escapeHtmlText(message).replace(/\n/g, "<br>")}</p>`
+        });
+        emailSent = true;
+        await docRef.update({ emailStatus: "SENT", updatedAt: Timestamp.now() });
+      } catch (mailError) {
+        console.warn("Guest Contact Us email failed, saved to Admin Dashboard:", mailError.message);
+        await docRef.update({ emailStatus: "FAILED", updatedAt: Timestamp.now() }).catch(() => {});
+      }
+    }
+    res.status(201).json({ ok: true, id: docRef.id, emailSent, recipientEmail });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not submit your message." }); }
+});
+
+app.get("/api/me/contact-messages", requireSignedIn, async (req, res) => {
+  try {
+    const snap = await adminDb.collection(CONTACT_COLLECTION)
+      .where("uid", "==", req.authUser.uid)
+      .limit(50)
+      .get();
+    const messages = snap.docs
+      .map(d => {
+        const m = d.data();
+        return {
+          id: d.id,
+          category: m.category || "General Inquiry",
+          subject: m.subject || "",
+          message: m.message || "",
+          status: m.status || "NEW",
+          adminReply: m.adminReply || "",
+          createdAt: toMs(m.createdAt),
+          repliedAt: toMs(m.repliedAt)
+        };
+      })
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 25);
+    res.json({ ok: true, messages });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load your support messages." }); }
+});
+
 app.get("/api/admin/contact-messages", requireAdmin, async (_req, res) => {
   try {
     const snap = await adminDb.collection(CONTACT_COLLECTION).orderBy("createdAt", "desc").limit(100).get();

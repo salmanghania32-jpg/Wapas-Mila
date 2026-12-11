@@ -10,6 +10,7 @@ import * as A from "./auth.js";
 import { readProfilePhoto } from "./profile-photos.js";
 import { messageReceipt, toMs } from "./chat-receipts.js";
 import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
+import { renderSupportThreadList } from "./support-composer.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -561,6 +562,7 @@ function show(key) {
   else if (key === "rewards") renderRewards();
   else if (key === "account") renderAccount();
   else if (key === "profile") renderProfile();
+  else if (key === "help") loadWorkspaceContactMessages();
 }
 
 // ---------- dashboard ----------
@@ -1843,6 +1845,27 @@ $("#browseResetBtn")?.addEventListener("click", () => {
 });
 window.addEventListener("hashchange", () => { stopChat(); activeChat = null; $("#chatBox").style.display = "none"; $("#chatEmpty").hidden = false; route(); });
 
+async function loadWorkspaceContactMessages() {
+  const wrap = $("#wsMyContactMessages");
+  if (!wrap || isPreview || !user) return;
+  try {
+    const data = await apiJson("/me/contact-messages");
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    if (!messages.length) {
+      wrap.hidden = true;
+      wrap.replaceChildren();
+      return;
+    }
+    wrap.hidden = false;
+    const head = el("div", { class: "wm-support-history-head" },
+      el("h3", { text: "My Messages & Admin Replies" }),
+      el("button", { class: "wbtn ghost small", type: "button", text: "Refresh", onclick: () => loadWorkspaceContactMessages() }));
+    const list = el("div", { class: "wm-support-thread-list" });
+    renderSupportThreadList(list, messages);
+    wrap.replaceChildren(head, list);
+  } catch { /* silent fallback */ }
+}
+
 $("#wsContactForm")?.addEventListener("submit", async event => {
   event.preventDefault();
   const btn = $("#wsContactBtn");
@@ -1856,12 +1879,17 @@ $("#wsContactForm")?.addEventListener("submit", async event => {
   try {
     await apiJson("/contact", "POST", { category, subject, message });
     $("#wsContactForm").reset();
-    flash("Your message has been sent to Salman Ghani. We will reply shortly.");
+    flash("Your message has been sent to Salman Ghani's Admin Dashboard. Replies will appear below.");
+    loadWorkspaceContactMessages();
   } catch (error) {
     flash(error.message || "Could not send message.", "error");
   } finally {
     btn.disabled = false;
   }
+});
+
+window.addEventListener("wm:support-sent", () => {
+  if (!isPreview && currentSection === "help") loadWorkspaceContactMessages();
 });
 
 async function start() {

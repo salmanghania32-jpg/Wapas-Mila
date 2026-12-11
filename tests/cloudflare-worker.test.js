@@ -30,12 +30,14 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 78);
-  assert.equal(apiRouteInventory.length, 77);
+  assert.equal(body.migratedRoutes.length, 80);
+  assert.equal(apiRouteInventory.length, 79);
   assert.ok(body.migratedRoutes.includes("POST /api/public/check-registration"));
   assert.ok(body.migratedRoutes.includes("POST /api/ai/assist"));
   assert.ok(body.migratedRoutes.includes("POST /api/admin/unlock"));
   assert.ok(body.migratedRoutes.includes("POST /api/contact"));
+  assert.ok(body.migratedRoutes.includes("POST /api/public/contact"));
+  assert.ok(body.migratedRoutes.includes("GET /api/me/contact-messages"));
   assert.ok(body.migratedRoutes.includes("POST /api/chats/:chatId/messages"));
   assert.ok(body.migratedRoutes.includes("POST /api/attachments/:id/scan"));
   assert.ok(body.migratedRoutes.includes("POST /api/location/verify"));
@@ -101,5 +103,11 @@ test("Worker serves private admin portal at /wm-ops-7x9k and blocks public admin
   for (const blocked of ["/admin.html", "/admin", "/admin/", "/admin-portal", "/staff-portal", "/wm-ops-7x9k.html"]) {
     const blockedRes = await worker.fetch(new Request(`https://wapas-mila.salmanghania32.workers.dev${blocked}`), assetsEnv);
     assert.equal(blockedRes.status, 404, `Expected 404 for ${blocked}`);
+  }
+
+  for (const scriptPath of ["/admin.js", "/admin-boot.js", "/admin-extras.js"]) {
+    const scriptRes = await worker.fetch(new Request(`https://wapas-mila.salmanghania32.workers.dev${scriptPath}`), assetsEnv);
+    assert.equal(scriptRes.status, 200, `Expected 200 for ${scriptPath}`);
+    assert.equal(fetchedAssetPath, scriptPath);
   }
 });

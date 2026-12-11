@@ -339,41 +339,49 @@ $("#adminRefreshVerifyBtn")?.addEventListener("click", async () => {
 });
 
 async function handleAdminAuthState(user) {
-  currentUser = user;
-  clearTimeout(lockTimer);
-  if ($("#adminVerifyActions")) $("#adminVerifyActions").hidden = true;
-  $("#notAdminActions").hidden = true;
-  $("#msgSignin").hidden = true;
-  $("#msgCode").hidden = true;
-  if (!user) return showView("signin");
-  const res = await user.getIdTokenResult();
-  const isClaimedAdmin = res.claims.superAdmin === true || res.claims.admin === true;
-  let profileRole = "";
-  if (!isClaimedAdmin) {
-    try { profileRole = String((await getDoc(doc(db, "users", user.uid))).data()?.role || "").toLowerCase(); } catch { /* ignore */ }
+  try {
+    currentUser = user;
+    clearTimeout(lockTimer);
+    if ($("#adminVerifyActions")) $("#adminVerifyActions").hidden = true;
+    $("#notAdminActions").hidden = true;
+    $("#msgSignin").hidden = true;
+    $("#msgCode").hidden = true;
+    if (!user) return showView("signin");
+    const res = await user.getIdTokenResult();
+    const isClaimedAdmin = res.claims.superAdmin === true || res.claims.admin === true;
+    let profileRole = "";
+    if (!isClaimedAdmin) {
+      try { profileRole = String((await getDoc(doc(db, "users", user.uid))).data()?.role || "").toLowerCase(); } catch { /* ignore */ }
+    }
+    const emailLower = String(user.email || "").toLowerCase();
+    if (emailLower === ADMIN_OWNER_EMAIL && !user.emailVerified && !isClaimedAdmin) {
+      notice($("#msgSignin"), "Please verify your email address first (check Inbox & Spam), or send a verification link below, then click \"I've verified — Check again\".", "warn");
+      if ($("#adminVerifyActions")) $("#adminVerifyActions").hidden = false;
+      $("#notAdminActions").hidden = false;
+      return showView("signin");
+    }
+    const isOwnerEmail = user.emailVerified && emailLower === ADMIN_OWNER_EMAIL;
+    const hasAdminRole = isClaimedAdmin || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole) || isOwnerEmail;
+    if (!hasAdminRole) {
+      notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have operations clearance. Sign in with the authorized owner account or switch accounts below.`, "error");
+      $("#notAdminActions").hidden = false;
+      return showView("signin");
+    }
+    const unlocked = res.claims.superAdmin === true && Number(res.claims.unlockUntil) > Date.now();
+    if (unlocked) return enterDashboard(Number(res.claims.unlockUntil));
+    $("#codeWho").textContent = user.email;
+    showView("code");
+    checkServerAdminStatus();
+  } catch (err) {
+    notice($("#msgSignin"), adminError(err), "error");
+    showView("signin");
   }
-  const emailLower = String(user.email || "").toLowerCase();
-  if (emailLower === ADMIN_OWNER_EMAIL && !user.emailVerified && !isClaimedAdmin) {
-    notice($("#msgSignin"), "Please verify your email address first (check Inbox & Spam), or send a verification link below, then click \"I've verified — Check again\".", "warn");
-    if ($("#adminVerifyActions")) $("#adminVerifyActions").hidden = false;
-    $("#notAdminActions").hidden = false;
-    return showView("signin");
-  }
-  const isOwnerEmail = user.emailVerified && emailLower === ADMIN_OWNER_EMAIL;
-  const hasAdminRole = isClaimedAdmin || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole) || isOwnerEmail;
-  if (!hasAdminRole) {
-    notice($("#msgSignin"), `Access denied: ${user.email || "this account"} does not have operations clearance. Sign in with the authorized owner account or switch accounts below.`, "error");
-    $("#notAdminActions").hidden = false;
-    return showView("signin");
-  }
-  const unlocked = res.claims.superAdmin === true && Number(res.claims.unlockUntil) > Date.now();
-  if (unlocked) return enterDashboard(Number(res.claims.unlockUntil));
-  $("#codeWho").textContent = user.email;
-  showView("code");
-  checkServerAdminStatus();
 }
 
-onAuthStateChanged(auth, handleAdminAuthState);
+onAuthStateChanged(auth, handleAdminAuthState, err => {
+  notice($("#msgSignin"), adminError(err), "error");
+  showView("signin");
+});
 
 // ---------- security verification ----------
 $("#codeForm").addEventListener("submit", async e => {
@@ -423,7 +431,8 @@ function openAdminTab(tabName) {
   btn.classList.add("active");
   const target = "tab-" + tabName;
   document.querySelectorAll(".admin-main > section").forEach(s => { s.hidden = s.id !== target; });
-  if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = btn.textContent.replace(/^\d+\.\s*/, "");
+  const rawTitle = btn.querySelector(".admin-tab-label")?.textContent || btn.textContent;
+  if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = rawTitle.replace(/^\d+\.\s*/, "");
   closeAdminMenu();
 }
 

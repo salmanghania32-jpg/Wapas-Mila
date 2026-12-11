@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=25">
 <link rel="stylesheet" href="workspace.css?v=8">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -330,7 +330,7 @@
         <div class="ws-grid ws-cols">
           <div class="ws-card">
             <h2>Contact Salman Ghani</h2>
-            <p class="ws-sub" style="margin-bottom:12px">Need help? Send a message below or email <strong>salmanghania32@gmail.com</strong>.</p>
+            <p class="ws-sub" style="margin-bottom:12px">Need help? Send a message below or click <a href="mailto:salmanghania32@gmail.com"><strong>salmanghania32@gmail.com</strong></a>.</p>
             <form id="wsContactForm">
               <div class="ws-field"><label for="wsContactCategory">Topic</label>
                 <select id="wsContactCategory">
@@ -344,9 +344,10 @@
               <div class="ws-field" style="margin-top:10px"><label for="wsContactMessage">Message</label><textarea id="wsContactMessage" rows="3" minlength="10" maxlength="2000" required placeholder="Write your message for Salman Ghani..."></textarea></div>
               <div class="ws-actions" style="margin-top:12px">
                 <button class="wbtn" type="submit" id="wsContactBtn">Send Message</button>
-                <a class="wbtn ghost" href="mailto:salmanghania32@gmail.com">Email salmanghania32@gmail.com</a>
+                <a class="wbtn ghost" href="mailto:salmanghania32@gmail.com">Open Quick Composer</a>
               </div>
             </form>
+            <div id="wsMyContactMessages" class="wm-my-messages-wrap" style="margin-top:16px" hidden></div>
             <div id="wsWhatsappWrap" hidden style="margin-top:14px;padding:12px;border-radius:12px;background:#F4FAF4;border:1px solid #BFDDC1">
               <strong style="display:block;margin-bottom:6px">Direct WhatsApp Support</strong>
               <a id="wsWhatsappBtn" class="wbtn small" target="_blank" rel="noopener noreferrer" style="background:#128C7E;border-color:#128C7E">WhatsApp Direct Message</a>
@@ -445,6 +446,7 @@
   </div>
 </dialog>
 
-<script type="module" src="workspace.js?v=9"></script>
+<script type="module" src="support-composer.js?v=1"></script>
+<script type="module" src="workspace.js?v=10"></script>
 </body>
 </html>

@@ -250,6 +250,7 @@ const routeBodies = {
   "/api/admin/returns/:postId/dispute": { reason: "Please investigate this return." },
   "/api/admin/users/:uid/reputation-penalty": { points: 2, reason: "Repeated policy violations." },
   "/api/contact": { category: "General Inquiry", subject: "Need help with item", message: "Please check my inquiry regarding a found wallet." },
+  "/api/public/contact": { name: "Guest Visitor", email: "guest@example.test", category: "General Inquiry", subject: "Need account help", message: "I clicked the support email and need help signing in." },
   "/api/admin/contact-messages/:id/reply": { status: "RESOLVED", reply: "We have reviewed your message and updated your account." },
   "/api/public/check-registration": { email: "check@example.test", mobile: "03001234567" }
 };
@@ -296,7 +297,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 77);
+  assert.equal(apiRouteInventory.length, 79);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -405,6 +406,28 @@ test("home showcase exposes sanitized public feed without PII and member routes 
   assert.equal(contactRes.status, 201);
   const contactData = await contactRes.json();
   assert.equal(contactData.recipientEmail, "owner@example.test");
+
+  const guestContactRes = await handleRequest(
+    new Request("https://worker.test/api/public/contact", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(routeBodies["/api/public/contact"])
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(guestContactRes.status, 201);
+
+  const myContactRes = await handleRequest(
+    new Request("https://worker.test/api/me/contact-messages", {
+      headers: { authorization: "Bearer member-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(myContactRes.status, 200);
+  const myContactData = await myContactRes.json();
+  assert.ok(Array.isArray(myContactData.messages));
 });
 
 test("admin unlock validates hashed ID card number and favourite thing pair", async () => {

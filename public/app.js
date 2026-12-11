@@ -6,6 +6,7 @@ import * as A from "./auth.js";
 import { COUNTRY } from "./cities.js";
 import { WELCOME_PHOTOS, getDailyWelcomeIndex, getDailyWelcomePhoto, welcomeSrcset } from "./welcome-photos.js";
 import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
+import { renderSupportThreadList } from "./support-composer.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -62,6 +63,41 @@ function updateWhatsAppWidget(user, profile) {
   wrap.hidden = false;
 }
 
+async function loadHomeContactMessages(user) {
+  const wrap = $("#myContactMessagesWrap");
+  if (!wrap || !user) return;
+  try {
+    const token = await user.getIdToken();
+    const res = await fetch("/api/me/contact-messages", {
+      headers: { Authorization: "Bearer " + token }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return;
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    if (!messages.length) {
+      wrap.hidden = true;
+      wrap.replaceChildren();
+      return;
+    }
+    wrap.hidden = false;
+    const head = document.createElement("div");
+    head.className = "wm-support-history-head";
+    const h4 = document.createElement("h4");
+    h4.textContent = "My Messages & Admin Replies";
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.className = "btn btn-outline btn-sm";
+    refreshBtn.textContent = "Refresh";
+    refreshBtn.addEventListener("click", () => loadHomeContactMessages(user));
+    head.append(h4, refreshBtn);
+
+    const list = document.createElement("div");
+    list.className = "wm-support-thread-list";
+    renderSupportThreadList(list, messages);
+    wrap.replaceChildren(head, list);
+  } catch { /* keep form usable */ }
+}
+
 function updateHomeAuthViews(user, profile, isAdm) {
   const sideLogin = $("#sideLoginLink");
   const sideSignup = $("#sideSignupLink");
@@ -79,6 +115,8 @@ function updateHomeAuthViews(user, profile, isAdm) {
     if (memberHero) { memberHero.hidden = true; memberHero.replaceChildren(); }
     if (contactGate) contactGate.hidden = false;
     if (contactForm) contactForm.hidden = true;
+    const myMsgsWrap = $("#myContactMessagesWrap");
+    if (myMsgsWrap) { myMsgsWrap.hidden = true; myMsgsWrap.replaceChildren(); }
     updateWhatsAppWidget(null, null);
     return;
   }
@@ -88,6 +126,7 @@ function updateHomeAuthViews(user, profile, isAdm) {
   if (contactGate) contactGate.hidden = true;
   if (contactForm) contactForm.hidden = false;
   updateWhatsAppWidget(user, profile);
+  loadHomeContactMessages(user);
 
   let title = "Signed in";
   let subtitle = user.email || "";
@@ -808,12 +847,17 @@ async function initHome() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not send message.");
       $("#contactForm").reset();
-      notice(formMsg, "Your message has been sent to Salman Ghani. We will get back to you soon.", "success");
+      notice(formMsg, "Message delivered to Salman Ghani's Admin Dashboard. Replies will appear below.", "success");
+      loadHomeContactMessages(user);
     } catch (err) {
       notice(formMsg, err.message || "Could not send your message.", "error");
     } finally {
       busy(submitBtn, false);
     }
+  });
+
+  window.addEventListener("wm:support-sent", () => {
+    if (currentAuthUser) loadHomeContactMessages(currentAuthUser);
   });
 
   $("#homeSearchForm")?.addEventListener("submit", async event => {

@@ -10,7 +10,7 @@
     "directory": "./cloudflare-pages/dist",
     "binding": "ASSETS",
     "html_handling": "none",
-    "run_worker_first": ["/api", "/api/*", "/wm-ops-7x9k", "/wm-ops-7x9k/*", "/wm-ops-7x9k.html", "/admin*", "/staff-portal*"]
+    "run_worker_first": ["/api", "/api/*", "/wm-ops-7x9k", "/wm-ops-7x9k/*", "/wm-ops-7x9k.html", "/admin", "/admin/", "/admin.html", "/admin-portal", "/admin-portal/*", "/staff-portal", "/staff-portal/*"]
   },
   // Retries approval e-mails that failed or were waiting for e-mail setup (every 15 minutes).
   "triggers": {
