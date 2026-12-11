@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<link rel="icon" href="/assets/logo.svg">
+<link rel="stylesheet" href="/style.css?v=23">
+<title>Private Operations Gate — Wapas Mila</title>
+</head>
+<body class="admin">
+
+<section id="viewBoot" class="admin-auth">
+  <div class="card admin-gate-card" style="text-align:center">
+    <div class="admin-gate-head" style="justify-content:center;gap:10px">
+      <div class="admin-gate-brand">
+        <img src="/assets/logo.svg" alt="" width="32" height="32">
+        <span>Wapas Mila</span>
+      </div>
+    </div>
+    <h1 style="margin-top:8px">Private Operations Portal</h1>
+    <p class="sub" id="adminBootStatus">Connecting securely to authentication...</p>
+    <noscript><p class="alert alert-error">JavaScript is required to open the Private Operations Portal.</p></noscript>
+  </div>
+</section>
+
+<!-- 1) Private Operations Identity Verification -->
+<section id="viewSignin" class="admin-auth" hidden>
+  <div class="card admin-gate-card">
+    <div class="admin-gate-head">
+      <div class="admin-gate-brand">
+        <img src="/assets/logo.svg" alt="" width="32" height="32">
+        <span>Wapas Mila</span>
+      </div>
+      <span class="admin-gate-tag">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.6 3 8.4 7 10 4-1.6 7-5.4 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        Restricted Access
+      </span>
+    </div>
+
+    <ol class="admin-gate-steps" aria-label="Authentication steps">
+      <li class="is-active"><span class="step-num">1</span><span>Identity</span></li>
+      <li><span class="step-num">2</span><span>Verification</span></li>
+    </ol>
+
+    <h1>Private Operations Portal</h1>
+    <p class="sub">Authorized administrative personnel only. All sessions are audited and time-limited.</p>
+    <div id="msgSignin" class="alert" hidden></div>
+
+    <button class="btn btn-google btn-block" id="adminGoogleBtn" type="button" style="margin-bottom:14px">
+      <svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
+      Verify with Google Workspace
+    </button>
+    <div class="divider"><span>or sign in with credentials</span></div>
+    <form id="adminLoginForm" novalidate>
+      <div class="field"><label for="aEmail">Operator Email</label><input id="aEmail" type="email" autocomplete="username" placeholder="operator@domain.com" required></div>
+      <div class="field">
+        <div class="field-label-row"><label for="aPass">Password</label><button class="linklike" id="adminForgotLink" type="button">Reset credentials</button></div>
+        <div class="password-control"><input id="aPass" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" id="adminPassToggle" type="button" aria-label="Show password">Show</button></div>
+      </div>
+      <button class="btn btn-block admin-gate-submit" id="aLoginBtn" type="submit">Continue to Verification <span aria-hidden="true">→</span></button>
+    </form>
+    <div id="adminForgotBox" hidden class="forgot-panel">
+      <div class="field"><label for="adminResetEmail">Operator Email</label><input id="adminResetEmail" type="email" autocomplete="email" placeholder="operator@domain.com"></div>
+      <button class="btn btn-outline btn-sm" id="adminResetBtn" type="button">Send Reset Link</button>
+    </div>
+    <div id="adminVerifyActions" hidden style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary btn-sm" id="adminResendVerifyBtn" type="button" style="flex:1">Send verification email</button>
+      <button class="btn btn-outline btn-sm" id="adminRefreshVerifyBtn" type="button" style="flex:1">I've verified — Check again</button>
+    </div>
+    <div id="notAdminActions" hidden style="margin-top:12px">
+      <button class="btn btn-outline btn-block btn-sm" id="notAdminSignOut" type="button">Sign out &amp; switch account</button>
+    </div>
+    <div class="admin-gate-foot">
+      <span>Protected by server-side access verification</span>
+      <a href="/">← Return to site</a>
+    </div>
+  </div>
+</section>
+
+<!-- 2) Private access code (checked on the server only) -->
+<section id="viewCode" class="admin-auth" hidden>
+  <div class="card admin-gate-card">
+    <div class="admin-gate-head">
+      <div class="admin-gate-brand">
+        <img src="/assets/logo.svg" alt="" width="32" height="32">
+        <span>Wapas Mila</span>
+      </div>
+      <span class="admin-gate-tag">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></svg>
+        Step 2 of 2
+      </span>
+    </div>
+
+    <ol class="admin-gate-steps" aria-label="Authentication steps">
+      <li class="is-done"><span class="step-num">✓</span><span>Identity</span></li>
+      <li class="is-active"><span class="step-num">2</span><span>Verification</span></li>
+    </ol>
+
+    <h1>Security Verification</h1>
+    <p class="sub">Identity verified for <strong id="codeWho"></strong></p>
+    <div id="adminServerNote" class="alert alert-warn" hidden></div>
+    <div id="msgCode" class="alert" hidden></div>
+    <form id="codeForm" novalidate>
+      <div id="adminPairWrap">
+        <div class="field">
+          <label for="adminIdCard">ID Card Number</label>
+          <div class="password-control">
+            <input id="adminIdCard" type="text" inputmode="numeric" maxlength="15" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXXXX-X">
+            <button class="password-toggle" id="adminIdCardToggle" type="button" aria-label="Hide ID card number">Hide</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="adminFavThing">Favourite Thing</label>
+          <div class="password-control">
+            <input id="adminFavThing" type="password" autocomplete="off" placeholder="Enter your favourite thing">
+            <button class="password-toggle" id="adminFavThingToggle" type="button" aria-label="Show favourite thing">Show</button>
+          </div>
+        </div>
+      </div>
+      <div id="adminSingleCodeWrap" hidden>
+        <div class="field">
+          <label for="adminAccessCode">Private Access Code</label>
+          <div class="password-control">
+            <input id="adminAccessCode" type="password" autocomplete="off" placeholder="Enter your private access code">
+            <button class="password-toggle" id="adminCodeToggle" type="button" aria-label="Show access code">Show</button>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-block admin-gate-submit" id="codeBtn" type="submit">Unlock Operations Console</button>
+    </form>
+    <div class="admin-gate-foot">
+      <span>Scrypt-verified &amp; rate-limited</span>
+      <button class="linklike" id="codeSignOut" type="button">Sign out</button>
+    </div>
+  </div>
+</section>
+
+<!-- 3) Dashboard -->
+<div id="viewDash" class="admin-shell" hidden>
+  <aside class="sidebar" id="adminSidebar">
+    <div class="brand"><img src="/assets/logo.svg" width="34" height="34" alt=""><span>Wapas Mila Admin</span></div>
+    <button class="tab active" data-tab="overview">1. Overview</button>
+    <button class="tab" data-tab="users">2. Members</button>
+    <button class="tab" data-tab="approvals">3. Pending Approvals</button>
+    <button class="tab" data-tab="reviews">4. Review Requests</button>
+    <button class="tab" data-tab="lost">5. Lost Items</button>
+    <button class="tab" data-tab="found">6. Found Items</button>
+    <button class="tab" data-tab="returned">7. Returned Items</button>
+    <button class="tab" data-tab="moderation">8. Messages &amp; Moderation</button>
+    <button class="tab" data-tab="reports">9. Reports</button>
+    <button class="tab" data-tab="rewards">10. Rewards Management</button>
+    <button class="tab" data-tab="cities">11. Cities &amp; Universities</button>
+    <button class="tab" data-tab="contact-messages">12. Contact Messages</button>
+    <button class="tab" data-tab="notifications">13. Notifications</button>
+    <button class="tab" data-tab="emails">14. Email Management</button>
+    <button class="tab" data-tab="logs">15. Audit Logs</button>
+    <button class="tab" data-tab="website">16. Website Management</button>
+    <button class="tab" data-tab="admin-settings">17. Admin Settings</button>
+    <button class="tab" data-tab="admin-account">18. My Admin Account</button>
+    <button class="tab tab-logout" id="lockBtn" type="button">19. Logout</button>
+    <div class="who admin-side-profile">
+      <div class="admin-avatar admin-avatar-sm" id="adminSideAvatar" aria-hidden="true">SG</div>
+      <div>
+        <strong id="adminSideName">Administrator</strong>
+        <div id="dashWho"></div>
+      </div>
+    </div>
+  </aside>
+  <div class="admin-scrim" id="adminScrim" hidden></div>
+
+  <main class="admin-main">
+    <div class="admin-topbar">
+      <div class="admin-topbar-left">
+        <button class="btn btn-outline btn-sm admin-mobile-trigger" id="adminMenuBtn" type="button">&#9776; Menu</button>
+        <div>
+          <span class="admin-topbar-kicker" id="adminTodayLabel">Daily Operations</span>
+          <strong class="admin-topbar-title" id="adminMobileTitle">Overview</strong>
+        </div>
+      </div>
+      <div class="admin-topbar-right">
+        <button class="btn btn-outline btn-sm" id="overviewReload" type="button">Refresh Data</button>
+        <div class="admin-profile-pill">
+          <div class="admin-avatar" id="adminTopAvatar" aria-hidden="true">SG</div>
+          <div class="admin-profile-meta">
+            <strong id="adminTopName">Salman Ghani</strong>
+            <small id="adminTopEmail">salmanghania32@gmail.com</small>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1. Overview -->
+    <section id="tab-overview">
+      <div class="admin-hero-banner">
+        <div class="admin-hero-copy">
+          <span class="section-kicker">Wapas Mila Command Center</span>
+          <h2>Administrator Dashboard &amp; Daily Operations</h2>
+          <p>Monitor live member verifications, lost &amp; found item photos, verified community returns, and daily safety priorities across Pakistan.</p>
+          <div class="acts" style="margin-top:12px">
+            <button class="btn btn-sm" type="button" data-jump-tab="approvals">Review Pending Approvals</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="lost">Moderate Items &amp; Photos</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="contact-messages">Contact Messages</button>
+            <button class="btn btn-outline btn-sm" id="exportOverview" type="button">Export Summary CSV</button>
+          </div>
+        </div>
+        <div class="admin-hero-media">
+          <img src="/assets/photos/community-help-640.webp" alt="Wapas Mila community item return support" loading="lazy">
+        </div>
+      </div>
+
+      <div class="daily-strategy-shell" id="dailyStrategyPanel">
+        <div class="daily-strategy-head">
+          <div>
+            <span class="section-kicker">Daily Strategy &amp; Live Pulse</span>
+            <h3>Today's Operations Brief</h3>
+          </div>
+          <span class="badge badge-APPROVED" id="dailyHealthBadge">Live System Sync</span>
+        </div>
+
+        <div class="daily-pulse-grid" id="dailyPulseStats"></div>
+
+        <div class="daily-strategy-grid">
+          <div class="admin-chart-card">
+            <h3>Daily Priority Action Plan</h3>
+            <div class="strategy-list" id="dailyStrategyList"></div>
+          </div>
+          <div class="admin-chart-card">
+            <h3>7-Day Daily Activity Trend</h3>
+            <p class="hint" style="margin-top:-6px;margin-bottom:12px">Posts &amp; verified returns recorded each day over the last 7 days.</p>
+            <div id="dailyTrendChart"></div>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="margin:22px 0 12px;color:var(--dark)">Overall Platform Totals</h3>
+      <div class="stats" id="stats"></div>
+
+      <div class="admin-charts-grid">
+        <div class="admin-chart-card">
+          <h3>Approved Posts by City</h3>
+          <div id="cityAnalytics" class="city-analytics" style="box-shadow:none;border:0;padding:0;margin:0"></div>
+        </div>
+        <div class="admin-chart-card">
+          <h3>Lost vs Found Breakdown</h3>
+          <div id="postTypeChart"></div>
+        </div>
+        <div class="admin-chart-card">
+          <h3>Member Account Status</h3>
+          <div id="userStatusChart"></div>
+        </div>
+      </div>
+
+      <h2 style="font-size:1.2rem;margin-top:20px">Pending member approvals (quick queue)</h2>
+      <div class="table-wrap"><table><thead><tr><th>Member &amp; Photo</th><th>Email</th><th>City</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="pendingBody"></tbody></table></div>
+    </section>
+
+    <!-- 2. Members -->
+    <section id="tab-users" hidden>
+      <h2>Members Management</h2>
+      <div class="toolbar">
+        <select id="userFilter"><option value="">All statuses</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>BLOCKED</option></select>
+        <select id="userCityFilter"><option value="">All cities</option></select>
+        <input id="userSearch" placeholder="Search name, email or mobile">
+        <button class="btn btn-outline btn-sm" id="usersReload" type="button">Reload</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Member &amp; Photo</th><th>Email</th><th>City</th><th>Status</th><th>Actions</th></tr></thead><tbody id="usersBody"></tbody></table></div>
+      <p class="hint">Showing up to 300 members from the live database.</p>
+      <div id="usersPagination" class="pagination"></div>
+    </section>
+
+    <!-- 3. Pending Approvals -->
+    <section id="tab-approvals" hidden>
+      <h2>Pending Approvals</h2>
+      <p class="hint">Review newly registered members. You can view full details, approve, request additional information, or reject with a reason.</p>
+      <div class="table-wrap"><table><thead><tr><th>Member &amp; Photo</th><th>Email</th><th>City</th><th>Registered</th><th>Actions</th></tr></thead><tbody id="approvalsBody"></tbody></table></div>
+    </section>
+
+    <!-- 4. Review Requests -->
+    <section id="tab-reviews" hidden>
+      <h2>Member Review Requests</h2>
+      <p class="hint">Pending members can request a review and send follow-up replies. Reply or take direct account action below.</p>
+      <div class="table-wrap"><table><thead><tr><th>Member</th><th>Sent</th><th>Status</th><th>Conversation</th><th>Actions</th></tr></thead><tbody id="reviewBody"></tbody></table></div>
+    </section>
+
+    <!-- 5. Lost Items -->
+    <section id="tab-lost" hidden>
+      <h2>Lost Items Moderation</h2>
+      <div class="toolbar">
+        <select id="lostFilter"><option value="">All statuses</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>REMOVED</option><option>EXPIRED</option></select>
+        <input id="lostSearch" placeholder="Search title, category or city">
+        <button class="btn btn-outline btn-sm" id="exportLostBtn" type="button">Export Lost CSV</button>
+        <button class="btn btn-sm" id="lostReload" type="button">Reload</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Photo</th><th>Title</th><th>Type</th><th>Category</th><th>City</th><th>Status</th><th>Actions</th></tr></thead><tbody id="lostBody"></tbody></table></div>
+    </section>
+
+    <!-- 6. Found Items -->
+    <section id="tab-found" hidden>
+      <h2>Found Items Moderation</h2>
+      <div class="toolbar">
+        <select id="foundFilter"><option value="">All statuses</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>REMOVED</option><option>EXPIRED</option></select>
+        <input id="foundSearch" placeholder="Search title, category or city">
+        <button class="btn btn-outline btn-sm" id="exportFoundBtn" type="button">Export Found CSV</button>
+        <button class="btn btn-sm" id="foundReload" type="button">Reload</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Photo</th><th>Title</th><th>Type</th><th>Category</th><th>City</th><th>Status</th><th>Actions</th></tr></thead><tbody id="foundBody"></tbody></table></div>
+      <h3 style="margin-top:24px">Expired Post History</h3>
+      <div class="table-wrap"><table><thead><tr><th>Title</th><th>City</th><th>Expiry</th><th>Expired</th><th>Actions</th></tr></thead><tbody id="expiredBody"></tbody></table></div>
+      <div hidden><tbody id="postsBody"></tbody><div id="postsPagination"></div></div>
+    </section>
+
+    <!-- 7. Returned Items -->
+    <section id="tab-returned" hidden>
+      <h2>Returned Items History</h2>
+      <p class="hint">Permanent records of verified returns. These items never appear in public listings or search.</p>
+      <div class="acts" style="margin-bottom:12px"><button class="btn btn-outline btn-sm" id="reconcileBtn" type="button">Close out older verified returns</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Photo</th><th>Item</th><th>City</th><th>People</th><th>Returned</th><th>Status</th></tr></thead><tbody id="returnedBody"></tbody></table></div>
+    </section>
+
+    <!-- 8. Messages & Moderation -->
+    <section id="tab-moderation" hidden>
+      <h2>Messages &amp; Moderation</h2>
+      <h3>Pending chat attachments</h3>
+      <div class="table-wrap"><table><thead><tr><th>Chat</th><th>Uploader</th><th>Scan</th><th>Status</th><th>Actions</th></tr></thead><tbody id="attachmentsBody"></tbody></table></div>
+      <h3 style="margin-top:22px">User warning history</h3>
+      <div class="table-wrap"><table><thead><tr><th>Member</th><th>Warnings</th><th>Restriction</th><th>Type</th><th>When</th></tr></thead><tbody id="warningBody"></tbody></table></div>
+    </section>
+
+    <!-- 9. Reports -->
+    <section id="tab-reports" hidden>
+      <h2>Reports &amp; Appeals</h2>
+      <h3>Open reports (Posts &amp; Chats)</h3>
+      <div class="table-wrap"><table><thead><tr><th>Type</th><th>Target</th><th>Reason</th><th>When</th><th>Review</th></tr></thead><tbody id="reportsBody"></tbody></table></div>
+      <h3 style="margin-top:22px">Member restriction appeals</h3>
+      <div class="table-wrap"><table><thead><tr><th>User</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead><tbody id="appealsBody"></tbody></table></div>
+    </section>
+
+    <!-- 10. Rewards Management -->
+    <section id="tab-rewards" hidden>
+      <h2>Rewards Management</h2>
+      <div class="toolbar"><input id="heroUid" placeholder="User UID"><button class="btn btn-sm" id="approveReward" type="button">Approve monthly reward</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Hero</th><th>Verified returns</th><th>Monthly stars</th><th>Reputation</th></tr></thead><tbody id="adminHeroesBody"></tbody></table></div>
+    </section>
+
+    <!-- 11. Cities, Universities & Campuses Management -->
+    <section id="tab-cities" hidden>
+      <h2>Cities, Universities &amp; Locations</h2>
+      <p class="hint">Add any city, university, campus, college, or area. Only <strong>Enabled</strong> locations appear on the Homepage and Signup form.</p>
+      <div class="toolbar">
+        <select id="cityKind" aria-label="Filter location type">
+          <option value="">All types</option>
+          <option value="City">City</option>
+          <option value="University">University</option>
+          <option value="Campus">Campus</option>
+          <option value="College">College</option>
+          <option value="Town / Area">Town / Area</option>
+          <option value="Other">Other</option>
+        </select>
+        <select id="cityProvince" aria-label="Filter province or group"></select>
+        <input id="citySearch" placeholder="Search city, university or campus">
+        <select id="cityState" aria-label="Filter status"><option value="">All</option><option value="on">Enabled</option><option value="off">Disabled</option></select>
+        <button class="btn btn-sm" id="addCityBtn" type="button">+ Add City / University</button>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Province / Group</th><th>Country</th><th>Status</th><th>Actions</th></tr></thead><tbody id="citiesBody"></tbody></table></div>
+    </section>
+
+    <!-- 12. Contact Messages -->
+    <section id="tab-contact-messages" hidden>
+      <h2>Contact Us Messages (Salman Ghani / Gmail)</h2>
+      <p class="hint">Messages sent through Contact Us are saved here and forwarded to <strong>salmanghania32@gmail.com</strong> when SMTP/email delivery is enabled.</p>
+      <div class="table-wrap"><table><thead><tr><th>Sender</th><th>Topic &amp; Subject</th><th>Message</th><th>Gmail Status</th><th>Reply &amp; Action</th></tr></thead><tbody id="contactMessagesBody"></tbody></table></div>
+    </section>
+
+    <!-- 13. Notifications -->
+    <section id="tab-notifications" hidden>
+      <h2>Send Notifications</h2>
+      <div class="card" style="max-width:600px">
+        <p class="sub">Send an in-app notification to a specific member or broadcast to all Approved or Pending members.</p>
+        <form id="adminNotifForm">
+          <div class="field"><label for="notifTargetMode">Target Audience</label>
+            <select id="notifTargetMode">
+              <option value="APPROVED">All Approved Members</option>
+              <option value="PENDING">All Pending Members</option>
+              <option value="UID">Specific User (by UID)</option>
+            </select>
+          </div>
+          <div class="field" id="notifUidWrap" hidden><label for="notifUid">User UID</label><input id="notifUid" maxlength="128" placeholder="Paste target member UID"></div>
+          <div class="field"><label for="notifTitle">Notification Title</label><input id="notifTitle" minlength="3" maxlength="100" required placeholder="e.g. Verification reminder"></div>
+          <div class="field"><label for="notifMessage">Message</label><textarea id="notifMessage" rows="3" minlength="5" maxlength="500" required placeholder="Write a clear message..."></textarea></div>
+          <button class="btn" id="notifSendBtn" type="submit">Send Notification</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 14. Email Management -->
+    <section id="tab-emails" hidden>
+      <h2>Email Management</h2>
+      <p class="hint">Monitor automated approval emails and safely retry failed deliveries.</p>
+      <div class="table-wrap"><table><thead><tr><th>Recipient</th><th>Type</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Sent / next retry</th><th>Action</th></tr></thead><tbody id="emailBody"></tbody></table></div>
+    </section>
+
+    <!-- 15. Audit Logs -->
+    <section id="tab-logs" hidden>
+      <h2>Audit Logs</h2>
+      <div class="table-wrap"><table><thead><tr><th>When</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody id="logsBody"></tbody></table></div>
+      <p class="hint">Latest 50 administrative audit events.</p>
+    </section>
+
+    <!-- 16. Website Management -->
+    <section id="tab-website" hidden>
+      <h2>Website Management</h2>
+      <div class="card" style="max-width:560px">
+        <div class="toggle-row"><input type="checkbox" id="setReg"><label for="setReg"><strong>New registrations open</strong></label></div>
+        <div class="toggle-row"><input type="checkbox" id="setMaintenance"><label for="setMaintenance"><strong>Maintenance mode</strong></label></div>
+        <h3 style="margin:16px 0 4px">Country availability</h3>
+        <div id="countryList"></div>
+        <div class="toolbar" style="margin-top:10px"><input id="newCountry" placeholder="Add country name"><button class="btn btn-outline btn-sm" id="addCountry" type="button">Add</button></div>
+        <div class="field" style="margin-top:14px"><label for="setNote">Announcement <small>(optional, max 200 characters)</small></label><textarea id="setNote" rows="2" maxlength="200"></textarea></div>
+        <button class="btn" id="saveSettings" type="button">Save website settings</button>
+      </div>
+    </section>
+
+    <!-- 17. Admin Settings -->
+    <section id="tab-admin-settings" hidden>
+      <h2>Admin Settings</h2>
+      <div class="card" style="max-width:620px">
+        <p class="sub">Server-enforced security and moderation defaults.</p>
+        <dl class="details">
+          <dt>Access code protection</dt><dd>Verified server-side with scrypt hash &amp; rate limiting</dd>
+          <dt>Admin authentication</dt><dd>Firebase custom claims (superAdmin) + owner binding</dd>
+          <dt>Auto-lock policy</dt><dd>Timed claim expiry; signs out automatically on expiration</dd>
+          <dt>Quick data export</dt><dd><button class="btn btn-outline btn-sm" id="exportPosts" type="button">Export All Posts CSV</button></dd>
+        </dl>
+        <button class="btn btn-danger btn-sm" id="adminSettingsLockBtn" type="button" style="margin-top:12px">Lock &amp; End Admin Session</button>
+      </div>
+    </section>
+
+    <!-- 18. My Admin Account -->
+    <section id="tab-admin-account" hidden>
+      <h2>My Admin Account</h2>
+      <div class="card admin-account-card">
+        <div class="admin-account-photo-row">
+          <div class="admin-avatar admin-avatar-lg" id="adminAccountAvatar" aria-hidden="true">SG</div>
+          <div>
+            <h3>Administrator Profile Photo</h3>
+            <p class="hint" style="margin:2px 0 10px">Upload a JPG, PNG, or WebP photo for your Admin header and sidebar badge.</p>
+            <div class="acts">
+              <input id="adminPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" style="max-width:230px">
+              <button class="btn btn-sm" id="adminPhotoSaveBtn" type="button">Upload Photo</button>
+              <button class="btn btn-outline btn-sm" id="adminPhotoDeleteBtn" type="button">Remove Photo</button>
+            </div>
+          </div>
+        </div>
+        <dl class="details" style="margin-top:18px">
+          <dt>Administrator Email</dt><dd id="adminAccEmail">-</dd>
+          <dt>Account UID</dt><dd id="adminAccUid">-</dd>
+          <dt>Role</dt><dd id="adminAccRole">Super Administrator</dd>
+          <dt>Unlock Session Expires</dt><dd id="adminAccExpiry">-</dd>
+        </dl>
+        <div class="acts" style="margin-top:14px">
+          <button class="btn btn-outline btn-sm" id="adminResetPwBtn" type="button">Send Password Reset Email</button>
+          <button class="btn btn-danger btn-sm" id="adminAccLogoutBtn" type="button">Logout</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="memberDetailDialog" class="chat-review-dialog">
+  <h3 id="mdTitle" style="margin-top:0">Member Profile &amp; History</h3>
+  <div id="mdBody"></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn btn-outline btn-sm" id="mdClose" type="button">Close</button></div>
+</dialog>
+
+<dialog id="reasonDialog">
+  <h3 id="reasonDialogTitle" style="margin-top:0">Provide Reason</h3>
+  <p class="hint" id="reasonDialogHint"></p>
+  <form id="reasonDialogForm">
+    <div class="field"><label for="reasonDialogInput">Message / Reason</label><textarea id="reasonDialogInput" rows="3" maxlength="300"></textarea></div>
+    <div class="acts" style="justify-content:flex-end">
+      <button class="btn btn-outline btn-sm" id="reasonDialogCancel" type="button">Cancel</button>
+      <button class="btn btn-sm" id="reasonDialogSubmit" type="submit">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="chatReviewDialog" class="chat-review-dialog">
+  <h3 id="chatReviewTitle">Private chat review</h3>
+  <p class="hint">Access to this conversation is recorded in the Admin activity log.</p>
+  <div id="chatReviewMessages" class="chat-review-messages"></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn btn-outline btn-sm" id="chatReviewClose" type="button">Close</button></div>
+</dialog>
+
+<dialog id="cityDialog">
+  <h3 id="cityDialogTitle" style="margin-top:0">Add City or University</h3>
+  <div class="field"><label for="cKind">Location Type</label>
+    <select id="cKind">
+      <option value="City">City</option>
+      <option value="University">University</option>
+      <option value="Campus">Campus</option>
+      <option value="College">College</option>
+      <option value="Town / Area">Town / Area</option>
+      <option value="Other">Other</option>
+    </select>
+  </div>
+  <div class="field"><label for="cName">City / University / Campus Name</label><input id="cName" maxlength="80" placeholder="e.g. Lahore, Punjab University, LUMS, NUST"></div>
+  <div class="field"><label for="cProvince">Province / Group</label><input id="cProvince" list="provList" maxlength="80" placeholder="e.g. Punjab, Sindh, Islamabad Capital Territory"><datalist id="provList"></datalist></div>
+  <div class="field"><label for="cCountry">Country</label><input id="cCountry" maxlength="60"></div>
+  <div class="toggle-row" style="border-bottom:0;padding:4px 0 10px">
+    <input type="checkbox" id="cEnabled" checked>
+    <label for="cEnabled"><strong>Enable immediately on Homepage &amp; Signup</strong></label>
+  </div>
+  <div id="cityQuickPresets" class="city-presets-box" style="margin-bottom:12px">
+    <small class="hint" style="display:block;margin-bottom:6px">Quick fill examples (or type any location manually):</small>
+    <div class="acts" style="gap:6px">
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="Lahore|City|Punjab">Lahore</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="Karachi|City|Sindh">Karachi</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="Islamabad|City|Islamabad Capital Territory">Islamabad</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="University of the Punjab|University|Punjab">Punjab University</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="NUST Islamabad|University|Islamabad Capital Territory">NUST</button>
+      <button class="btn btn-outline btn-sm" type="button" data-city-preset="LUMS Lahore|University|Punjab">LUMS</button>
+    </div>
+  </div>
+  <div id="cityDialogMsg" class="alert" hidden></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn btn-outline btn-sm" id="cCancel" type="button">Cancel</button><button class="btn btn-sm" id="cSave" type="button">Save Location</button></div>
+</dialog>
+
+<dialog id="postEditDialog">
+  <h3 style="margin-top:0">Edit public post</h3>
+  <form id="postEditForm">
+    <div class="grid-2">
+      <div class="field"><label for="editPostType">Type</label><select id="editPostType" required><option>LOST</option><option>FOUND</option></select></div>
+      <div class="field"><label for="editPostCategory">Category</label><select id="editPostCategory" required><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select></div>
+    </div>
+    <div class="field"><label for="editPostTitle">Title</label><input id="editPostTitle" maxlength="100" required></div>
+    <div class="field"><label for="editPostDescription">Description</label><textarea id="editPostDescription" rows="4" maxlength="1500" required></textarea></div>
+    <div class="grid-2">
+      <div class="field"><label for="editPostBrand">Brand</label><input id="editPostBrand" maxlength="60"></div>
+      <div class="field"><label for="editPostColor">Colour</label><input id="editPostColor" maxlength="40"></div>
+    </div>
+    <div class="grid-2">
+      <div class="field"><label for="editPostCity">City / University</label><input id="editPostCity" maxlength="80" required></div>
+      <div class="field"><label for="editPostProvince">Province / Group</label><input id="editPostProvince" maxlength="80" required></div>
+    </div>
+    <div class="field"><label for="editPostArea">Approximate area only</label><input id="editPostArea" maxlength="160" required></div>
+    <div class="field"><label for="editPostDate">Event date</label><input id="editPostDate" type="date" required></div>
+    <div id="postEditMessage" class="alert" hidden></div>
+    <div class="acts"><button class="btn btn-outline btn-sm" id="cancelPostEdit" type="button">Cancel</button><button class="btn btn-sm" id="savePostEdit" type="submit">Save changes</button></div>
+  </form>
+</dialog>
+
+<dialog id="adminConfirmDialog">
+  <h3 id="adminConfirmTitle" style="margin-top:0">Confirm Action</h3>
+  <p class="hint" id="adminConfirmText"></p>
+  <div class="acts" style="justify-content:flex-end;margin-top:16px">
+    <button class="btn btn-outline btn-sm" id="adminConfirmCancel" type="button">Cancel</button>
+    <button class="btn btn-sm" id="adminConfirmOk" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<script src="/admin-boot.js?v=1" defer></script>
+<script type="module" src="/admin.js?v=13"></script>
+</body>
+</html>

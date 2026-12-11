@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "wapas-mila",
+  "main": "./cloudflare-workers/index.js",
+  "compatibility_date": "2026-12-07",
+  "assets": {
+    "directory": "./cloudflare-pages/dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/api", "/api/*", "/wm-ops-7x9k", "/wm-ops-7x9k/*", "/wm-ops-7x9k.html", "/admin*", "/staff-portal*"]
+  },
+  // Retries approval e-mails that failed or were waiting for e-mail setup (every 15 minutes).
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+  "observability": {
+    "enabled": true
+  },
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 8787
+  }
+}

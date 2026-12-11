@@ -8,6 +8,7 @@ const publicDirectory = path.resolve(scriptDirectory, "..", "public");
 const generatedImagesDirectory = path.resolve(scriptDirectory, "..", "src", "assets", "images");
 const privateAdminSource = path.resolve(scriptDirectory, "..", "server", "private-admin.html");
 
+copyFileSync(privateAdminSource, path.join(publicDirectory, "wm-ops-7x9k.html"));
 rmSync(outputDirectory, { recursive: true, force: true });
 mkdirSync(outputDirectory, { recursive: true });
 cpSync(publicDirectory, outputDirectory, { recursive: true });

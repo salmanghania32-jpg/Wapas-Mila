@@ -88,18 +88,18 @@ test("Worker serves private admin portal at /wm-ops-7x9k and blocks public admin
     }
   };
 
-  const adminRes = await worker.fetch(new Request("https://wapas-mila-api.salmanghania32.workers.dev/wm-ops-7x9k"), assetsEnv);
+  const adminRes = await worker.fetch(new Request("https://wapas-mila.salmanghania32.workers.dev/wm-ops-7x9k"), assetsEnv);
   assert.equal(adminRes.status, 200);
   assert.equal(fetchedAssetPath, "/wm-ops-7x9k.html");
   assert.equal(adminRes.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
   assert.equal(adminRes.headers.get("cache-control"), "no-store");
 
-  const slashRes = await worker.fetch(new Request("https://wapas-mila-api.salmanghania32.workers.dev/wm-ops-7x9k/"), assetsEnv);
+  const slashRes = await worker.fetch(new Request("https://wapas-mila.salmanghania32.workers.dev/wm-ops-7x9k/"), assetsEnv);
   assert.equal(slashRes.status, 302);
-  assert.equal(slashRes.headers.get("location"), "https://wapas-mila-api.salmanghania32.workers.dev/wm-ops-7x9k");
+  assert.equal(slashRes.headers.get("location"), "https://wapas-mila.salmanghania32.workers.dev/wm-ops-7x9k");
 
   for (const blocked of ["/admin.html", "/admin", "/admin/", "/admin-portal", "/staff-portal", "/wm-ops-7x9k.html"]) {
-    const blockedRes = await worker.fetch(new Request(`https://wapas-mila-api.salmanghania32.workers.dev${blocked}`), assetsEnv);
+    const blockedRes = await worker.fetch(new Request(`https://wapas-mila.salmanghania32.workers.dev${blocked}`), assetsEnv);
     assert.equal(blockedRes.status, 404, `Expected 404 for ${blocked}`);
   }
 });

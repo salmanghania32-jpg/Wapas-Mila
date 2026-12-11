@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node server/index.js",
     "start": "node server/index.js",
-    "build": "npm run check",
+    "build": "npm run check && node cloudflare-pages/build.mjs",
     "lint": "npm run check",
     "hash-code": "node server/scripts/hash-code.js",
     "seed": "node server/scripts/seed-cities.js",

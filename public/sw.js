@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v38";
+const CACHE = "wapas-mila-v39";
 const CORE = [
   "/",
   "/index.html",
@@ -68,7 +68,7 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith("/wm-ops-7x9k")
       || url.pathname === "/admin.html" || url.pathname === "/admin" || url.pathname === "/admin/"
       || url.pathname.startsWith("/admin-portal") || url.pathname.startsWith("/staff-portal")
-      || url.pathname === "/admin.js" || url.pathname === "/admin-extras.js") return;
+      || url.pathname === "/admin.js" || url.pathname === "/admin-extras.js" || url.pathname === "/admin-boot.js") return;
 
   // Network-first for HTML navigations and app scripts/styles so updates apply immediately without stale auth flows
   const isDynamic = event.request.mode === "navigate"

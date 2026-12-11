@@ -66,7 +66,7 @@ npm install
 Console -> **Build -> Authentication -> Get started -> Sign-in method**:
 - **Email/Password** -> Enable -> Save.
 - **Google** -> Enable -> choose a support email -> Save.
-Then **Settings -> Authorized domains**: `localhost` is there by default. Add the exact site host users visit; for this Worker that is `wapas-mila-api.salmanghania32.workers.dev`. If the older `wapas-mila.salmanghania32.workers.dev` host is still used, add that separately.
+Then **Settings -> Authorized domains**: `localhost` is there by default. Add the exact site host users visit: `wapas-mila.salmanghania32.workers.dev`.
 For Google sign-in, keep the Firebase web app's `authDomain` as `wapas-mila.firebaseapp.com`. The Google OAuth redirect URI is `https://wapas-mila.firebaseapp.com/__/auth/handler`; when using a custom Google OAuth client, confirm that exact URI is registered in its Google Cloud Console credentials.
 
 ### 6. Create Firestore and add the web config

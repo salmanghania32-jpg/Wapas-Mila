@@ -23,7 +23,7 @@ test("service worker leaves Google auth scripts and Firebase APIs to the browser
     "https://apis.google.com/js/api.js",
     "https://accounts.google.com/o/oauth2/auth",
     "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri",
-    "https://wapas-mila-api.salmanghania32.workers.dev/api/health"
+    "https://wapas-mila.salmanghania32.workers.dev/api/health"
   ]) {
     let intercepted = false;
     fetchHandler({
