@@ -66,6 +66,7 @@ export function friendlyError(e) {
     "storage/unauthorized": "Profile photo upload was denied by Firebase Storage rules. Check image size (< 512 KB) and format (JPG/PNG/WebP).",
     "storage/retry-limit-exceeded": "Connection timed out while uploading your profile photo. Please try a smaller photo and retry.",
     "storage/canceled": "Profile photo upload was cancelled.",
+    "storage/unknown": "Profile photo storage could not respond. Please retry uploading your photo.",
     "unavailable": "Could not reach Cloud Firestore right now. Check your internet connection and try again.",
     "permission-denied": "Could not save your details. This mobile number may already be registered to another account, or the selected city / registration is not open."
   };

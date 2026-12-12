@@ -3704,6 +3704,99 @@ register("GET", "/api/me/contact-messages", "auth", async ({ authUser, db }) => 
   }
 });
 
+const PROFILE_PHOTO_COLLECTION = "profile_photos";
+const MAX_PROFILE_PHOTO_BYTES = 145 * 1024;
+
+function decodeProfilePhotoBase64(base64) {
+  const clean = String(base64 || "").replace(/\s+/g, "");
+  if (!clean || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean) || clean.length % 4 === 1) return null;
+  try {
+    const binary = atob(clean);
+    return { clean, bytes: Uint8Array.from(binary, ch => ch.charCodeAt(0)) };
+  } catch {
+    return null;
+  }
+}
+
+function parseProfilePhotoPayload(body) {
+  const rawDataUrl = typeof body?.dataUrl === "string" ? body.dataUrl.trim() : "";
+  const rawBase64 = typeof body?.dataBase64 === "string" ? body.dataBase64.trim() : "";
+  let base64Input = "";
+  if (rawDataUrl) {
+    const match = /^data:image\/jpeg;base64,([A-Za-z0-9+/=\s]+)$/i.exec(rawDataUrl);
+    if (!match) return { error: "Profile photo must be a valid JPEG image." };
+    base64Input = match[1];
+  } else if (rawBase64) {
+    base64Input = rawBase64;
+  } else {
+    return { error: "Profile photo data is required." };
+  }
+  const decoded = decodeProfilePhotoBase64(base64Input);
+  if (!decoded) return { error: "Invalid profile photo encoding." };
+  if (decoded.bytes.length < 16 || decoded.bytes.length > MAX_PROFILE_PHOTO_BYTES) {
+    return { error: "Compressed profile photo must be 145 KB or smaller." };
+  }
+  if (!validImageSignature(decoded.bytes, "image/jpeg")) {
+    return { error: "Profile photo must be a valid JPEG image." };
+  }
+  return decoded;
+}
+
+register("POST", "/api/account/profile-photo", "auth", async ({ authUser, body, db }) => {
+  try {
+    const parsed = parseProfilePhotoPayload(body);
+    if (parsed.error) return apiError(parsed.error, 400);
+    await db.setDocument(`${PROFILE_PHOTO_COLLECTION}/${authUser.uid}`, {
+      uid: authUser.uid,
+      contentType: "image/jpeg",
+      dataBase64: parsed.clean,
+      size: parsed.bytes.length,
+      updatedAt: FirestoreFieldValue.serverTimestamp()
+    });
+    return json({
+      ok: true,
+      photoPath: `profile-photos/${authUser.uid}/avatar.jpg`,
+      storage: "firestore"
+    });
+  } catch (error) {
+    cleanError(error, "Profile photo fallback upload");
+    return apiError("Could not upload your profile photo.");
+  }
+});
+
+register("DELETE", "/api/account/profile-photo", "auth", async ({ authUser, db }) => {
+  try {
+    await db.deleteDocument(`${PROFILE_PHOTO_COLLECTION}/${authUser.uid}`).catch(() => {});
+    return json({ ok: true });
+  } catch (error) {
+    cleanError(error, "Profile photo fallback delete");
+    return apiError("Could not delete your profile photo.");
+  }
+});
+
+register("GET", "/api/profile-photos/:uid", "auth", async ({ params, db }) => {
+  try {
+    if (!POST_ID.test(params.uid)) return apiError("Profile photo not found.", 404);
+    const photoDoc = await readDocument(db, `${PROFILE_PHOTO_COLLECTION}/${params.uid}`);
+    if (!photoDoc?.dataBase64) return apiError("Profile photo not found.", 404);
+    const decoded = decodeProfilePhotoBase64(photoDoc.dataBase64);
+    if (!decoded || !validImageSignature(decoded.bytes, "image/jpeg")) {
+      return apiError("Profile photo not found.", 404);
+    }
+    return new Response(decoded.bytes, {
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "private, max-age=300",
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+  } catch (error) {
+    cleanError(error, "Profile photo fallback read");
+    return apiError("Could not load profile photo.");
+  }
+});
+
 register("GET", "/api/admin/contact-messages", "admin", async ({ db }) => {
   try {
     const docs = await db.queryCollection(CONTACT_COLLECTION, {

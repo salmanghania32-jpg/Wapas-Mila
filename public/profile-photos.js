@@ -1,9 +1,45 @@
-import { getFirebaseStorage } from "./firebase-config.js";
+import { auth, API_BASE, getFirebaseStorage } from "./firebase-config.js";
 import { getBytes, ref, uploadBytes, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 const MAX_STORED_BYTES = 512 * 1024;
+const MAX_FALLBACK_BYTES = 135 * 1024;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const STORAGE_FALLBACK_KEY = "wm_storage_fallback_until";
+const STORAGE_FALLBACK_TTL_MS = 5 * 60 * 1000;
+
+let storageUnavailableUntil = 0;
+
+function isStorageUnavailable() {
+  if (Date.now() < storageUnavailableUntil) return true;
+  try {
+    const raw = Number(sessionStorage.getItem(STORAGE_FALLBACK_KEY) || 0);
+    if (raw > Date.now()) {
+      storageUnavailableUntil = raw;
+      return true;
+    }
+  } catch { /* ignore sessionStorage unavailability */ }
+  return false;
+}
+
+function markStorageUnavailable() {
+  storageUnavailableUntil = Date.now() + STORAGE_FALLBACK_TTL_MS;
+  try {
+    sessionStorage.setItem(STORAGE_FALLBACK_KEY, String(storageUnavailableUntil));
+  } catch { /* ignore sessionStorage unavailability */ }
+}
+
+function isStorageUnavailableError(error) {
+  const code = String(error?.code || "");
+  const msg = String(error?.message || "");
+  return code === "storage/unknown"
+    || code === "storage/bucket-not-found"
+    || code === "storage/project-not-found"
+    || code === "storage/unauthenticated"
+    || code === "storage/unauthorized"
+    || code === "storage/retry-limit-exceeded"
+    || /storage\/unknown|bucket-not-found|404|not found|timed out/i.test(msg);
+}
 
 export function validateProfilePhoto(file) {
   if (!file) return "Choose a profile photo.";
@@ -48,13 +84,10 @@ async function decodeImage(file) {
   }
 }
 
-async function compressPhoto(file) {
-  const validationError = validateProfilePhoto(file);
-  if (validationError) throw new Error(validationError);
-
+async function renderCompressedJpeg(file, maxDimension, qualities, maxBytes) {
   const image = await decodeImage(file);
   try {
-    const scale = Math.min(1, 512 / Math.max(1, image.width, image.height));
+    const scale = Math.min(1, maxDimension / Math.max(1, image.width, image.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.width * scale));
     canvas.height = Math.max(1, Math.round(image.height * scale));
@@ -62,20 +95,92 @@ async function compressPhoto(file) {
     if (!context) throw new Error("This browser could not process the selected photo.");
     context.drawImage(image.source, 0, 0, canvas.width, canvas.height);
 
-    for (const quality of [0.82, 0.72, 0.62, 0.52, 0.42]) {
+    for (const quality of qualities) {
       const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
-      if (blob && blob.size < MAX_STORED_BYTES) return blob;
+      if (blob && blob.size <= maxBytes) return blob;
     }
-    throw new Error("Could not compress this photo enough. Please choose another image.");
+    return null;
   } finally {
     image.cleanup();
   }
+}
+
+async function compressPhoto(file) {
+  const validationError = validateProfilePhoto(file);
+  if (validationError) throw new Error(validationError);
+
+  const blob = await renderCompressedJpeg(file, 512, [0.82, 0.72, 0.62, 0.52, 0.42], MAX_STORED_BYTES - 1);
+  if (blob) return blob;
+  throw new Error("Could not compress this photo enough. Please choose another image.");
+}
+
+async function compressPhotoForFallback(file, existingBlob) {
+  if (existingBlob && existingBlob.size <= MAX_FALLBACK_BYTES) return existingBlob;
+  const medium = await renderCompressedJpeg(file, 384, [0.72, 0.6, 0.48, 0.36, 0.28], MAX_FALLBACK_BYTES);
+  if (medium) return medium;
+  const small = await renderCompressedJpeg(file, 256, [0.55, 0.42, 0.3], MAX_FALLBACK_BYTES);
+  if (small) return small;
+  throw new Error("Could not compress this photo enough. Please choose another image.");
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not prepare photo for upload."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function uploadProfilePhotoViaServer(user, initialBlob, file) {
+  const fallbackBlob = await compressPhotoForFallback(file, initialBlob);
+  const dataUrl = await blobToDataUrl(fallbackBlob);
+  const token = await user.getIdToken();
+  const res = await withTimeout(
+    fetch(`${API_BASE}/api/account/profile-photo`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ dataUrl })
+    }),
+    STORAGE_TIMEOUT_MS,
+    "Profile photo upload timed out. Please check your connection and try again."
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || "Could not upload profile photo.");
+  }
+  return data.photoPath || `profile-photos/${user.uid}/avatar.jpg`;
+}
+
+function uidFromPhotoPath(path) {
+  const match = /^profile-photos\/([A-Za-z0-9_-]{1,128})\/avatar\.jpg$/i.exec(String(path || "").trim());
+  return match ? match[1] : "";
+}
+
+async function readProfilePhotoFromServer(uid) {
+  if (!uid) throw new Error("Profile photo not found.");
+  const headers = {};
+  if (auth.currentUser) {
+    const token = await auth.currentUser.getIdToken().catch(() => "");
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await withTimeout(
+    fetch(`${API_BASE}/api/profile-photos/${encodeURIComponent(uid)}`, { headers }),
+    8000,
+    "Photo download timed out."
+  );
+  if (!res.ok) throw new Error("Profile photo not found.");
+  return await res.blob();
 }
 
 const compressedBlobCache = new WeakMap();
 let storageWarmPromise = null;
 
 export function warmProfilePhotoStorage() {
+  if (isStorageUnavailable()) return Promise.resolve(null);
   if (!storageWarmPromise) {
     storageWarmPromise = getFirebaseStorage().catch(() => {
       storageWarmPromise = null;
@@ -99,30 +204,75 @@ export function precompressProfilePhoto(file) {
 
 export async function uploadProfilePhoto(user, file) {
   if (!user?.uid) throw new Error("Sign in before uploading a profile photo.");
-  const [blob, storage] = await Promise.all([
-    precompressProfilePhoto(file),
-    withTimeout(
+  const blob = await precompressProfilePhoto(file);
+  if (isStorageUnavailable()) {
+    return uploadProfilePhotoViaServer(user, blob, file);
+  }
+  try {
+    const storage = await withTimeout(
       warmProfilePhotoStorage().then(s => s || getFirebaseStorage()),
       8000,
       "Storage service took too long to connect. Please try again."
-    )
-  ]);
-  const photoRef = ref(storage, `profile-photos/${user.uid}/avatar.jpg`);
-  await withTimeout(
-    uploadBytes(photoRef, blob, { contentType: "image/jpeg" }),
-    STORAGE_TIMEOUT_MS,
-    "Profile photo upload timed out. Please check your internet connection or choose a smaller photo."
-  );
-  return photoRef.fullPath;
+    );
+    const photoRef = ref(storage, `profile-photos/${user.uid}/avatar.jpg`);
+    await withTimeout(
+      uploadBytes(photoRef, blob, { contentType: "image/jpeg" }),
+      STORAGE_TIMEOUT_MS,
+      "Profile photo upload timed out. Please check your internet connection or choose a smaller photo."
+    );
+    return photoRef.fullPath;
+  } catch (err) {
+    if (isStorageUnavailableError(err)) markStorageUnavailable();
+    return uploadProfilePhotoViaServer(user, blob, file);
+  }
 }
 
 export async function readProfilePhoto(path) {
-  const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
-  const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), 8000, "Photo download timed out.");
-  return new Blob([bytes], { type: "image/jpeg" });
+  const uid = uidFromPhotoPath(path);
+  if (uid && isStorageUnavailable()) {
+    try {
+      return await readProfilePhotoFromServer(uid);
+    } catch (serverErr) {
+      const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
+      const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), 8000, "Photo download timed out.");
+      return new Blob([bytes], { type: "image/jpeg" });
+    }
+  }
+  try {
+    const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
+    const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), 8000, "Photo download timed out.");
+    return new Blob([bytes], { type: "image/jpeg" });
+  } catch (err) {
+    if (isStorageUnavailableError(err)) markStorageUnavailable();
+    if (uid) return readProfilePhotoFromServer(uid);
+    throw err;
+  }
 }
 
 export async function deleteProfilePhoto(uid) {
-  const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
-  await withTimeout(deleteObject(ref(storage, `profile-photos/${uid}/avatar.jpg`)), 8000, "Could not clean up photo.");
+  if (!uid) return;
+  if (auth.currentUser?.uid === uid) {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      await withTimeout(
+        fetch(`${API_BASE}/api/account/profile-photo`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        6000,
+        "Could not clean up photo."
+      );
+    } catch { /* best-effort fallback cleanup */ }
+  }
+  if (isStorageUnavailable()) return;
+  try {
+    const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
+    await withTimeout(deleteObject(ref(storage, `profile-photos/${uid}/avatar.jpg`)), 8000, "Could not clean up photo.");
+  } catch (err) {
+    if (err?.code === "storage/object-not-found" || isStorageUnavailableError(err)) {
+      if (isStorageUnavailableError(err)) markStorageUnavailable();
+      return;
+    }
+    throw err;
+  }
 }

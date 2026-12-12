@@ -9,6 +9,10 @@ const now = Date.now();
 const future = FirestoreTimestamp.fromMillis(now + 7 * 24 * 60 * 60 * 1000);
 const owner = { uid: "admin-1", email: "owner@example.test", email_verified: true, superAdmin: true, unlockUntil: now + 60_000 };
 const member = { uid: "member-1", email: "member@example.test", email_verified: true };
+const SAMPLE_JPEG_BASE64 = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46,
+  0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00
+]).toString("base64");
 
 function document(path, fields) {
   return {
@@ -92,6 +96,9 @@ class MemoryAdapter {
       });
     }
     if (path.startsWith("profile_cards/")) return document(path, { displayName: "Sample Member", photoPath: "profile-photos/x/avatar.jpg" });
+    if (path.startsWith("profile_photos/")) {
+      return document(path, { uid: path.split("/").pop(), contentType: "image/jpeg", dataBase64: SAMPLE_JPEG_BASE64 });
+    }
     if (path === "pending_attachments/attachment-1") {
       return document(path, {
         chatId: "member-1_other-1_published-post",
@@ -230,6 +237,7 @@ const routeBodies = {
   },
   "/api/admin/posts/:id/extend": { days: 30 },
   "/api/account/profile": { fullName: "Updated Member", displayName: "Updated Member", cityId: "lahore" },
+  "/api/account/profile-photo": { dataUrl: `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}` },
   "/api/account/review-request": { reason: "Please review my pending account details." },
   "/api/account/review-requests": { message: "Please review my account when you can." },
   "/api/account/review-requests/:id/followup": { message: "Following up with additional details." },
@@ -297,7 +305,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 79);
+  assert.equal(apiRouteInventory.length, 82);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -602,6 +610,113 @@ test("registration availability check blocks duplicate Gmail or Pakistani mobile
     mobileAvailable: false,
     serverChecked: true
   });
+});
+
+test("profile photo fallback stores, serves, and deletes validated JPEG avatars for signed-in users without Firebase Storage", async () => {
+  const env = {};
+  const adapter = new MemoryAdapter(env);
+  const storedPhotos = new Map();
+  const baseGetDoc = adapter.getDocument.bind(adapter);
+  adapter.verifyIdToken = async token => {
+    if (token === "pending-token") return { uid: "new-user-1", email: "new@example.test", email_verified: false };
+    if (token === "member-token") return member;
+    throw new Error("invalid token");
+  };
+  adapter.setDocument = async (path, fields) => {
+    adapter.writes.push(["set", path, fields]);
+    if (path.startsWith("profile_photos/")) storedPhotos.set(path, document(path, fields));
+  };
+  adapter.deleteDocument = async path => {
+    adapter.writes.push(["delete", path]);
+    storedPhotos.delete(path);
+  };
+  adapter.getDocument = async path => {
+    if (path.startsWith("profile_photos/")) return storedPhotos.get(path) || null;
+    return baseGetDoc(path);
+  };
+
+  const anonRes = await handleRequest(
+    new Request("https://worker.test/api/account/profile-photo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dataUrl: `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}` })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(anonRes.status, 401);
+
+  const badMimeRes = await handleRequest(
+    new Request("https://worker.test/api/account/profile-photo", {
+      method: "POST",
+      headers: { authorization: "Bearer pending-token", "content-type": "application/json" },
+      body: JSON.stringify({ dataUrl: `data:image/png;base64,${SAMPLE_JPEG_BASE64}` })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(badMimeRes.status, 400);
+
+  const nonJpegMagic = Buffer.from("PNG_NOT_REALLY_JPEG_123456").toString("base64");
+  const badMagicRes = await handleRequest(
+    new Request("https://worker.test/api/account/profile-photo", {
+      method: "POST",
+      headers: { authorization: "Bearer pending-token", "content-type": "application/json" },
+      body: JSON.stringify({ dataUrl: `data:image/jpeg;base64,${nonJpegMagic}` })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(badMagicRes.status, 400);
+
+  const uploadRes = await handleRequest(
+    new Request("https://worker.test/api/account/profile-photo", {
+      method: "POST",
+      headers: { authorization: "Bearer pending-token", "content-type": "application/json" },
+      body: JSON.stringify({ dataUrl: `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}` })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(uploadRes.status, 200);
+  assert.deepEqual(await uploadRes.json(), {
+    ok: true,
+    photoPath: "profile-photos/new-user-1/avatar.jpg",
+    storage: "firestore"
+  });
+
+  const readRes = await handleRequest(
+    new Request("https://worker.test/api/profile-photos/new-user-1", {
+      headers: { authorization: "Bearer member-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(readRes.status, 200);
+  assert.equal(readRes.headers.get("content-type"), "image/jpeg");
+  const bytes = new Uint8Array(await readRes.arrayBuffer());
+  assert.equal(bytes[0], 0xff);
+  assert.equal(bytes[1], 0xd8);
+  assert.equal(bytes[2], 0xff);
+
+  const delRes = await handleRequest(
+    new Request("https://worker.test/api/account/profile-photo", {
+      method: "DELETE",
+      headers: { authorization: "Bearer pending-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(delRes.status, 200);
+
+  const missingAfterDel = await handleRequest(
+    new Request("https://worker.test/api/profile-photos/new-user-1", {
+      headers: { authorization: "Bearer member-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(missingAfterDel.status, 404);
 });
 
 
