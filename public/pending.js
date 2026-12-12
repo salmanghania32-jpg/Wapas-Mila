@@ -564,7 +564,13 @@ async function renderPendingPhoto(profile) {
   const statusEl = $("#pendingPhotoStatus");
   const btnLabel = $("#pendingPhotoBtnLabel");
   if (initial) initial.textContent = name.trim().charAt(0).toUpperCase() || "?";
-  const path = profile?.profilePhotoPath || "";
+  const path = profile?.profilePhotoPath || (currentUser?.uid && !isPreview ? `profile-photos/${currentUser.uid}/avatar.jpg` : "");
+  const showPhotoSrc = src => {
+    if (img && src) { img.src = src; img.hidden = false; }
+    if (initial) initial.hidden = true;
+    if (statusEl) statusEl.textContent = "Mandatory profile photo attached for Admin verification.";
+    if (btnLabel) btnLabel.textContent = "Change Photo";
+  };
   if (!path) {
     if (img) img.hidden = true;
     if (initial) initial.hidden = false;
@@ -572,11 +578,8 @@ async function renderPendingPhoto(profile) {
     if (btnLabel) btnLabel.textContent = "Upload Required Photo";
     return;
   }
-  if (statusEl) statusEl.textContent = "Mandatory profile photo attached for Admin verification.";
-  if (btnLabel) btnLabel.textContent = "Change Photo";
   if (path.startsWith("assets/") || path.startsWith("blob:") || path.startsWith("data:")) {
-    if (img) { img.src = path; img.hidden = false; }
-    if (initial) initial.hidden = true;
+    showPhotoSrc(path);
     return;
   }
   try {
@@ -584,9 +587,19 @@ async function renderPendingPhoto(profile) {
     const blob = await readProfilePhoto(path);
     if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
     pendingPhotoUrl = URL.createObjectURL(blob);
-    if (img) { img.src = pendingPhotoUrl; img.hidden = false; }
-    if (initial) initial.hidden = true;
-  } catch { /* fallback to initial */ }
+    showPhotoSrc(pendingPhotoUrl);
+  } catch {
+    if (currentUser?.photoURL && /^https:\/\//i.test(currentUser.photoURL)) {
+      showPhotoSrc(currentUser.photoURL);
+      return;
+    }
+    if (!profile?.profilePhotoPath) {
+      if (img) img.hidden = true;
+      if (initial) initial.hidden = false;
+      if (statusEl) statusEl.textContent = "Profile photo required — upload a clear photo for faster Admin approval.";
+      if (btnLabel) btnLabel.textContent = "Upload Required Photo";
+    }
+  }
 }
 
 $("#pendingPhotoInput")?.addEventListener("change", async ev => {

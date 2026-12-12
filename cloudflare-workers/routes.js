@@ -39,7 +39,7 @@ import { unreadCount } from "../public/chat-receipts.js";
 
 const CATEGORIES = ["Mobile", "Wallet", "ID Card", "Keys", "Bag", "Laptop", "Watch", "Jewellery", "Documents", "Pets", "Other"];
 const POST_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const MAX_BODY_BYTES = 200 * 1024;
+const MAX_BODY_BYTES = 300 * 1024;
 const { scrypt } = scryptModule;
 const attempts = new Map();
 const ownerCache = new WeakMap();
@@ -1027,6 +1027,26 @@ register("POST", "/api/admin/cities/:id/toggle", "admin", async ({ params, body,
   } catch (error) {
     cleanError(error, "City toggle");
     return apiError("Could not change the city.");
+  }
+});
+
+register("GET", "/api/admin/settings", "admin", async ({ db }) => {
+  try {
+    const s = await readDocument(db, "website_settings/public") || {};
+    return json({
+      ok: true,
+      settings: {
+        registrationOpen: s.registrationOpen !== false,
+        maintenanceMode: s.maintenanceMode === true,
+        autoApproveUsers: s.autoApproveUsers === true,
+        autoApprovePosts: s.autoApprovePosts === true,
+        announcement: String(s.announcement || ""),
+        countries: s.countries && typeof s.countries === "object" ? s.countries : { Pakistan: true }
+      }
+    });
+  } catch (error) {
+    cleanError(error, "Website settings load");
+    return apiError("Could not load settings.");
   }
 });
 
@@ -3901,6 +3921,7 @@ register("POST", "/api/account/profile-photo", "auth", async ({ authUser, body, 
   try {
     const parsed = parseProfilePhotoPayload(body);
     if (parsed.error) return apiError(parsed.error, 400);
+    const photoPath = `profile-photos/${authUser.uid}/avatar.jpg`;
     await db.setDocument(`${PROFILE_PHOTO_COLLECTION}/${authUser.uid}`, {
       uid: authUser.uid,
       contentType: "image/jpeg",
@@ -3908,9 +3929,16 @@ register("POST", "/api/account/profile-photo", "auth", async ({ authUser, body, 
       size: parsed.bytes.length,
       updatedAt: FirestoreFieldValue.serverTimestamp()
     });
+    try {
+      const userDoc = await readDocument(db, `users/${authUser.uid}`);
+      if (userDoc) {
+        await db.setDocument(`users/${authUser.uid}`, { profilePhotoPath: photoPath, updatedAt: FirestoreFieldValue.serverTimestamp() }, { merge: true });
+        await db.setDocument(`profile_cards/${authUser.uid}`, { photoPath, updatedAt: FirestoreFieldValue.serverTimestamp() }, { merge: true });
+      }
+    } catch { /* best-effort user profile sync */ }
     return json({
       ok: true,
-      photoPath: `profile-photos/${authUser.uid}/avatar.jpg`,
+      photoPath,
       storage: "firestore"
     });
   } catch (error) {
@@ -3922,6 +3950,13 @@ register("POST", "/api/account/profile-photo", "auth", async ({ authUser, body, 
 register("DELETE", "/api/account/profile-photo", "auth", async ({ authUser, db }) => {
   try {
     await db.deleteDocument(`${PROFILE_PHOTO_COLLECTION}/${authUser.uid}`).catch(() => {});
+    try {
+      const userDoc = await readDocument(db, `users/${authUser.uid}`);
+      if (userDoc) {
+        await db.setDocument(`users/${authUser.uid}`, { profilePhotoPath: FirestoreFieldValue.delete(), updatedAt: FirestoreFieldValue.serverTimestamp() }, { merge: true });
+        await db.setDocument(`profile_cards/${authUser.uid}`, { photoPath: FirestoreFieldValue.delete(), updatedAt: FirestoreFieldValue.serverTimestamp() }, { merge: true });
+      }
+    } catch { /* best-effort user profile sync */ }
     return json({ ok: true });
   } catch (error) {
     cleanError(error, "Profile photo fallback delete");

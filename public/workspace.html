@@ -4,17 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="assets/logo.svg">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="workspace.js?v=12">
+<link rel="modulepreload" href="workspace.js?v=13">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=27">
-<link rel="stylesheet" href="workspace.css?v=10">
+<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="workspace.css?v=11">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -77,7 +78,7 @@
           </div>
           <label class="wbtn small" style="cursor:pointer">
             <span>Upload Profile Photo</span>
-            <input id="dashPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+            <input id="dashPhotoInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
           </label>
         </div>
         <div class="ws-card ws-welcome">
@@ -325,7 +326,7 @@
               <div class="ws-actions" style="margin-top:10px">
                 <label class="wbtn ghost small" style="cursor:pointer">
                   <span id="accPhotoBtnLabel">Change Profile Photo</span>
-                  <input id="accPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+                  <input id="accPhotoInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
                 </label>
               </div>
             </div>
@@ -402,6 +403,29 @@
       </section>
     </main>
   </div>
+  <nav class="ws-mobile-bar" id="wsMobileNav" aria-label="Quick mobile navigation">
+    <a href="#dashboard" data-key="dashboard" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"/></svg>
+      <span>Home</span>
+    </a>
+    <a href="#explore" data-key="explore">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"/></svg>
+      <span>Explore</span>
+    </a>
+    <a href="#posts" data-key="posts">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>
+      <span>My Posts</span>
+    </a>
+    <a href="#messages" data-key="messages">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"/></svg>
+      <span>Chat</span>
+      <span class="ws-pill ws-mob-pill" id="mob-pill-messages" hidden>0</span>
+    </a>
+    <a href="#account" data-key="account">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg>
+      <span>Account</span>
+    </a>
+  </nav>
 </div>
 
 <dialog id="editPostDialog" class="ws-dialog ws-dialog-wide" aria-labelledby="editPostTitle">
@@ -431,7 +455,7 @@
           <div class="ws-actions">
             <label class="wbtn ghost small" style="cursor:pointer">
               <span>Choose Photos</span>
-              <input id="epPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+              <input id="epPhotos" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden>
             </label>
             <button class="wbtn ghost small" type="button" id="epPhotosClear" hidden>Clear</button>
           </div>
@@ -483,6 +507,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=12"></script>
+<script type="module" src="workspace.js?v=13"></script>
 </body>
 </html>

@@ -1482,22 +1482,35 @@ async function initProfile() {
   const pAvatarImg = $("#pAvatarImg"), pAvatarInitial = $("#pAvatarInitial");
   const pPhotoInput = $("#pPhotoInput"), pPhotoBtnText = $("#pPhotoBtnText"), pPhotoHint = $("#pPhotoHint");
   if (pAvatarInitial) pAvatarInitial.textContent = (profile.fullName || "?").trim().charAt(0).toUpperCase();
-  const loadMemberPhoto = async path => {
-    if (!path || !pAvatarImg) return;
-    try {
-      const { readProfilePhoto } = await import("./profile-photos.js");
-      const blob = await readProfilePhoto(path);
-      pAvatarImg.src = URL.createObjectURL(blob);
-      pAvatarImg.hidden = false;
-      if (pAvatarInitial) pAvatarInitial.hidden = true;
-    } catch { /* fallback to initial */ }
+  const applyAvatarUrl = src => {
+    if (!pAvatarImg || !src) return;
+    pAvatarImg.src = src;
+    pAvatarImg.hidden = false;
+    if (pAvatarInitial) pAvatarInitial.hidden = true;
   };
-  if (profile.profilePhotoPath) {
-    loadMemberPhoto(profile.profilePhotoPath);
-  } else {
-    if (pPhotoBtnText) pPhotoBtnText.textContent = "Upload Required Photo";
-    if (pPhotoHint) pPhotoHint.textContent = "Profile photo missing — please upload a photo to complete your profile.";
-  }
+  const loadMemberPhoto = async path => {
+    if (!pAvatarImg) return false;
+    if (path) {
+      try {
+        const { readProfilePhoto } = await import("./profile-photos.js");
+        const blob = await readProfilePhoto(path);
+        applyAvatarUrl(URL.createObjectURL(blob));
+        return true;
+      } catch { /* fall through to Google photoURL */ }
+    }
+    if (user.photoURL && /^https:\/\//i.test(user.photoURL)) {
+      applyAvatarUrl(user.photoURL);
+      return true;
+    }
+    return false;
+  };
+  const photoPathCandidate = profile.profilePhotoPath || `profile-photos/${user.uid}/avatar.jpg`;
+  loadMemberPhoto(photoPathCandidate).then(loaded => {
+    if (!loaded && !profile.profilePhotoPath) {
+      if (pPhotoBtnText) pPhotoBtnText.textContent = "Upload Required Photo";
+      if (pPhotoHint) pPhotoHint.textContent = "Profile photo missing — please upload a photo to complete your profile.";
+    }
+  });
   pPhotoInput?.addEventListener("change", async ev => {
     const file = ev.target.files?.[0];
     if (!file) return;
@@ -1505,17 +1518,17 @@ async function initProfile() {
       if (pPhotoBtnText) pPhotoBtnText.textContent = "Uploading...";
       const photoPath = await A.uploadProfilePhoto(user, file);
       const token = await user.getIdToken();
-      await fetch("/api/account/profile", {
+      const saveRes = await fetch(`${API_BASE}/api/account/profile`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({ fullName: profile.fullName, photoPath })
       });
-      profile.profilePhotoPath = photoPath;
-      if (pAvatarImg) {
-        pAvatarImg.src = URL.createObjectURL(file);
-        pAvatarImg.hidden = false;
-        if (pAvatarInitial) pAvatarInitial.hidden = true;
+      if (!saveRes.ok) {
+        const errData = await saveRes.json().catch(() => ({}));
+        throw new Error(errData.error || "Could not save profile photo.");
       }
+      profile.profilePhotoPath = photoPath;
+      applyAvatarUrl(URL.createObjectURL(file));
       if (pPhotoHint) pPhotoHint.textContent = "Profile photo updated.";
       notice(msg, "Profile photo updated successfully.", "success");
     } catch (err) {

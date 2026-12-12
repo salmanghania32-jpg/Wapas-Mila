@@ -306,7 +306,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 83);
+  assert.equal(apiRouteInventory.length, 84);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -700,6 +700,22 @@ test("profile photo fallback stores, serves, and deletes validated JPEG avatars 
   assert.equal(bytes[1], 0xd8);
   assert.equal(bytes[2], 0xff);
 
+  // Member photo upload also syncs users/{uid}.profilePhotoPath and profile_cards/{uid}.photoPath when user exists
+  const memberUploadRes = await handleRequest(
+    new Request("https://worker.test/api/account/profile-photo", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({ dataUrl: `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}` })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(memberUploadRes.status, 200);
+  assert.ok(
+    adapter.writes.some(w => w[0] === "set" && w[1] === "users/member-1" && w[2]?.profilePhotoPath === "profile-photos/member-1/avatar.jpg"),
+    "POST /api/account/profile-photo should sync users/{uid}.profilePhotoPath when user record exists"
+  );
+
   const delRes = await handleRequest(
     new Request("https://worker.test/api/account/profile-photo", {
       method: "DELETE",
@@ -800,6 +816,29 @@ test("admin auto-approve settings control user registration and post publishing 
   assert.equal(enableRes.status, 200);
   assert.equal(settingsState.autoApproveUsers, true);
   assert.equal(settingsState.autoApprovePosts, true);
+
+  // Admin can read current live settings via GET /api/admin/settings, while non-admins get 403
+  const memberGetSettingsRes = await handleRequest(
+    new Request("https://worker.test/api/admin/settings", {
+      headers: { authorization: "Bearer member-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(memberGetSettingsRes.status, 403);
+
+  const adminGetSettingsRes = await handleRequest(
+    new Request("https://worker.test/api/admin/settings", {
+      headers: { authorization: "Bearer admin-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(adminGetSettingsRes.status, 200);
+  const adminSettingsBody = await adminGetSettingsRes.json();
+  assert.equal(adminSettingsBody.ok, true);
+  assert.equal(adminSettingsBody.settings?.autoApproveUsers, true);
+  assert.equal(adminSettingsBody.settings?.autoApprovePosts, true);
 
   // User signup auto-approves immediately when autoApproveUsers is ON
   const autoUserRes = await handleRequest(

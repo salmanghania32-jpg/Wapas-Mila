@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v44";
+const CACHE = "wapas-mila-v46";
 const CORE = [
   "/",
   "/index.html",
@@ -30,6 +30,8 @@ const CORE = [
   "/assets/logo.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
+  "/assets/icon-maskable-512.png",
+  "/assets/apple-touch-icon.png",
   "/assets/welcome/crest-3d.webp",
   "/assets/welcome/scene-1-640.webp",
   "/assets/welcome/scene-2-640.webp",

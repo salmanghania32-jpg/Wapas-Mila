@@ -72,7 +72,7 @@ if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled 
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
-app.use(express.json({ limit: "200kb" }));
+app.use(express.json({ limit: "300kb" }));
 function stripUnsafeKeys(value, depth = 0) {
   if (!value || typeof value !== "object" || depth > 8) return value;
   if (Array.isArray(value)) {
@@ -606,6 +606,27 @@ app.post("/api/admin/cities/:id/toggle", requireAdmin, async (req, res) => {
 });
 
 // ---------- 4) website settings (registration switch, country availability, notice) ----------
+app.get("/api/admin/settings", requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb.doc("website_settings/public").get();
+    const s = snap.exists ? (snap.data() || {}) : {};
+    res.json({
+      ok: true,
+      settings: {
+        registrationOpen: s.registrationOpen !== false,
+        maintenanceMode: s.maintenanceMode === true,
+        autoApproveUsers: s.autoApproveUsers === true,
+        autoApprovePosts: s.autoApprovePosts === true,
+        announcement: String(s.announcement || ""),
+        countries: s.countries && typeof s.countries === "object" ? s.countries : { [COUNTRY]: true }
+      }
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not load settings." });
+  }
+});
+
 app.put("/api/admin/settings", requireAdmin, async (req, res) => {
   try {
     const b = req.body || {};
@@ -3663,6 +3684,7 @@ app.post("/api/account/profile-photo", requireSignedIn, async (req, res) => {
   try {
     const parsed = parseProfilePhotoPayload(req.body);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const photoPath = `profile-photos/${req.authUser.uid}/avatar.jpg`;
     await adminDb.doc(`${PROFILE_PHOTO_COLLECTION}/${req.authUser.uid}`).set({
       uid: req.authUser.uid,
       contentType: "image/jpeg",
@@ -3670,9 +3692,17 @@ app.post("/api/account/profile-photo", requireSignedIn, async (req, res) => {
       size: parsed.buf.length,
       updatedAt: FieldValue.serverTimestamp()
     });
+    try {
+      const userRef = adminDb.doc(`users/${req.authUser.uid}`);
+      const userSnap = await userRef.get();
+      if (userSnap.exists) {
+        await userRef.set({ profilePhotoPath: photoPath, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        await adminDb.doc(`profile_cards/${req.authUser.uid}`).set({ photoPath, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
+    } catch { /* best-effort user profile sync */ }
     res.json({
       ok: true,
-      photoPath: `profile-photos/${req.authUser.uid}/avatar.jpg`,
+      photoPath,
       storage: "firestore"
     });
   } catch (e) {
@@ -3684,6 +3714,14 @@ app.post("/api/account/profile-photo", requireSignedIn, async (req, res) => {
 app.delete("/api/account/profile-photo", requireSignedIn, async (req, res) => {
   try {
     await adminDb.doc(`${PROFILE_PHOTO_COLLECTION}/${req.authUser.uid}`).delete().catch(() => {});
+    try {
+      const userRef = adminDb.doc(`users/${req.authUser.uid}`);
+      const userSnap = await userRef.get();
+      if (userSnap.exists) {
+        await userRef.set({ profilePhotoPath: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        await adminDb.doc(`profile_cards/${req.authUser.uid}`).set({ photoPath: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
+    } catch { /* best-effort user profile sync */ }
     res.json({ ok: true });
   } catch (e) {
     console.error(e);

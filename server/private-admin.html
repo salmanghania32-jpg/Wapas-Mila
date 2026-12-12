@@ -5,16 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="icon" href="/assets/logo.svg">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=17">
+<link rel="modulepreload" href="/admin.js?v=18">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=28">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -219,6 +220,40 @@
         </div>
         <div class="admin-hero-media">
           <img src="/assets/photos/community-help-640.webp" alt="Wapas Mila community item return support" loading="lazy">
+        </div>
+      </div>
+
+      <div class="admin-auto-approve-box admin-overview-auto-box" id="overviewAutoApprovePanel">
+        <div class="admin-auto-approve-head admin-overview-auto-head">
+          <div>
+            <h3>Quick Auto-Approve Controls</h3>
+            <span class="hint">Turn instant approval ON or OFF directly from the dashboard for new users and Lost &amp; Found posts.</span>
+          </div>
+          <button class="btn btn-outline btn-sm" type="button" data-jump-tab="website">Website Settings →</button>
+        </div>
+        <div class="admin-overview-switch-grid">
+          <label class="admin-switch-row" for="ovAutoApproveUsers">
+            <span class="admin-switch-copy">
+              <strong>Auto-approve new user registrations</strong>
+              <small>Verified emails with Pakistani mobile &amp; photo activate immediately without manual queue review.</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="ovAutoUsersStateBadge">OFF</span>
+              <input type="checkbox" id="ovAutoApproveUsers" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <label class="admin-switch-row" for="ovAutoApprovePosts">
+            <span class="admin-switch-copy">
+              <strong>Auto-approve new Lost &amp; Found posts</strong>
+              <small>Clean reports publish live right away while keeping phone, CNIC, and external link filters active.</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="ovAutoPostsStateBadge">OFF</span>
+              <input type="checkbox" id="ovAutoApprovePosts" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
         </div>
       </div>
 
@@ -510,14 +545,18 @@
       <div class="card admin-account-card">
         <div class="admin-account-photo-row">
           <div class="admin-avatar admin-avatar-lg" id="adminAccountAvatar" aria-hidden="true">SG</div>
-          <div>
+          <div class="admin-account-photo-meta">
             <h3>Administrator Profile Photo</h3>
-            <p class="hint" style="margin:2px 0 10px">Upload a JPG, PNG, or WebP photo for your Admin header and sidebar badge.</p>
-            <div class="acts">
-              <input id="adminPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" style="max-width:230px">
-              <button class="btn btn-sm" id="adminPhotoSaveBtn" type="button">Upload Photo</button>
+            <p class="hint" id="adminPhotoStatusHint" style="margin:2px 0 10px">Upload a JPG, PNG, or WebP photo for your Admin header and sidebar badge.</p>
+            <div class="acts admin-account-photo-actions">
+              <label class="btn btn-outline btn-sm" for="adminPhotoInput" style="cursor:pointer">
+                <span>Choose Photo</span>
+                <input id="adminPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+              </label>
+              <button class="btn btn-sm" id="adminPhotoSaveBtn" type="button" disabled>Upload Photo</button>
               <button class="btn btn-outline btn-sm" id="adminPhotoDeleteBtn" type="button">Remove Photo</button>
             </div>
+            <small class="hint" id="adminPhotoSelectedName" style="display:block;margin-top:8px"></small>
           </div>
         </div>
         <dl class="details" style="margin-top:18px">
@@ -628,6 +667,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=17"></script>
+<script type="module" src="/admin.js?v=18"></script>
 </body>
 </html>

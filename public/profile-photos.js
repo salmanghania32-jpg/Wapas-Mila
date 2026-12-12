@@ -4,8 +4,10 @@ import { getBytes, ref, uploadBytes, deleteObject } from "https://www.gstatic.co
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 const MAX_STORED_BYTES = 512 * 1024;
 const MAX_FALLBACK_BYTES = 135 * 1024;
-const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ACCEPTED_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const ACCEPTED_EXT_RE = /\.(jpe?g|png|webp)$/i;
 const STORAGE_FALLBACK_KEY = "wm_storage_fallback_until";
+const PHOTO_VERSION_PREFIX = "wm_photo_ts_";
 const STORAGE_FALLBACK_TTL_MS = 5 * 60 * 1000;
 
 let storageUnavailableUntil = 0;
@@ -29,6 +31,24 @@ function markStorageUnavailable() {
   } catch { /* ignore sessionStorage unavailability */ }
 }
 
+export function getProfilePhotoVersion(uid) {
+  if (!uid) return "";
+  try {
+    return localStorage.getItem(`${PHOTO_VERSION_PREFIX}${uid}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function markProfilePhotoUpdated(uid) {
+  if (!uid) return "";
+  const ts = String(Date.now());
+  try {
+    localStorage.setItem(`${PHOTO_VERSION_PREFIX}${uid}`, ts);
+  } catch { /* ignore storage restrictions */ }
+  return ts;
+}
+
 function isStorageUnavailableError(error) {
   const code = String(error?.code || "");
   const msg = String(error?.message || "");
@@ -43,12 +63,17 @@ function isStorageUnavailableError(error) {
 
 export function validateProfilePhoto(file) {
   if (!file) return "Choose a profile photo.";
-  if (!ACCEPTED_TYPES.has(file.type)) return "Choose a JPG, PNG or WebP photo.";
+  const mime = String(file.type || "").toLowerCase();
+  const extOk = ACCEPTED_EXT_RE.test(String(file.name || ""));
+  if (!ACCEPTED_TYPES.has(mime) && !(mime === "" && extOk)) {
+    return "Choose a JPG, PNG or WebP photo.";
+  }
   if (file.size > MAX_SOURCE_BYTES) return "The selected photo must be 10 MB or smaller.";
   return "";
 }
 
-const STORAGE_TIMEOUT_MS = 15000;
+const STORAGE_TIMEOUT_MS = 12000;
+const READ_STORAGE_TIMEOUT_MS = 4500;
 
 function withTimeout(promise, ms, message) {
   let timer;
@@ -93,6 +118,8 @@ async function renderCompressedJpeg(file, maxDimension, qualities, maxBytes) {
     canvas.height = Math.max(1, Math.round(image.height * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("This browser could not process the selected photo.");
+    context.fillStyle = "#FFFFFF";
+    context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image.source, 0, 0, canvas.width, canvas.height);
 
     for (const quality of qualities) {
@@ -167,13 +194,24 @@ async function readProfilePhotoFromServer(uid) {
     const token = await auth.currentUser.getIdToken().catch(() => "");
     if (token) headers.Authorization = `Bearer ${token}`;
   }
+  const v = getProfilePhotoVersion(uid);
+  const qs = v ? `?v=${encodeURIComponent(v)}` : "";
   const res = await withTimeout(
-    fetch(`${API_BASE}/api/profile-photos/${encodeURIComponent(uid)}`, { headers }),
-    8000,
+    fetch(`${API_BASE}/api/profile-photos/${encodeURIComponent(uid)}${qs}`, {
+      headers,
+      ...(v ? { cache: "no-store" } : {})
+    }),
+    6500,
     "Photo download timed out."
   );
   if (!res.ok) throw new Error("Profile photo not found.");
   return await res.blob();
+}
+
+async function readProfilePhotoFromStorage(path) {
+  const storage = await withTimeout(getFirebaseStorage(), READ_STORAGE_TIMEOUT_MS, "Could not connect to photo storage.");
+  const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), READ_STORAGE_TIMEOUT_MS, "Photo download timed out.");
+  return new Blob([bytes], { type: "image/jpeg" });
 }
 
 const compressedBlobCache = new WeakMap();
@@ -205,52 +243,89 @@ export function precompressProfilePhoto(file) {
 export async function uploadProfilePhoto(user, file) {
   if (!user?.uid) throw new Error("Sign in before uploading a profile photo.");
   const blob = await precompressProfilePhoto(file);
+
   if (isStorageUnavailable()) {
-    return uploadProfilePhotoViaServer(user, blob, file);
+    const path = await uploadProfilePhotoViaServer(user, blob, file);
+    markProfilePhotoUpdated(user.uid);
+    return path;
   }
+
+  let storagePath = "";
+  let storageErr = null;
   try {
     const storage = await withTimeout(
       warmProfilePhotoStorage().then(s => s || getFirebaseStorage()),
-      8000,
-      "Storage service took too long to connect. Please try again."
+      6000,
+      "Storage service took too long to connect."
     );
     const photoRef = ref(storage, `profile-photos/${user.uid}/avatar.jpg`);
     await withTimeout(
       uploadBytes(photoRef, blob, { contentType: "image/jpeg" }),
       STORAGE_TIMEOUT_MS,
-      "Profile photo upload timed out. Please check your internet connection or choose a smaller photo."
+      "Profile photo upload timed out."
     );
-    return photoRef.fullPath;
+    storagePath = photoRef.fullPath;
   } catch (err) {
+    storageErr = err;
     if (isStorageUnavailableError(err)) markStorageUnavailable();
-    return uploadProfilePhotoViaServer(user, blob, file);
+  }
+
+  // Always mirror compressed JPEG to server fallback (or use it as primary if Storage failed)
+  // so every browser, admin dashboard, and mobile PWA view can read the latest photo reliably.
+  if (storagePath) {
+    uploadProfilePhotoViaServer(user, blob, file).catch(() => {});
+    markProfilePhotoUpdated(user.uid);
+    return storagePath;
+  }
+
+  try {
+    const fallbackPath = await uploadProfilePhotoViaServer(user, blob, file);
+    markProfilePhotoUpdated(user.uid);
+    return fallbackPath;
+  } catch (fallbackErr) {
+    throw fallbackErr || storageErr || new Error("Could not upload profile photo.");
   }
 }
 
 export async function readProfilePhoto(path) {
-  const uid = uidFromPhotoPath(path);
+  const cleanPath = String(path || "").trim();
+  const uid = uidFromPhotoPath(cleanPath);
+
   if (uid && isStorageUnavailable()) {
     try {
       return await readProfilePhotoFromServer(uid);
-    } catch (serverErr) {
-      const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
-      const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), 8000, "Photo download timed out.");
-      return new Blob([bytes], { type: "image/jpeg" });
+    } catch {
+      return await readProfilePhotoFromStorage(cleanPath);
     }
   }
+
+  if (uid && auth.currentUser) {
+    try {
+      // Try fast API mirror first; if missing (e.g. older Storage-only upload), fall back to Storage.
+      return await Promise.any([
+        readProfilePhotoFromServer(uid),
+        readProfilePhotoFromStorage(cleanPath).catch(err => {
+          if (isStorageUnavailableError(err)) markStorageUnavailable();
+          throw err;
+        })
+      ]);
+    } catch {
+      throw new Error("Profile photo not found.");
+    }
+  }
+
   try {
-    const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
-    const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), 8000, "Photo download timed out.");
-    return new Blob([bytes], { type: "image/jpeg" });
+    return await readProfilePhotoFromStorage(cleanPath);
   } catch (err) {
     if (isStorageUnavailableError(err)) markStorageUnavailable();
-    if (uid) return readProfilePhotoFromServer(uid);
+    if (uid) return await readProfilePhotoFromServer(uid);
     throw err;
   }
 }
 
 export async function deleteProfilePhoto(uid) {
   if (!uid) return;
+  markProfilePhotoUpdated(uid);
   if (auth.currentUser?.uid === uid) {
     try {
       const token = await auth.currentUser.getIdToken();
@@ -266,8 +341,8 @@ export async function deleteProfilePhoto(uid) {
   }
   if (isStorageUnavailable()) return;
   try {
-    const storage = await withTimeout(getFirebaseStorage(), 6000, "Could not connect to photo storage.");
-    await withTimeout(deleteObject(ref(storage, `profile-photos/${uid}/avatar.jpg`)), 8000, "Could not clean up photo.");
+    const storage = await withTimeout(getFirebaseStorage(), 5000, "Could not connect to photo storage.");
+    await withTimeout(deleteObject(ref(storage, `profile-photos/${uid}/avatar.jpg`)), 6000, "Could not clean up photo.");
   } catch (err) {
     if (err?.code === "storage/object-not-found" || isStorageUnavailableError(err)) {
       if (isStorageUnavailableError(err)) markStorageUnavailable();

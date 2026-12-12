@@ -387,7 +387,7 @@ async function loadChatPartner(chat) {
       cityBadge.textContent = `📍 ${cityOnly}`;
       cityBadge.hidden = false;
     }
-    const photoPath = card.photoPath || convSummary?.photoPath;
+    const photoPath = card.photoPath || convSummary?.photoPath || `profile-photos/${partnerUid}/avatar.jpg`;
     if (!photoPath) return;
     const blob = await readProfilePhoto(photoPath);
     if (token !== profileLoadToken) return;

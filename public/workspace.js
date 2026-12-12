@@ -417,16 +417,28 @@ async function authorizedImage(path, key) {
   return url;
 }
 
-function avatar(node, name, photoPath) {
+function avatar(node, name, photoPath, fallbackUrl = "") {
   if (!node) return;
-  node.textContent = (name || "?").trim().charAt(0).toUpperCase();
-  if (!photoPath) return;
+  const initial = (name || "?").trim().charAt(0).toUpperCase();
+  node.textContent = initial;
   const apply = url => {
+    const img = el("img", { src: url, alt: `${name || "Member"} photo` });
+    img.addEventListener("error", () => {
+      if (fallbackUrl && img.src !== fallbackUrl && isSafeImageUrl(fallbackUrl)) {
+        img.src = fallbackUrl;
+      } else {
+        node.textContent = initial;
+      }
+    });
     node.textContent = "";
-    node.append(el("img", { src: url, alt: `${name || "Member"} photo` }));
+    node.append(img);
   };
-  if (isSafeImageUrl(photoPath)) {
+  if (photoPath && isSafeImageUrl(photoPath)) {
     apply(photoPath);
+    return;
+  }
+  if (!photoPath) {
+    if (fallbackUrl && isSafeImageUrl(fallbackUrl)) apply(fallbackUrl);
     return;
   }
   const key = `avatar:${photoPath}`;
@@ -435,20 +447,38 @@ function avatar(node, name, photoPath) {
     const url = URL.createObjectURL(blob);
     photoUrls.set(key, url);
     apply(url);
-  }).catch(() => {});
+  }).catch(() => {
+    if (fallbackUrl && isSafeImageUrl(fallbackUrl)) apply(fallbackUrl);
+  });
+}
+
+function getEffectivePhotoPath(explicitPath) {
+  if (explicitPath) return explicitPath;
+  return !isPreview && user?.uid ? `profile-photos/${user.uid}/avatar.jpg` : "";
 }
 
 function syncProfileChrome() {
   if (!dash?.profile) return;
   const p = dash.profile;
-  avatar($("#topAvatar"), p.fullName, p.photoPath);
-  avatar($("#sideUserAvatar"), p.fullName, p.photoPath);
+  const effectivePath = getEffectivePhotoPath(p.photoPath);
+  const googleFallback = !isPreview ? (user?.photoURL || "") : "";
+  avatar($("#topAvatar"), p.fullName, effectivePath, googleFallback);
+  avatar($("#sideUserAvatar"), p.fullName, effectivePath, googleFallback);
   if ($("#topUserName")) $("#topUserName").textContent = (p.publicAlias || p.fullName || "Member").split(" ")[0];
   if ($("#topUserCity")) $("#topUserCity").textContent = p.cityName || "Verified";
   if ($("#sideUserName")) $("#sideUserName").textContent = p.fullName || "Member";
   if ($("#sideUserCity")) $("#sideUserCity").textContent = [p.cityName, "Verified"].filter(Boolean).join(" · ");
   if ($("#sideUserCard")) $("#sideUserCard").hidden = false;
-  if ($("#missingPhotoAlert")) $("#missingPhotoAlert").hidden = Boolean(p.photoPath);
+  if ($("#missingPhotoAlert")) {
+    $("#missingPhotoAlert").hidden = Boolean(p.photoPath || isSafeImageUrl(googleFallback));
+    if (!p.photoPath && effectivePath) {
+      readProfilePhoto(effectivePath).then(blob => {
+        const key = `avatar:${effectivePath}`;
+        if (!photoUrls.has(key)) photoUrls.set(key, URL.createObjectURL(blob));
+        if ($("#missingPhotoAlert")) $("#missingPhotoAlert").hidden = true;
+      }).catch(() => {});
+    }
+  }
 }
 
 async function handleMemberPhotoUpload(file, labelNode) {
@@ -474,14 +504,22 @@ async function handleMemberPhotoUpload(file, labelNode) {
       photoPath
     });
     const localUrl = URL.createObjectURL(file);
-    photoUrls.set(`avatar:${photoPath}`, localUrl);
+    const defaultPath = `profile-photos/${user.uid}/avatar.jpg`;
+    for (const cacheKey of [`avatar:${photoPath}`, `avatar:${defaultPath}`]) {
+      const oldUrl = photoUrls.get(cacheKey);
+      if (oldUrl && oldUrl.startsWith("blob:") && oldUrl !== localUrl) {
+        URL.revokeObjectURL(oldUrl);
+      }
+      photoUrls.set(cacheKey, localUrl);
+    }
     dash.profile.photoPath = photoPath;
     profile.profilePhotoPath = photoPath;
     syncProfileChrome();
     if ($("#dashAvatar")) avatar($("#dashAvatar"), dash.profile.fullName, photoPath);
     if ($("#accAvatar")) avatar($("#accAvatar"), dash.profile.fullName, photoPath);
+    if ($("#accPhotoNote")) $("#accPhotoNote").textContent = "Mandatory profile photo active and visible to signed-in members.";
     if (currentSection === "profile") renderProfile();
-    flash("Mandatory profile photo updated successfully.");
+    flash("Profile photo updated successfully.");
   } catch (err) {
     flash(A.friendlyError ? A.friendlyError(err) : err.message, "error");
   } finally {
@@ -538,10 +576,19 @@ function buildNav() {
 }
 
 function setPill(id, count) {
+  const value = count > 99 ? "99+" : String(count);
   const pill = $(`#${id}`);
-  if (!pill) return;
-  pill.hidden = !count;
-  pill.textContent = count > 99 ? "99+" : String(count);
+  if (pill) {
+    pill.hidden = !count;
+    pill.textContent = value;
+  }
+  if (id === "pill-messages") {
+    const mob = $("#mob-pill-messages");
+    if (mob) {
+      mob.hidden = !count;
+      mob.textContent = value;
+    }
+  }
 }
 
 function route() {
@@ -554,6 +601,14 @@ function show(key) {
   const domKey = key === "ai" ? "dashboard" : (BROWSE[key] !== undefined ? "explore" : key);
   document.querySelectorAll(".ws-section").forEach(section => { section.hidden = section.id !== `sec-${domKey}`; });
   document.querySelectorAll("#nav a").forEach(link => { if (link.dataset.key === key) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current"); });
+  document.querySelectorAll("#wsMobileNav a").forEach(link => {
+    const targetKey = link.dataset.key;
+    const isMatch = targetKey === key
+      || (targetKey === "dashboard" && key === "ai")
+      || (targetKey === "explore" && (key === "lost" || key === "found"))
+      || (targetKey === "account" && key === "profile");
+    if (isMatch) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  });
   $("#ws").classList.remove("open");
   flash("");
   document.title = `${SECTIONS[key][0]} - Wapas Mila`;
@@ -588,7 +643,9 @@ function renderDashboard() {
   const name = dash.profile.fullName.split(" ")[0] || "member";
   $("#welcome").textContent = `Welcome back, ${name}`;
   $("#approvalLine").textContent = `Account status: Approved${dash.profile.approvedAt ? ` on ${dayText(dash.profile.approvedAt)}` : ""} · ${dash.profile.cityName || "your city"}`;
-  if ($("#dashAvatar")) avatar($("#dashAvatar"), dash.profile.fullName, dash.profile.photoPath);
+  if ($("#dashAvatar")) {
+    avatar($("#dashAvatar"), dash.profile.fullName, getEffectivePhotoPath(dash.profile.photoPath), !isPreview ? (user?.photoURL || "") : "");
+  }
 
   const stars = Number(dash.stats.stars ?? dash.stats.rewardsEarned ?? 0);
   const pct = Math.min(100, Math.round((stars / 10) * 100));
@@ -1882,11 +1939,13 @@ async function renderRewards() {
 let citiesLoaded = false;
 async function renderAccount() {
   const info = dash.profile;
-  if ($("#accAvatar")) avatar($("#accAvatar"), info.fullName, info.photoPath);
+  const effectivePath = getEffectivePhotoPath(info.photoPath);
+  const googleFallback = !isPreview ? (user?.photoURL || "") : "";
+  if ($("#accAvatar")) avatar($("#accAvatar"), info.fullName, effectivePath, googleFallback);
   if ($("#accPhotoNote")) {
     $("#accPhotoNote").textContent = info.photoPath
       ? "Mandatory profile photo active and visible to signed-in members."
-      : "Profile photo missing — please upload a photo to keep your account verified.";
+      : "Upload a clear profile photo for community trust.";
   }
   $("#accFullName").value = info.fullName || "";
   $("#accAlias").value = info.publicAlias || "";
@@ -1992,9 +2051,11 @@ $("#accRefreshLocBtn")?.addEventListener("click", async () => {
 // ---------- profile ----------
 function renderProfile() {
   const info = dash.profile;
+  const effectivePath = getEffectivePhotoPath(info.photoPath);
+  const googleFallback = !isPreview ? (user?.photoURL || "") : "";
   const face = el("span", { class: "ws-avatar", style: "width:80px;height:80px;font-size:1.7rem" });
-  avatar(face, info.fullName, info.photoPath);
-  const photoInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+  avatar(face, info.fullName, effectivePath, googleFallback);
+  const photoInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp", hidden: true });
   const photoBtnLabel = el("span", { text: info.photoPath ? "Change Photo" : "Upload Required Photo" });
   photoInput.addEventListener("change", async ev => {
     await handleMemberPhotoUpload(ev.target.files?.[0], photoBtnLabel);

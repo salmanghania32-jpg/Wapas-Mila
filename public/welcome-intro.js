@@ -121,11 +121,19 @@
     curTiltY += (targetTiltY - curTiltY) * 0.08;
 
     if (medallion && !reducedMotion) {
-      const rx = (-curTiltY * 14).toFixed(2);
-      const ry = (curTiltX * 16).toFixed(2);
-      const floatY = (Math.sin(t * 1.9) * 5).toFixed(2);
+      const idleX = Math.sin(t * 1.15) * 0.22;
+      const idleY = Math.cos(t * 0.9) * 0.16;
+      const tiltX = curTiltX + idleX;
+      const tiltY = curTiltY + idleY;
+      const rx = (-tiltY * 13).toFixed(2);
+      const ry = (tiltX * 15).toFixed(2);
+      const floatY = (Math.sin(t * 1.8) * 5).toFixed(2);
+      const mx = Math.max(12, Math.min(88, 36 + tiltX * 26)).toFixed(1);
+      const my = Math.max(12, Math.min(88, 28 + tiltY * 22)).toFixed(1);
+      medallion.style.setProperty("--mx", `${mx}%`);
+      medallion.style.setProperty("--my", `${my}%`);
       medallion.style.transform =
-        `perspective(1100px) rotateX(${rx}deg) rotateY(${ry}deg) translate3d(0, ${floatY}px, 28px)`;
+        `perspective(1200px) rotateX(${rx}deg) rotateY(${ry}deg) translate3d(0, ${floatY}px, 28px)`;
     }
 
     // Draw subtle 3D tilted orbital tracks

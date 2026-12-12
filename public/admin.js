@@ -36,7 +36,11 @@ async function resolveStoredPhotoUrl(cacheKey, loader) {
   if (photoUrlCache.has(cacheKey)) return photoUrlCache.get(cacheKey);
   const promise = Promise.resolve().then(loader)
     .then(blob => (blob ? URL.createObjectURL(blob) : null))
-    .catch(() => null);
+    .catch(() => null)
+    .then(url => {
+      if (!url) photoUrlCache.delete(cacheKey);
+      return url;
+    });
   photoUrlCache.set(cacheKey, promise);
   return promise;
 }
@@ -58,7 +62,7 @@ function renderAvatarEl(el, { uid, path, name, email, photoURL } = {}) {
   }
 }
 
-async function refreshAdminAvatars() {
+async function refreshAdminAvatars(overrideUrl = "") {
   if (!currentUser) return;
   let adminDoc = null;
   try { adminDoc = (await getDoc(doc(db, "users", currentUser.uid))).data() || null; } catch { /* ignore */ }
@@ -67,7 +71,12 @@ async function refreshAdminAvatars() {
   if ($("#adminTopName")) $("#adminTopName").textContent = displayName;
   if ($("#adminSideName")) $("#adminSideName").textContent = displayName;
   if ($("#adminTopEmail")) $("#adminTopEmail").textContent = currentUser.email || ADMIN_OWNER_EMAIL;
-  const info = { uid: currentUser.uid, path, name: displayName, email: currentUser.email, photoURL: currentUser.photoURL };
+  if (overrideUrl) {
+    const imgCache = Promise.resolve(overrideUrl);
+    photoUrlCache.set("avatar:" + path, imgCache);
+    photoUrlCache.set(`avatar:profile-photos/${currentUser.uid}/avatar.jpg`, imgCache);
+  }
+  const info = { uid: currentUser.uid, path, name: displayName, email: currentUser.email, photoURL: overrideUrl || currentUser.photoURL };
   renderAvatarEl($("#adminTopAvatar"), info);
   renderAvatarEl($("#adminSideAvatar"), info);
   renderAvatarEl($("#adminAccountAvatar"), info);
@@ -1303,26 +1312,37 @@ $("#cSave").addEventListener("click", async () => {
 
 // ---------- settings ----------
 let countryMap = {};
+function setAutoApproveUI(usersOn, postsOn) {
+  if ($("#setAutoApproveUsers")) $("#setAutoApproveUsers").checked = Boolean(usersOn);
+  if ($("#ovAutoApproveUsers")) $("#ovAutoApproveUsers").checked = Boolean(usersOn);
+  if ($("#setAutoApprovePosts")) $("#setAutoApprovePosts").checked = Boolean(postsOn);
+  if ($("#ovAutoApprovePosts")) $("#ovAutoApprovePosts").checked = Boolean(postsOn);
+  syncAutoApproveBadges();
+}
 function syncAutoApproveBadges() {
-  const usersOn = $("#setAutoApproveUsers")?.checked === true;
-  const postsOn = $("#setAutoApprovePosts")?.checked === true;
-  const uBadge = $("#autoUsersStateBadge");
-  const pBadge = $("#autoPostsStateBadge");
-  if (uBadge) {
-    uBadge.textContent = usersOn ? "ON" : "OFF";
-    uBadge.classList.toggle("is-on", usersOn);
+  const usersOn = ($("#ovAutoApproveUsers")?.checked ?? $("#setAutoApproveUsers")?.checked) === true;
+  const postsOn = ($("#ovAutoApprovePosts")?.checked ?? $("#setAutoApprovePosts")?.checked) === true;
+  for (const id of ["#autoUsersStateBadge", "#ovAutoUsersStateBadge"]) {
+    const b = $(id);
+    if (b) {
+      b.textContent = usersOn ? "ON" : "OFF";
+      b.classList.toggle("is-on", usersOn);
+    }
   }
-  if (pBadge) {
-    pBadge.textContent = postsOn ? "ON" : "OFF";
-    pBadge.classList.toggle("is-on", postsOn);
+  for (const id of ["#autoPostsStateBadge", "#ovAutoPostsStateBadge"]) {
+    const b = $(id);
+    if (b) {
+      b.textContent = postsOn ? "ON" : "OFF";
+      b.classList.toggle("is-on", postsOn);
+    }
   }
 }
 function collectWebsiteSettingsPayload() {
   return {
     registrationOpen: $("#setReg").checked,
     maintenanceMode: $("#setMaintenance").checked,
-    autoApproveUsers: $("#setAutoApproveUsers")?.checked === true,
-    autoApprovePosts: $("#setAutoApprovePosts")?.checked === true,
+    autoApproveUsers: ($("#setAutoApproveUsers")?.checked ?? $("#ovAutoApproveUsers")?.checked) === true,
+    autoApprovePosts: ($("#setAutoApprovePosts")?.checked ?? $("#ovAutoApprovePosts")?.checked) === true,
     countries: countryMap,
     announcement: $("#setNote").value
   };
@@ -1334,12 +1354,17 @@ async function persistWebsiteSettings(successToast = "Settings saved") {
   loadLogs();
 }
 async function loadSettings() {
-  const s = (await getDoc(doc(db, "website_settings", "public"))).data() || {};
+  let s = null;
+  try {
+    const res = await api("/settings");
+    if (res?.settings) s = res.settings;
+  } catch { /* fallback to direct Firestore document below */ }
+  if (!s) {
+    s = (await getDoc(doc(db, "website_settings", "public"))).data() || {};
+  }
   $("#setReg").checked = s.registrationOpen !== false;
   $("#setMaintenance").checked = s.maintenanceMode === true;
-  if ($("#setAutoApproveUsers")) $("#setAutoApproveUsers").checked = s.autoApproveUsers === true;
-  if ($("#setAutoApprovePosts")) $("#setAutoApprovePosts").checked = s.autoApprovePosts === true;
-  syncAutoApproveBadges();
+  setAutoApproveUI(s.autoApproveUsers === true, s.autoApprovePosts === true);
   $("#setNote").value = s.announcement || "";
   countryMap = { ...(s.countries || { [COUNTRY]: true }) };
   renderCountries();
@@ -1357,24 +1382,34 @@ $("#addCountry").addEventListener("click", () => {
   if (n.length < 2) return;
   countryMap[n] = false; $("#newCountry").value = ""; renderCountries();
 });
-["#setAutoApproveUsers", "#setAutoApprovePosts"].forEach(sel => {
+[
+  { sel: "#setAutoApproveUsers", pair: "#ovAutoApproveUsers", kind: "users" },
+  { sel: "#ovAutoApproveUsers", pair: "#setAutoApproveUsers", kind: "users" },
+  { sel: "#setAutoApprovePosts", pair: "#ovAutoApprovePosts", kind: "posts" },
+  { sel: "#ovAutoApprovePosts", pair: "#setAutoApprovePosts", kind: "posts" }
+].forEach(({ sel, pair, kind }) => {
   $(sel)?.addEventListener("change", async () => {
     const el = $(sel);
+    const pairEl = $(pair);
     const nextState = el.checked;
+    if (pairEl) pairEl.checked = nextState;
     syncAutoApproveBadges();
     el.disabled = true;
+    if (pairEl) pairEl.disabled = true;
     try {
       await persistWebsiteSettings(
-        sel === "#setAutoApproveUsers"
+        kind === "users"
           ? `User auto-approve turned ${nextState ? "ON" : "OFF"}`
           : `Post auto-approve turned ${nextState ? "ON" : "OFF"}`
       );
     } catch (e) {
       el.checked = !nextState;
+      if (pairEl) pairEl.checked = !nextState;
       syncAutoApproveBadges();
       toast(e.message, true);
     } finally {
       el.disabled = false;
+      if (pairEl) pairEl.disabled = false;
     }
   });
 });
@@ -1394,6 +1429,28 @@ $("#saveSettings").addEventListener("click", async () => {
 });
 
 // ---------- my admin account ----------
+let pendingAdminPhotoUrl = "";
+$("#adminPhotoInput")?.addEventListener("change", () => {
+  const file = $("#adminPhotoInput")?.files?.[0];
+  const saveBtn = $("#adminPhotoSaveBtn");
+  const nameHint = $("#adminPhotoSelectedName");
+  if (pendingAdminPhotoUrl) {
+    URL.revokeObjectURL(pendingAdminPhotoUrl);
+    pendingAdminPhotoUrl = "";
+  }
+  if (!file) {
+    if (saveBtn) saveBtn.disabled = true;
+    if (nameHint) nameHint.textContent = "";
+    return;
+  }
+  pendingAdminPhotoUrl = URL.createObjectURL(file);
+  if ($("#adminAccountAvatar")) {
+    $("#adminAccountAvatar").replaceChildren(h("img", { src: pendingAdminPhotoUrl, alt: "Selected administrator photo preview" }));
+  }
+  if (saveBtn) saveBtn.disabled = false;
+  if (nameHint) nameHint.textContent = `Selected: ${file.name} — click Upload Photo to save.`;
+});
+
 $("#adminPhotoSaveBtn")?.addEventListener("click", async () => {
   const file = $("#adminPhotoInput")?.files?.[0];
   if (!currentUser) return toast("Sign in first.", true);
@@ -1402,12 +1459,19 @@ $("#adminPhotoSaveBtn")?.addEventListener("click", async () => {
   btn.disabled = true; btn.textContent = "Uploading...";
   try {
     const path = await uploadProfilePhoto(currentUser, file);
+    const savedPreview = URL.createObjectURL(file);
     photoUrlCache.delete("avatar:" + path);
+    photoUrlCache.delete(`avatar:profile-photos/${currentUser.uid}/avatar.jpg`);
     $("#adminPhotoInput").value = "";
-    await refreshAdminAvatars();
+    if ($("#adminPhotoSelectedName")) $("#adminPhotoSelectedName").textContent = "Profile photo active.";
+    await refreshAdminAvatars(savedPreview);
     toast("Administrator photo updated.");
-  } catch (e) { toast(e.message || "Could not upload photo.", true); }
-  finally { btn.disabled = false; btn.textContent = "Upload Photo"; }
+  } catch (e) {
+    toast(e.message || "Could not upload photo.", true);
+    btn.disabled = false;
+  } finally {
+    btn.textContent = "Upload Photo";
+  }
 });
 
 $("#adminPhotoDeleteBtn")?.addEventListener("click", async () => {
@@ -1417,6 +1481,9 @@ $("#adminPhotoDeleteBtn")?.addEventListener("click", async () => {
   try {
     await deleteProfilePhoto(currentUser.uid);
     photoUrlCache.delete(`avatar:profile-photos/${currentUser.uid}/avatar.jpg`);
+    if ($("#adminPhotoInput")) $("#adminPhotoInput").value = "";
+    if ($("#adminPhotoSelectedName")) $("#adminPhotoSelectedName").textContent = "";
+    if ($("#adminPhotoSaveBtn")) $("#adminPhotoSaveBtn").disabled = true;
     await refreshAdminAvatars();
     toast("Administrator photo removed.");
   } catch (e) { toast(e.message || "No uploaded photo found to remove.", true); }

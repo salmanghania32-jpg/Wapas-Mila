@@ -107,7 +107,7 @@
     var path = (typeof location !== "undefined" && location.pathname) || "/";
     var isHome = path === "/" || /\/index\.html?$/i.test(path);
     if (isHome) {
-      preloadHeadImage("assets/welcome/crest-3d.webp");
+      preloadHeadImage("assets/welcome/crest-3d.webp?v=2");
       preloadHeadImage(today.src640 || today.src, srcsetFor(today), "(max-width: 900px) 94vw, 600px");
     } else if (/\/(login|signup)\.html?$/i.test(path)) {
       preloadHeadImage(today.src640 || today.src, srcsetFor(today), "(max-width: 900px) 100vw, 520px");
