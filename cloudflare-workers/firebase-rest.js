@@ -247,7 +247,17 @@ async function responseJson(response, operation) {
     const errCode = typeof body?.error === "string"
       ? body.error
       : body?.error?.status || body?.error?.message?.split(/\s+/)[0] || "UNKNOWN";
-    throw new FirebaseRestError(operation, response.status, errCode);
+    const err = new FirebaseRestError(operation, response.status, errCode);
+    const detail = typeof body?.error_description === "string"
+      ? body.error_description
+      : typeof body?.error?.message === "string"
+        ? body.error.message
+        : "";
+    if (detail) {
+      err.detail = detail.replace(/\s+/g, " ").trim().slice(0, 180);
+      err.message = `${err.message} ${err.detail}`;
+    }
+    throw err;
   }
   return body;
 }

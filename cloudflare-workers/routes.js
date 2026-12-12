@@ -828,7 +828,7 @@ register("POST", "/api/admin/unlock", "public", async context => {
     if (error instanceof FirebaseRestError || msg.includes("FIREBASE_SERVICE_ACCOUNT_JSON")
         || msg.includes("service-account") || msg.includes("private key") || msg.includes("FIREBASE_PROJECT_ID")) {
       const code = error?.code || error?.status || "CREDENTIAL_ERROR";
-      return apiError(`Firebase Admin credential check failed (${code}). Re-check FIREBASE_SERVICE_ACCOUNT_JSON in Cloudflare Worker Variables and Secrets.`, 503);
+      return apiError(`Firebase Admin credential check failed (${code}): ${msg.slice(0, 220)} Re-check FIREBASE_SERVICE_ACCOUNT_JSON & IAM permissions in Firebase Console / Cloudflare Worker Secrets.`, 503);
     }
     return apiError("Server error. Check the server logs for details.");
   }
