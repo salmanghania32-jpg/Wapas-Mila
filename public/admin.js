@@ -308,7 +308,6 @@ async function checkServerAdminStatus() {
       const missing = [];
       if (h.adminConfigured === false) missing.push("FIREBASE_SERVICE_ACCOUNT_JSON");
       if (!h.ownerEmailConfigured) missing.push("OWNER_EMAIL");
-      if (!h.adminCodeConfigured) missing.push("ADMIN_ID_CARD_HASH & ADMIN_FAV_THING_HASH (or ADMIN_CODE_HASH)");
       const where = h.runtime === "cloudflare-workers"
         ? "Cloudflare Dashboard -> Workers & Pages -> wapas-mila -> Settings -> Variables and Secrets"
         : "your hosting environment variables / .env";
