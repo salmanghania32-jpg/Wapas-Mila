@@ -2389,6 +2389,7 @@ app.get("/api/account/status", requireAccount, async (req, res) => {
         province: req.account.profile.province || "",
         country: req.account.profile.country || "",
         provider: req.account.profile.provider || "",
+        profilePhotoPath: req.account.profile.profilePhotoPath || "",
         rejectionReason: req.account.profile.rejectionReason || "",
         blockReason: req.account.profile.blockReason || "",
         warningCount: Number(req.account.profile.warningCount || 0),
@@ -2529,6 +2530,139 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not update your profile." });
+  }
+});
+
+app.post("/api/account/register", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const email = String(req.authUser.email || "").trim().toLowerCase();
+    const fullName = cleanText(req.body?.fullName, 3, 80);
+    const mobile = normalizeServerPkMobile(req.body?.mobile);
+    const selectedCityId = cleanText(req.body?.cityId, 2, 120);
+    const provider = req.body?.provider === "google" ? "google" : "password";
+    const expectedPhotoPath = `profile-photos/${uid}/avatar.jpg`;
+    const photoPath = req.body?.photoPath === expectedPhotoPath ? expectedPhotoPath : "";
+
+    if (!fullName) return res.status(400).json({ error: "Full name must be 3-80 characters." });
+    if (!email) return res.status(400).json({ error: "A valid email address is required." });
+    if (!mobile) return res.status(400).json({ error: "Enter a valid Pakistani mobile number, e.g. 0300 1234567." });
+    if (!selectedCityId) return res.status(400).json({ error: "Please select an enabled city or university." });
+    if (!photoPath) return res.status(400).json({ error: "A valid profile photo is required." });
+
+    let city = null;
+    const localCitySnap = await adminDb.doc(`cities/${selectedCityId}`).get();
+    if (localCitySnap.exists) {
+      city = localCitySnap.data();
+    } else if (!adminConfigured) {
+      const cityRes = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents/cities/${encodeURIComponent(selectedCityId)}`
+      ).catch(() => null);
+      if (cityRes?.ok) {
+        const cityDoc = await cityRes.json().catch(() => null);
+        if (cityDoc?.fields) city = decodeRestFields(cityDoc.fields);
+      }
+    }
+    if (!city || city.enabled !== true) {
+      return res.status(400).json({ error: "The selected city or university is not currently available." });
+    }
+
+    const countryName = String(city.country || COUNTRY).trim() || COUNTRY;
+    let publicSettings = null;
+    const settingsRef = adminDb.doc("website_settings/public");
+    const settingsSnap = await settingsRef.get();
+    if (settingsSnap.exists) {
+      publicSettings = settingsSnap.data();
+    } else if (!adminConfigured) {
+      const sRes = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents/website_settings/public`
+      ).catch(() => null);
+      if (sRes?.ok) {
+        const sDoc = await sRes.json().catch(() => null);
+        if (sDoc?.fields) publicSettings = decodeRestFields(sDoc.fields);
+      }
+    }
+
+    if (publicSettings) {
+      if (publicSettings.registrationOpen === false) {
+        return res.status(403).json({ error: "New registrations are temporarily closed by the Admin." });
+      }
+      if (publicSettings.countries && publicSettings.countries[countryName] === false) {
+        return res.status(403).json({ error: `Registration is not currently open in ${countryName}.` });
+      }
+    } else if (adminConfigured) {
+      await settingsRef.set({
+        siteName: "Wapas Mila",
+        registrationOpen: true,
+        countries: { [COUNTRY]: true },
+        announcement: "",
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true }).catch(() => {});
+    }
+
+    if (adminConfigured) {
+      const dupUsers = await adminDb.collection("users").where("mobile", "==", mobile).limit(5).get().catch(() => ({ docs: [] }));
+      if (dupUsers.docs.some(d => d.id !== uid)) {
+        return res.status(409).json({ error: "This mobile number is already registered to another Wapas Mila account. Please use a different number." });
+      }
+    }
+
+    const userDoc = {
+      uid,
+      fullName,
+      email,
+      mobile,
+      country: countryName,
+      province: String(city.province || "").trim(),
+      cityId: selectedCityId,
+      cityName: String(city.name || "").trim(),
+      role: "user",
+      status: "PENDING",
+      provider,
+      profilePhotoPath: photoPath,
+      createdAt: FieldValue.serverTimestamp()
+    };
+
+    const txResult = await adminDb.runTransaction(async tx => {
+      const userRef = adminDb.doc(`users/${uid}`);
+      const phoneRef = adminDb.doc(`phones/${mobile}`);
+      const cardRef = adminDb.doc(`profile_cards/${uid}`);
+      const [existingUser, existingPhone] = await Promise.all([tx.get(userRef), tx.get(phoneRef)]);
+
+      if (existingUser.exists) {
+        return { alreadyExists: true, profile: existingUser.data() };
+      }
+      if (existingPhone.exists && existingPhone.data()?.uid !== uid) {
+        return { mobileTaken: true };
+      }
+
+      tx.set(phoneRef, { uid, createdAt: FieldValue.serverTimestamp() });
+      tx.set(userRef, userDoc);
+      tx.set(cardRef, {
+        uid,
+        displayName: fullName,
+        photoPath,
+        createdAt: FieldValue.serverTimestamp()
+      });
+      return { created: true };
+    });
+
+    if (txResult.mobileTaken) {
+      return res.status(409).json({ error: "This mobile number is already registered to another Wapas Mila account. Please use a different number." });
+    }
+    if (txResult.alreadyExists) {
+      return res.json({ ok: true, alreadyExists: true, profile: txResult.profile });
+    }
+    res.status(201).json({
+      ok: true,
+      profile: {
+        ...userDoc,
+        createdAt: Date.now()
+      }
+    });
+  } catch (e) {
+    console.error("Account registration error:", e);
+    res.status(500).json({ error: "Could not save your account details. Please try again." });
   }
 });
 

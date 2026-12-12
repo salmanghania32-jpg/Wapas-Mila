@@ -19,6 +19,16 @@ service cloud.firestore {
     function publicSettings() {
       return get(/databases/$(database)/documents/website_settings/public).data;
     }
+    function registrationOpenForCountry(country) {
+      return !exists(/databases/$(database)/documents/website_settings/public)
+        || (
+          publicSettings().registrationOpen == true
+          && (
+            !('countries' in publicSettings())
+            || publicSettings().countries[country] == true
+          )
+        );
+    }
 
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
@@ -38,8 +48,7 @@ service cloud.firestore {
         && cityDoc(request.resource.data.cityId).name == request.resource.data.cityName
         && cityDoc(request.resource.data.cityId).province == request.resource.data.province
         && cityDoc(request.resource.data.cityId).country == request.resource.data.country
-        && publicSettings().registrationOpen == true
-        && publicSettings().countries[request.resource.data.country] == true
+        && registrationOpenForCountry(request.resource.data.country)
         && existsAfter(/databases/$(database)/documents/phones/$(request.resource.data.mobile))
         && getAfter(/databases/$(database)/documents/phones/$(request.resource.data.mobile)).data.uid == uid;
       allow update: if signedIn() && request.auth.uid == uid

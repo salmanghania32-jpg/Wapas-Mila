@@ -260,7 +260,8 @@ const routeBodies = {
   "/api/contact": { category: "General Inquiry", subject: "Need help with item", message: "Please check my inquiry regarding a found wallet." },
   "/api/public/contact": { name: "Guest Visitor", email: "guest@example.test", category: "General Inquiry", subject: "Need account help", message: "I clicked the support email and need help signing in." },
   "/api/admin/contact-messages/:id/reply": { status: "RESOLVED", reply: "We have reviewed your message and updated your account." },
-  "/api/public/check-registration": { email: "check@example.test", mobile: "03001234567" }
+  "/api/public/check-registration": { email: "check@example.test", mobile: "03001234567" },
+  "/api/account/register": { fullName: "Test Member", mobile: "03001234567", cityId: "pakistan-punjab-lahore", photoPath: "profile-photos/member-1/avatar.jpg", provider: "password" }
 };
 
 function samplePath(route) {
@@ -305,7 +306,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 82);
+  assert.equal(apiRouteInventory.length, 83);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",

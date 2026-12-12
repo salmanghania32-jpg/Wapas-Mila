@@ -149,8 +149,48 @@ export async function getProfile(uid, { force = false } = {}) {
     9000,
     "Could not verify your account status in time. Please check your connection and try again."
   )
-    .then(snap => {
-      const data = snap.exists() ? snap.data() : null;
+    .then(async snap => {
+      let data = snap.exists() ? snap.data() : null;
+      if (!data && auth.currentUser?.uid === uid) {
+        try {
+          const token = await auth.currentUser.getIdToken();
+          if (token) {
+            const res = await withTimeout(
+              fetch(`${API_BASE}/api/account/status`, {
+                headers: { Authorization: `Bearer ${token}` }
+              }),
+              4500,
+              ""
+            );
+            if (res.ok) {
+              const payload = await res.json().catch(() => null);
+              const acct = payload?.account;
+              if (acct?.status) {
+                data = {
+                  uid,
+                  fullName: acct.fullName || "",
+                  email: acct.email || auth.currentUser.email || "",
+                  mobile: acct.mobile || "",
+                  cityName: acct.cityName || "",
+                  province: acct.province || "",
+                  country: acct.country || COUNTRY,
+                  provider: acct.provider || "password",
+                  profilePhotoPath: acct.profilePhotoPath || `profile-photos/${uid}/avatar.jpg`,
+                  status: acct.status,
+                  rejectionReason: acct.rejectionReason || "",
+                  blockReason: acct.blockReason || "",
+                  warningCount: Number(acct.warningCount || 0),
+                  infoRequested: acct.infoRequested === true,
+                  infoRequestedReason: acct.infoRequestedReason || "",
+                  createdAt: { toMillis: () => acct.submittedAt || Date.now() }
+                };
+              }
+            }
+          }
+        } catch {
+          // Keep null if server profile lookup is unavailable
+        }
+      }
       if (data) saveProfileHint(uid, data);
       else profileMemoryCache.set(uid, { savedAt: Date.now(), profile: null });
       return data;
@@ -293,10 +333,12 @@ export async function createProfile(user, data, provider, photoPath) {
   if (photoPath !== `profile-photos/${user.uid}/avatar.jpg`) {
     throw new Error("A valid profile photo is required.");
   }
+  const tokenResult = await user.getIdTokenResult().catch(() => null);
+  const authEmail = String(tokenResult?.claims?.email || user.email || "").trim();
   const userDoc = {
     uid: user.uid,
     fullName: data.fullName,
-    email: user.email,
+    email: authEmail,
     mobile: data.mobile,
     country: data.country,
     province: data.province,
@@ -317,12 +359,82 @@ export async function createProfile(user, data, provider, photoPath) {
     photoPath,
     createdAt: serverTimestamp()
   });
-  await withTimeout(
-    batch.commit(),
-    12000,
-    "Saving your profile took too long. Please check your connection and try again."
-  );
-  saveProfileHint(user.uid, { ...userDoc, createdAt: { toMillis: () => Date.now() } });
+  try {
+    await withTimeout(
+      batch.commit(),
+      12000,
+      "Saving your profile took too long. Please check your connection and try again."
+    );
+    saveProfileHint(user.uid, { ...userDoc, createdAt: { toMillis: () => Date.now() } });
+    return;
+  } catch (err) {
+    if (err?.code !== "permission-denied") {
+      throw err;
+    }
+
+    const [existingUserSnap, settingsSnap, citySnap, avail] = await Promise.all([
+      withTimeout(getDoc(doc(db, "users", user.uid)), 5000, "").catch(() => null),
+      withTimeout(getDoc(doc(db, "website_settings", "public")), 5000, "").catch(() => null),
+      withTimeout(getDoc(doc(db, "cities", data.cityId)), 5000, "").catch(() => null),
+      checkRegistrationAvailability({ mobile: data.mobile }).catch(() => ({ mobileAvailable: true, serverChecked: false }))
+    ]);
+
+    if (existingUserSnap?.exists()) {
+      saveProfileHint(user.uid, existingUserSnap.data());
+      return;
+    }
+    if (settingsSnap?.exists()) {
+      const s = settingsSnap.data() || {};
+      if (s.registrationOpen === false) {
+        throw new Error("New registrations are temporarily closed by the Admin.");
+      }
+      if (s.countries && s.countries[data.country] !== true) {
+        throw new Error(`Registration is not open in ${data.country} yet.`);
+      }
+    }
+    if (citySnap) {
+      if (!citySnap.exists() || citySnap.data()?.enabled !== true) {
+        throw new Error("The selected city or university is no longer available. Please refresh and choose an enabled location.");
+      }
+      const c = citySnap.data();
+      if (c.name !== data.cityName || c.province !== data.province || c.country !== data.country) {
+        throw new Error("Selected location details changed. Please refresh the page and try again.");
+      }
+    }
+    if (avail?.serverChecked && !avail.mobileAvailable) {
+      throw new Error("This mobile number is already registered to another Wapas Mila account. Please use a different number.");
+    }
+
+    if (!settingsSnap || !settingsSnap.exists()) {
+      const token = await user.getIdToken();
+      const regRes = await withTimeout(
+        fetch(`${API_BASE}/api/account/register`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            fullName: data.fullName,
+            mobile: data.mobile,
+            cityId: data.cityId,
+            provider,
+            photoPath
+          })
+        }),
+        10000,
+        "Saving your profile took too long. Please check your connection and try again."
+      );
+      const regData = await regRes.json().catch(() => ({}));
+      if (!regRes.ok) {
+        throw new Error(regData.error || "Could not save your account details. Please try again.");
+      }
+      saveProfileHint(user.uid, regData.profile || { ...userDoc, createdAt: { toMillis: () => Date.now() } });
+      return;
+    }
+
+    throw new Error("This mobile number is already registered to another Wapas Mila account. Please use a different Pakistani mobile number.");
+  }
 }
 
 // ---------- auth actions ----------

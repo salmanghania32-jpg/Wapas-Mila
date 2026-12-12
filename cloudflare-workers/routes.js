@@ -2457,6 +2457,7 @@ register("GET", "/api/account/status", "account", async ({ account, db }) => {
         province: account.profile.province || "",
         country: account.profile.country || "",
         provider: account.profile.provider || "",
+        profilePhotoPath: account.profile.profilePhotoPath || "",
         rejectionReason: account.profile.rejectionReason || "",
         blockReason: account.profile.blockReason || "",
         warningCount: Number(account.profile.warningCount || 0),
@@ -3252,6 +3253,90 @@ register("POST", "/api/account/profile", "account", async ({ account, body, db }
   } catch (error) {
     cleanError(error, "Profile update");
     return apiError("Could not update your profile.");
+  }
+});
+
+register("POST", "/api/account/register", "auth", async ({ authUser, body, db }) => {
+  try {
+    const uid = authUser.uid;
+    const email = String(authUser.email || "").trim().toLowerCase();
+    const fullName = text(body?.fullName, 3, 80);
+    const digits = String(body?.mobile || "").replace(/[\s\-()]/g, "");
+    const m = digits.match(/^(?:\+92|92|0)?(3\d{9})$/);
+    const mobile = m ? "92" + m[1] : null;
+    const selectedCityId = text(body?.cityId, 2, 120);
+    const provider = body?.provider === "google" ? "google" : "password";
+    const expectedPhotoPath = `profile-photos/${uid}/avatar.jpg`;
+    const photoPath = body?.photoPath === expectedPhotoPath ? expectedPhotoPath : "";
+
+    if (!fullName) return apiError("Full name must be 3-80 characters.", 400);
+    if (!email) return apiError("A valid email address is required.", 400);
+    if (!mobile) return apiError("Enter a valid Pakistani mobile number, e.g. 0300 1234567.", 400);
+    if (!selectedCityId) return apiError("Please select an enabled city or university.", 400);
+    if (!photoPath) return apiError("A valid profile photo is required.", 400);
+
+    const city = await readDocument(db, `cities/${selectedCityId}`);
+    if (!city || city.enabled !== true) {
+      return apiError("The selected city or university is not currently available.", 400);
+    }
+
+    const countryName = String(city.country || "Pakistan").trim() || "Pakistan";
+    const publicSettings = await readDocument(db, "website_settings/public");
+    if (publicSettings) {
+      if (publicSettings.registrationOpen === false) {
+        return apiError("New registrations are temporarily closed by the Admin.", 403);
+      }
+      if (publicSettings.countries && publicSettings.countries[countryName] === false) {
+        return apiError(`Registration is not currently open in ${countryName}.`, 403);
+      }
+    } else {
+      await db.setDocument("website_settings/public", {
+        siteName: "Wapas Mila",
+        registrationOpen: true,
+        countries: { Pakistan: true },
+        announcement: "",
+        updatedAt: FirestoreFieldValue.serverTimestamp()
+      }, { merge: true }).catch(() => {});
+    }
+
+    const existingUser = await readDocument(db, `users/${uid}`);
+    if (existingUser) {
+      return json({ ok: true, alreadyExists: true, profile: existingUser });
+    }
+    const existingPhone = await readDocument(db, `phones/${mobile}`);
+    if (existingPhone && existingPhone.uid !== uid) {
+      return apiError("This mobile number is already registered to another Wapas Mila account. Please use a different number.", 409);
+    }
+
+    const userDoc = {
+      uid,
+      fullName,
+      email,
+      mobile,
+      country: countryName,
+      province: String(city.province || "").trim(),
+      cityId: selectedCityId,
+      cityName: String(city.name || "").trim(),
+      role: "user",
+      status: "PENDING",
+      provider,
+      profilePhotoPath: photoPath,
+      createdAt: FirestoreFieldValue.serverTimestamp()
+    };
+
+    await db.setDocument(`phones/${mobile}`, { uid, createdAt: FirestoreFieldValue.serverTimestamp() });
+    await db.setDocument(`users/${uid}`, userDoc);
+    await db.setDocument(`profile_cards/${uid}`, {
+      uid,
+      displayName: fullName,
+      photoPath,
+      createdAt: FirestoreFieldValue.serverTimestamp()
+    });
+
+    return json({ ok: true, profile: { ...userDoc, createdAt: Date.now() } }, 201);
+  } catch (error) {
+    cleanError(error, "Account registration");
+    return apiError("Could not save your account details. Please try again.");
   }
 });
 

@@ -1325,7 +1325,7 @@ async function initSignup() {
         return notice(msg, dupErrors.join(" "), "error");
       }
 
-      if (!cities.length && !bootstrapVerified && !bootstrapError) {
+      if (!bootstrapVerified && !bootstrapError) {
         busy(submit, true, "Verifying city availability...");
         await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 2500))]);
       }
@@ -1344,7 +1344,14 @@ async function initSignup() {
         return notice(msg, "This city is not available yet. Please choose an enabled city.", "error");
       }
 
-      const data = { fullName, mobile, country: countrySel.value, province: provSel.value, cityId: city.id, cityName: city.name };
+      const data = {
+        fullName,
+        mobile,
+        country: city.country || countrySel.value,
+        province: city.province || provSel.value,
+        cityId: city.id,
+        cityName: city.name
+      };
       busy(submit, true, "Creating your account...");
       if (completing) {
         const photoPath = await A.uploadProfilePhoto(user, photoFile);
