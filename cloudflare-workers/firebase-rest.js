@@ -105,7 +105,8 @@ function parseJsonSegment(value) {
 }
 
 function pemToBytes(pem) {
-  const match = /^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\r\n]+)\s+-----END PRIVATE KEY-----\s*$/.exec(pem);
+  const normalized = String(pem || "").replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n").trim();
+  const match = /^-----BEGIN PRIVATE KEY-----\s+([A-Za-z0-9+/=\r\n]+)\s+-----END PRIVATE KEY-----\s*$/.exec(normalized);
   if (!match) throw new Error("Service-account private key must be a PKCS#8 PEM key.");
   return base64ToBytes(match[1].replace(/\s/g, ""));
 }
@@ -243,11 +244,10 @@ async function responseJson(response, operation) {
     if (response.ok) throw new FirebaseRestError(operation, response.status, "INVALID_RESPONSE");
   }
   if (!response.ok) {
-    throw new FirebaseRestError(
-      operation,
-      response.status,
-      body?.error?.status || body?.error?.message?.split(/\s+/)[0] || "UNKNOWN"
-    );
+    const errCode = typeof body?.error === "string"
+      ? body.error
+      : body?.error?.status || body?.error?.message?.split(/\s+/)[0] || "UNKNOWN";
+    throw new FirebaseRestError(operation, response.status, errCode);
   }
   return body;
 }
@@ -284,7 +284,7 @@ export class FirebaseRestAdapter {
   }
 
   #credential() {
-    const raw = this.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    const raw = String(this.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").replace(/^\uFEFF/, "").trim();
     if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT_JSON is required for privileged Firebase operations.");
     let credential;
     try {

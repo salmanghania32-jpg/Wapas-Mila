@@ -738,10 +738,14 @@ register("POST", "/api/admin/unlock", "public", async context => {
     decoded = await db.verifyIdToken(token, { checkRevoked: true });
   } catch (error) {
     const msg = String(error?.message || "");
-    if (msg.includes("FIREBASE_SERVICE_ACCOUNT_JSON") || msg.includes("FIREBASE_PROJECT_ID")) {
-      return apiError("Server setup incomplete: add FIREBASE_SERVICE_ACCOUNT_JSON and FIREBASE_PROJECT_ID in Cloudflare Worker Settings -> Variables and Secrets before unlocking.", 503);
+    if (error instanceof FirebaseRestError || msg.includes("FIREBASE_SERVICE_ACCOUNT_JSON")
+        || msg.includes("FIREBASE_PROJECT_ID") || msg.includes("service-account")
+        || msg.includes("private key") || msg.includes("PKCS#8")
+        || msg.includes("OAuth token exchange") || msg.includes("ID token key retrieval")) {
+      cleanError(error, "Admin token verification");
+      return apiError(`Server Firebase Admin credential error (${error?.code || error?.status || "CONFIG"}): ${msg}`, 503);
     }
-    return apiError("Please sign in first.", 401);
+    return apiError(msg || "Please sign in first.", 401);
   }
   const hasOwnerEmail = Boolean(String(env.OWNER_EMAIL || "").trim());
   const hasPairSecret = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);

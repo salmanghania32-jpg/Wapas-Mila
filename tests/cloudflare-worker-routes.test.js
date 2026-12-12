@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { apiRouteInventory, handleRequest } from "../cloudflare-workers/app.js";
-import { FirestoreTimestamp } from "../cloudflare-workers/firebase-rest.js";
+import { FirebaseRestError, FirestoreTimestamp } from "../cloudflare-workers/firebase-rest.js";
 import { hashCode } from "../server/codeHash.js";
 
 const now = Date.now();
@@ -522,6 +522,24 @@ test("admin unlock supports direct single-step owner sign-in without Step 2 hash
   );
   assert.equal(bootstrapRes.status, 200);
   assert.ok(bootstrapAdapter.writes.some(w => w[0] === "set" && w[1] === "website_settings/owner"));
+
+  const brokenCredEnv = { ...env };
+  const brokenCredAdapter = new MemoryAdapter(brokenCredEnv);
+  brokenCredAdapter.verifyIdToken = async () => {
+    throw new FirebaseRestError("OAuth token exchange", 400, "invalid_grant");
+  };
+  const brokenRes = await handleRequest(
+    new Request("https://worker.test/api/admin/unlock", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ direct: true })
+    }),
+    brokenCredEnv,
+    { adapter: brokenCredAdapter, rateLimit: false }
+  );
+  assert.equal(brokenRes.status, 503);
+  const brokenBody = await brokenRes.json();
+  assert.match(brokenBody.error, /invalid_grant/);
 });
 
 test("registration availability check blocks duplicate Gmail or Pakistani mobile without leaking PII", async () => {
