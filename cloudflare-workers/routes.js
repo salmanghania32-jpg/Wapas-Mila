@@ -28,6 +28,7 @@ import {
   extractAsciiAndPdfStrings,
   extractPdfInspectableText,
   findNearestPakistanCity,
+  analyzeLostFoundQuery,
   heroSummary,
   isReturnedPost,
   itemSnapshotFrom,
@@ -52,6 +53,7 @@ function json(body, status = 200, headers = {}) {
 }
 
 function text(value, min, max) {
+  if (value !== null && value !== undefined && typeof value !== "string" && typeof value !== "number") return null;
   const result = String(value ?? "").replace(/\s+/g, " ").trim();
   return result.length >= min && result.length <= max ? result : null;
 }
@@ -103,6 +105,8 @@ function getBearer(request) {
   return match?.[1] || "";
 }
 
+const CHAT_ID = /^[A-Za-z0-9_-]{5,180}$/;
+
 function routeParams(pathname, route) {
   const actual = pathname.split("/").filter(Boolean);
   const expected = route.split("/").filter(Boolean);
@@ -110,11 +114,17 @@ function routeParams(pathname, route) {
   const params = {};
   for (let index = 0; index < expected.length; index++) {
     if (expected[index].startsWith(":")) {
+      const key = expected[index].slice(1);
+      let decoded;
       try {
-        params[expected[index].slice(1)] = decodeURIComponent(actual[index]);
+        decoded = decodeURIComponent(actual[index]);
       } catch {
         return null;
       }
+      if (!decoded || decoded.includes("/") || decoded.includes("..")) return null;
+      if (key === "chatId" && !CHAT_ID.test(decoded)) return null;
+      if ((key === "id" || key === "uid" || key === "postId") && !POST_ID.test(decoded)) return null;
+      params[key] = decoded;
     } else if (expected[index] !== actual[index]) {
       return null;
     }
@@ -372,6 +382,22 @@ function validImageSignature(bytes, contentType) {
     && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
 }
 
+function stripUnsafeKeysWorker(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 8) return value;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) stripUnsafeKeysWorker(value[i], depth + 1);
+    return value;
+  }
+  for (const key of Object.keys(value)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      delete value[key];
+    } else {
+      stripUnsafeKeysWorker(value[key], depth + 1);
+    }
+  }
+  return value;
+}
+
 async function parseBody(request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
   if (contentLength > MAX_BODY_BYTES) return { error: apiError("Request body is too large.", 413) };
@@ -379,7 +405,7 @@ async function parseBody(request) {
   if (utf8.encode(raw).length > MAX_BODY_BYTES) return { error: apiError("Request body is too large.", 413) };
   if (!raw) return { body: {} };
   try {
-    return { body: JSON.parse(raw) };
+    return { body: stripUnsafeKeysWorker(JSON.parse(raw)) };
   } catch {
     return { error: apiError("Request body must be valid JSON.", 400) };
   }
@@ -4026,68 +4052,15 @@ register("POST", "/api/admin/pending-review-requests/:id/reply", "admin", async 
   }
 });
 
-register("POST", "/api/ai/assist", "public", async ({ body, db, env }) => {
+register("POST", "/api/ai/assist", "public", async ({ body, db }) => {
   const query = text(body?.query, 4, 600);
   const requestedType = ["LOST", "FOUND"].includes(body?.postType) ? body.postType : "";
   if (!query) {
     return apiError("Describe the lost or found item in at least 4 characters.", 400);
   }
-  const apiKey = String(env.GEMINI_API_KEY || "").trim();
-  if (!apiKey) {
-    return apiError("AI assistant requires a Gemini API key in Settings > Secrets (GEMINI_API_KEY).", 503);
-  }
 
   try {
-    const systemInstruction = [
-      "You are the Wapas Mila AI Lost & Found Assistant for Pakistan.",
-      "Analyze the user's description (which may be in English, Urdu, or Roman Urdu) and return clean, safe structured guidance.",
-      "Reply in the same language style as the user (e.g. Roman Urdu if the user wrote Roman Urdu, Urdu if Urdu, English if English).",
-      "Allowed categories: Mobile, Wallet, ID Card, Keys, Bag, Laptop, Watch, Jewellery, Documents, Pets, Other.",
-      "Never include phone numbers, CNIC numbers, or private addresses in suggestedTitle or replySummary.",
-      "Keep replySummary concise (2-3 sentences), safetyAdvice concise (1-2 sentences), and provide exactly 3 practical ownership-verification questions for private chat."
-    ].join(" ");
-    const prompt = [
-      requestedType ? `Preferred post type: ${requestedType}` : "Detect whether the item is LOST or FOUND.",
-      `User description: ${query}`
-    ].join("\n");
-
-    const geminiRes = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-        "User-Agent": "aistudio-build"
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              postType: { type: "STRING" },
-              category: { type: "STRING" },
-              suggestedTitle: { type: "STRING" },
-              brand: { type: "STRING" },
-              color: { type: "STRING" },
-              city: { type: "STRING" },
-              replySummary: { type: "STRING" },
-              verificationQuestions: { type: "ARRAY", items: { type: "STRING" } },
-              safetyAdvice: { type: "STRING" }
-            },
-            required: ["postType", "category", "suggestedTitle", "replySummary", "verificationQuestions", "safetyAdvice"]
-          }
-        }
-      })
-    });
-    const geminiPayload = await geminiRes.json().catch(() => ({}));
-    if (!geminiRes.ok) {
-      return apiError(geminiPayload?.error?.message || "Could not get AI assistance right now.", geminiRes.status);
-    }
-
-    const rawText = geminiPayload?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    const parsed = JSON.parse(rawText);
+    const parsed = analyzeLostFoundQuery(query, requestedType);
     const normalizedType = parsed.postType === "FOUND" ? "FOUND" : "LOST";
     const normalizedCategory = CATEGORIES.includes(parsed.category) ? parsed.category : "Other";
     const searchCity = String(parsed.city || "").trim();
@@ -4107,7 +4080,7 @@ register("POST", "/api/ai/assist", "public", async ({ body, db, env }) => {
         postType: normalizedType,
         category: normalizedCategory,
         title: String(parsed.suggestedTitle || query),
-        description: query,
+        description: parsed.sanitizedQuery || query,
         brand: String(parsed.brand || ""),
         color: searchColor,
         cityName: searchCity
@@ -4133,6 +4106,7 @@ register("POST", "/api/ai/assist", "public", async ({ body, db, env }) => {
 
     return json({
       ok: true,
+      freeEngine: true,
       assist: {
         postType: normalizedType,
         category: normalizedCategory,
@@ -4149,8 +4123,8 @@ register("POST", "/api/ai/assist", "public", async ({ body, db, env }) => {
       matches
     });
   } catch (error) {
-    cleanError(error, "AI assistant");
-    return apiError("Could not get AI assistance right now.");
+    cleanError(error, "Smart assistant");
+    return apiError("Could not analyze item details right now.");
   }
 });
 

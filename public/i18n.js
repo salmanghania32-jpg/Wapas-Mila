@@ -227,12 +227,66 @@ const translations = new Map(Object.entries({
   "Country": "ملک",
   "Edit public post": "عوامی پوسٹ میں ترمیم",
   "Save changes": "تبدیلیاں محفوظ کریں",
+  "Smart Assistant": "اسمارٹ اسسٹنٹ",
+  "Ask AI Assistant": "اسمارٹ اسسٹنٹ سے مدد لیں",
+  "Ask Smart Assistant": "اسمارٹ اسسٹنٹ استعمال کریں",
+  "Free Smart Assistant": "مفت اسمارٹ اسسٹنٹ",
+  "FREE SMART ASSISTANT · NO API NEEDED": "مفت اسمارٹ اسسٹنٹ · بغیر API",
+  "Instant Post Drafts & Live Match Check": "فوری پوسٹ ڈرافٹ اور لائیو میچ چیک",
+  "Analyze & Draft Post →": "تجزیہ کریں اور ڈرافٹ بنائیں ←",
+  "Auto-detect": "خودکار شناخت",
+  "I Lost Item": "میری چیز گم ہوئی",
+  "I Found Item": "مجھے چیز ملی",
+  "Approved account": "منظور شدہ اکاؤنٹ",
+  "Report Lost Item": "گمشدہ چیز کی پوسٹ",
+  "Report Found Item": "ملی ہوئی چیز کی پوسٹ",
+  "Explore Items": "اشیاء دیکھیں",
+  "Find Lost Items": "گمشدہ اشیاء تلاش کریں",
+  "Report Found Items": "ملی ہوئی اشیاء رپورٹ کریں",
+  "My Posts": "میری پوسٹس",
+  "Messages": "پیغامات",
+  "Rewards & Achievements": "انعامات اور کامیابیاں",
+  "Returned Items History": "واپس کی گئی اشیاء",
+  "My Profile": "میری پروفائل",
+  "Help & Support": "مدد اور سپورٹ",
+  "Operations Overview": "آپریشنز کا جائزہ",
+  "Administrator Dashboard": "ایڈمنسٹریٹر ڈیش بورڈ",
+  "Review Pending": "زیرِ التوا دیکھیں",
+  "Moderate Items": "اشیاء کی نگرانی",
+  "Contact Inbox": "رابطہ ان باکس",
+  "Export CSV": "CSV برآمد کریں",
+  "Refresh Data": "ڈیٹا تازہ کریں",
+  "Daily Operations": "روزانہ آپریشنز",
+  "Today's Operations Brief": "آج کا آپریشنز خلاصہ",
+  "Daily Priority Action Plan": "روزانہ ترجیحی ایکشن پلان",
+  "7-Day Daily Activity Trend": "7 دن کی سرگرمی کا رجحان",
+  "Platform Overview": "پلیٹ فارم کے مجموعی اعداد و شمار",
+  "Pending Approvals": "زیرِ التوا منظوریاں",
+  "Review Requests": "نظرِ ثانی درخواستیں",
+  "Lost Items": "گمشدہ اشیاء",
+  "Found Items": "ملی ہوئی اشیاء",
+  "Returned Items": "واپس کی گئی اشیاء",
+  "Messages & Moderation": "پیغامات اور نگرانی",
+  "Reports": "رپورٹس",
+  "Rewards Management": "انعامات کا انتظام",
+  "Cities & Universities": "شہر اور یونیورسٹیاں",
+  "Contact Messages": "رابطہ پیغامات",
+  "Email Management": "ای میل انتظام",
+  "Audit Logs": "آڈٹ لاگز",
+  "Website Management": "ویب سائٹ انتظام",
+  "Admin Settings": "ایڈمن ترتیبات",
+  "My Admin Account": "میرا ایڈمن اکاؤنٹ",
   "English": "English",
   "اردو": "اردو"
 }));
 const reverseTranslations = new Map([...translations].map(([english, urdu]) => [urdu, english]));
 
+function isIgnoredElement(element) {
+  return Boolean(element?.closest?.("[data-i18n-ignore]"));
+}
+
 function translateNode(node, language) {
+  if (isIgnoredElement(node?.parentElement)) return;
   const raw = node.nodeValue;
   const trimmed = raw.trim();
   if (!trimmed) return;
@@ -242,6 +296,7 @@ function translateNode(node, language) {
 }
 
 function translateAttributes(element, language) {
+  if (!element || isIgnoredElement(element)) return;
   for (const attribute of ["placeholder", "aria-label", "title"]) {
     const value = element.getAttribute(attribute);
     if (!value) continue;
@@ -278,9 +333,26 @@ languageButton.dataset.languageToggle = "";
 languageButton.addEventListener("click", () => {
   applyLanguage(document.documentElement.lang === "ur" ? "en" : "ur");
 });
+
 const header = document.querySelector(".nav");
-if (header) header.insertBefore(languageButton, header.querySelector("#navLinks") || null);
-else {
+const wsTopRight = document.querySelector(".ws-top-right");
+const pendingTopbar = document.querySelector(".pending-topbar");
+const adminTopRight = document.querySelector(".admin-topbar-right");
+
+if (header) {
+  header.insertBefore(languageButton, header.querySelector("#navLinks") || null);
+} else if (wsTopRight) {
+  languageButton.className = "wbtn ghost small language-toggle ws-lang-toggle";
+  wsTopRight.insertBefore(languageButton, wsTopRight.firstChild);
+} else if (pendingTopbar) {
+  languageButton.className = "btn btn-outline btn-sm language-toggle pending-lang-toggle";
+  const logoutBtn = pendingTopbar.querySelector("#topLogoutBtn");
+  pendingTopbar.insertBefore(languageButton, logoutBtn || null);
+} else if (adminTopRight) {
+  languageButton.className = "btn btn-outline btn-sm language-toggle admin-lang-toggle";
+  const reloadBtn = adminTopRight.querySelector("#overviewReload");
+  adminTopRight.insertBefore(languageButton, reloadBtn || adminTopRight.firstChild);
+} else {
   languageButton.classList.add("language-toggle-fixed");
   document.body.append(languageButton);
 }
@@ -294,7 +366,7 @@ new MutationObserver(records => {
     else if (record.type === "attributes") translateAttributes(record.target, selected);
     record.addedNodes?.forEach(node => {
       if (node.nodeType === Node.TEXT_NODE) translateNode(node, selected);
-      else if (node.nodeType === Node.ELEMENT_NODE) {
+      else if (node.nodeType === Node.ELEMENT_NODE && !isIgnoredElement(node)) {
         translateAttributes(node, selected);
         const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {

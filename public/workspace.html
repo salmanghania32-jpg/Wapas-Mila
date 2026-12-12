@@ -9,12 +9,12 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="workspace.js?v=10">
+<link rel="modulepreload" href="workspace.js?v=11">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
-<link rel="stylesheet" href="workspace.css?v=8">
+<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="workspace.css?v=9">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -27,7 +27,7 @@
   <aside class="ws-side" id="side" aria-label="Workspace navigation">
     <a class="ws-brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span>Wapas Mila</span></a>
     <nav class="ws-nav" id="nav"></nav>
-    <a class="ws-side-user" href="#profile" id="sideUserCard" hidden>
+    <a class="ws-side-user" href="#profile" id="sideUserCard" hidden data-i18n-ignore>
       <span class="ws-avatar" id="sideUserAvatar"></span>
       <div style="min-width:0">
         <strong id="sideUserName">Member</strong>
@@ -57,7 +57,7 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           <span class="ws-pill" id="bellCount" hidden>0</span>
         </button>
-        <a href="#account" class="ws-top-profile" id="topProfileLink" aria-label="My account">
+        <a href="#account" class="ws-top-profile" id="topProfileLink" aria-label="My account" data-i18n-ignore>
           <span class="ws-avatar" id="topAvatar"></span>
           <span class="ws-top-profile-meta">
             <strong id="topUserName">Member</strong>
@@ -91,18 +91,18 @@
           <div class="ws-actions">
             <a class="wbtn" href="lost-found.html?create=1&amp;type=LOST">Report Lost Item</a>
             <a class="wbtn ghost" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
-            <a class="wbtn ghost" href="#ai" id="dashQuickAiBtn">Ask AI Assistant</a>
+            <a class="wbtn ghost" href="#ai" id="dashQuickAiBtn">Ask Smart Assistant</a>
           </div>
         </div>
 
         <section class="ws-card ws-ai-card" id="wsAiCard" aria-labelledby="wsAiTitle" style="margin-top:16px">
           <div class="ws-ai-head">
             <div class="ws-ai-head-top">
-              <span class="ws-ai-kicker">AI RECOVERY ASSISTANT · WORKSPACE</span>
-              <span class="ws-ai-pill">Smart Matching &amp; Post Drafts</span>
+              <span class="ws-ai-kicker">FREE SMART ASSISTANT · NO API NEEDED</span>
+              <span class="ws-ai-pill">Instant Post Drafts &amp; Live Match Check</span>
             </div>
-            <h2 id="wsAiTitle">Describe what you lost or found — AI fills your post &amp; checks live matches</h2>
-            <p class="ws-sub">Write in English, Urdu, or Roman Urdu. Works smoothly on mobile &amp; desktop.</p>
+            <h2 id="wsAiTitle">Describe what you lost or found — Free Smart Assistant drafts your post &amp; checks live matches</h2>
+            <p class="ws-sub">100% free built-in assistant. Write in English, Urdu, or Roman Urdu on mobile or desktop.</p>
           </div>
           <form class="ws-ai-form" id="wsAiAssistForm">
             <div class="ws-ai-seg" role="group" aria-label="Select item direction">
@@ -110,7 +110,7 @@
               <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="LOST" aria-pressed="false">I Lost Item</button>
               <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="FOUND" aria-pressed="false">I Found Item</button>
             </div>
-            <textarea id="wsAiInput" rows="3" maxlength="600" placeholder="e.g. Mera brown leather wallet Gulberg Lahore mein gir gaya hai, ya NUST university campus mein black laptop bag mila hai..." aria-label="Describe lost or found item for AI assistant"></textarea>
+            <textarea id="wsAiInput" rows="3" maxlength="600" placeholder="e.g. Mera brown leather wallet Gulberg Lahore mein gir gaya hai, ya NUST university campus mein black laptop bag mila hai..." aria-label="Describe lost or found item for smart assistant"></textarea>
             <div class="ws-ai-examples" aria-label="Quick examples">
               <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Mera brown leather wallet Gulberg Lahore mein kho gaya hai, bank card aur metro card inside.">Lost wallet · Lahore</button>
               <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found a black Samsung smartphone near Clifton Block 4 Karachi park bench.">Found phone · Karachi</button>
@@ -119,7 +119,7 @@
             </div>
             <div class="ws-ai-actions">
               <div class="ws-ai-action-btns">
-                <button class="wbtn ws-ai-submit" id="wsAiSubmitBtn" type="submit">Analyze with AI →</button>
+                <button class="wbtn ws-ai-submit" id="wsAiSubmitBtn" type="submit">Analyze &amp; Draft Post →</button>
                 <button class="wbtn ghost small" id="wsAiClearBtn" type="button" hidden>Clear</button>
               </div>
               <small class="ws-ai-tip">Do not enter CNIC numbers or personal phone numbers.</small>
@@ -453,6 +453,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=10"></script>
+<script type="module" src="workspace.js?v=11"></script>
 </body>
 </html>

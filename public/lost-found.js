@@ -7,23 +7,89 @@ import "./pwa.js";
 import "./i18n.js";
 import { histogramSimilarity } from "./photo-similarity.js";
 import { coarseCoordinates, distanceKm } from "./geo.js";
+import { generateItemVisualFile } from "./item-visual-generator.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null, profile = null, posts = [], nearbyPosition = null, photoResults = null;
 let previewObjectUrls = [];
+let uploadedPhotoFiles = [];
+let generatedPhotoFiles = [];
 
-function clearPostPhotoPreview() {
+function combinedPostFiles() {
+  return [...uploadedPhotoFiles, ...generatedPhotoFiles].slice(0, 5);
+}
+
+function renderPostPhotoPreview() {
   previewObjectUrls.forEach(url => URL.revokeObjectURL(url));
   previewObjectUrls = [];
   const box = $("#postPhotoPreview");
   const clearBtn = $("#postPhotosClear");
   const hint = $("#postPhotoHint");
+  const entries = [
+    ...uploadedPhotoFiles.map((file, idx) => ({ file, kind: "uploaded", idx })),
+    ...generatedPhotoFiles.map((file, idx) => ({ file, kind: "generated", idx }))
+  ].slice(0, 5);
+
+  if (!entries.length) {
+    if (box) {
+      box.replaceChildren();
+      box.hidden = true;
+    }
+    if (clearBtn) clearBtn.hidden = true;
+    if (hint) hint.textContent = "Adding clear photos helps match items faster — optional, or generate a free visual from your description.";
+    return;
+  }
+
   if (box) {
     box.replaceChildren();
-    box.hidden = true;
+    entries.forEach(entry => {
+      const wrap = document.createElement("div");
+      wrap.className = "lf-photo-item";
+
+      const url = URL.createObjectURL(entry.file);
+      previewObjectUrls.push(url);
+      const img = document.createElement("img");
+      img.className = "lf-photo-thumb";
+      img.alt = entry.file.name || "Selected photo preview";
+      img.src = url;
+      wrap.append(img);
+
+      if (entry.kind === "generated") {
+        const tag = document.createElement("span");
+        tag.className = "lf-photo-tag";
+        tag.textContent = "Generated";
+        wrap.append(tag);
+      }
+
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "lf-photo-remove";
+      rm.setAttribute("aria-label", "Remove photo");
+      rm.textContent = "×";
+      rm.addEventListener("click", () => {
+        if (entry.kind === "generated") {
+          generatedPhotoFiles.splice(entry.idx, 1);
+        } else {
+          uploadedPhotoFiles.splice(entry.idx, 1);
+          if (!uploadedPhotoFiles.length && $("#postPhotos")) $("#postPhotos").value = "";
+        }
+        renderPostPhotoPreview();
+      });
+      wrap.append(rm);
+      box.append(wrap);
+    });
+    box.hidden = false;
   }
-  if (clearBtn) clearBtn.hidden = true;
-  if (hint) hint.textContent = "Adding clear photos helps match items faster — optional, you can also submit without a photo.";
+  if (clearBtn) clearBtn.hidden = false;
+  if (hint) {
+    hint.textContent = `${entries.length} photo(s) ready (${generatedPhotoFiles.length} generated, ${uploadedPhotoFiles.length} uploaded) — up to 5 max.`;
+  }
+}
+
+function clearPostPhotoPreview() {
+  uploadedPhotoFiles = [];
+  generatedPhotoFiles = [];
+  renderPostPhotoPreview();
 }
 
 function notice(msg, type = "info") {
@@ -54,12 +120,27 @@ async function api(path, method = "GET", body) {
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   const nav = $("#navLinks");
-  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html" aria-current="page">Lost &amp; Found</a><a href="heroes.html">Heroes</a>';
+  const buildNavLink = (href, label, current = false) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    if (current) a.setAttribute("aria-current", "page");
+    return a;
+  };
+  nav.replaceChildren(
+    buildNavLink("index.html", "Home"),
+    buildNavLink("about.html", "About"),
+    buildNavLink("lost-found.html", "Lost & Found", true),
+    buildNavLink("heroes.html", "Heroes")
+  );
   if (!user) {
     location.href = "login.html?next=" + encodeURIComponent("lost-found.html" + location.search);
     return;
   }
-  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">My Account</a><a href="chat.html">Chat</a>');
+  nav.append(
+    buildNavLink("workspace.html", "My Account"),
+    buildNavLink("chat.html", "Chat")
+  );
   const outBtn = document.createElement("button");
   outBtn.type = "button";
   outBtn.className = "btn btn-outline btn-sm";
@@ -116,16 +197,45 @@ async function loadPosts() {
   if (!canAccess(currentUser, profile)) {
     const box = $("#postList");
     const isPending = profile?.status === "PENDING";
-    if (box) box.innerHTML = `<section class="search-auth-gate">
-      <span class="gate-mark" aria-hidden="true">${isPending ? "⏳" : "🔒"}</span>
-      <h2>${isPending ? "Account Pending Approval" : "Approved Member Access Required"}</h2>
-      <p>${isPending
+    if (box) {
+      const gate = document.createElement("section");
+      gate.className = "search-auth-gate";
+
+      const mark = document.createElement("span");
+      mark.className = "gate-mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = isPending ? "⏳" : "🔒";
+
+      const heading = document.createElement("h2");
+      heading.textContent = isPending ? "Account Pending Approval" : "Approved Member Access Required";
+
+      const copy = document.createElement("p");
+      copy.textContent = isPending
         ? "Your account is currently awaiting Admin approval. Check your approval status or request an Admin review."
-        : "Lost & Found browsing is available to approved, email-verified members."}</p>
-      <div class="gate-actions">${isPending
-        ? '<a class="btn" href="pending.html">Open Approval Status</a>'
-        : '<a class="btn" href="profile.html">Check Account Status</a><a class="btn btn-outline" href="login.html">Log in</a>'}</div>
-    </section>`;
+        : "Lost & Found browsing is available to approved, email-verified members.";
+
+      const actions = document.createElement("div");
+      actions.className = "gate-actions";
+      if (isPending) {
+        const a = document.createElement("a");
+        a.className = "btn";
+        a.href = "pending.html";
+        a.textContent = "Open Approval Status";
+        actions.append(a);
+      } else {
+        const a1 = document.createElement("a");
+        a1.className = "btn";
+        a1.href = "profile.html";
+        a1.textContent = "Check Account Status";
+        const a2 = document.createElement("a");
+        a2.className = "btn btn-outline";
+        a2.href = "login.html";
+        a2.textContent = "Log in";
+        actions.append(a1, a2);
+      }
+      gate.append(mark, heading, copy, actions);
+      box.replaceChildren(gate);
+    }
     return;
   }
   try {
@@ -178,36 +288,73 @@ function renderPosts() {
       return sortMode === "oldest" ? postTs(a) - postTs(b) : postTs(b) - postTs(a);
     });
   }
-  const box = $("#postList"); box.innerHTML = "";
-  if (!list.length) { box.innerHTML = '<p class="empty">No approved posts found.</p>'; return; }
+  const box = $("#postList");
+  box.replaceChildren();
+  if (!list.length) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "empty";
+    emptyMsg.textContent = "No approved posts found.";
+    box.append(emptyMsg);
+    return;
+  }
   list.forEach(item => {
     const p = nearbyPosition && !photoResults ? item.post : item;
     const distance = nearbyPosition ? distanceKm(nearbyPosition, p.approxCoordinates) : null;
     const card = document.createElement("article"); card.className = "post-card";
     const memberCanAct = canAccess(currentUser, profile);
-    card.innerHTML = `<div class="post-type">${p.postType}</div><h3></h3><p></p>
-      <small></small><div class="acts"><a class="btn btn-sm btn-outline details" href="post.html?id=${encodeURIComponent(p.id)}">Details</a>
-      ${memberCanAct ? '<button class="btn btn-sm btn-outline report">Report</button><button class="btn btn-sm chat">Chat with owner</button>' : ""}</div>`;
-    card.querySelector("h3").textContent = p.title;
-    card.querySelector("p").textContent = p.description;
+
+    const typeBadge = document.createElement("div");
+    typeBadge.className = "post-type";
+    typeBadge.textContent = p.postType === "FOUND" ? "FOUND" : "LOST";
+
+    const heading = document.createElement("h3");
+    heading.textContent = p.title || "";
+
+    const desc = document.createElement("p");
+    desc.textContent = p.description || "";
+
     const matchedScore = photoResults?.find(result => result.post.id === p.id)?.score;
-    card.querySelector("small").textContent = [
+    const meta = document.createElement("small");
+    meta.textContent = [
       `${p.category} · ${p.cityName}, ${p.province} · ${p.approximateLocation}`,
       distance !== null ? `~${Math.round(distance)} km away` : "",
       matchedScore !== undefined ? `${Math.round(matchedScore * 100)}% visual colour similarity` : ""
     ].filter(Boolean).join(" · ");
-    if (memberCanAct) card.querySelector(".report").onclick = async () => {
+
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    const detailsLink = document.createElement("a");
+    detailsLink.className = "btn btn-sm btn-outline details";
+    detailsLink.href = `post.html?id=${encodeURIComponent(p.id)}`;
+    detailsLink.textContent = "Details";
+    acts.append(detailsLink);
+
+    if (memberCanAct) {
+      const reportBtn = document.createElement("button");
+      reportBtn.type = "button";
+      reportBtn.className = "btn btn-sm btn-outline report";
+      reportBtn.textContent = "Report";
+      reportBtn.addEventListener("click", async () => {
         const reason = await askReportReason();
         if (!reason) return;
         try { await api("/posts/" + encodeURIComponent(p.id) + "/report", "POST", { reason }); notice("Report submitted.", "success"); }
         catch (e) { notice(e.message, "error"); }
-      };
-    card.querySelector(".chat")?.addEventListener("click", async () => {
-      try {
-        const out = await api("/chats", "POST", { postId: p.id });
-        location.href = "chat.html?chat=" + encodeURIComponent(out.chatId);
-      } catch (e) { notice(e.message, "error"); }
-    });
+      });
+
+      const chatBtn = document.createElement("button");
+      chatBtn.type = "button";
+      chatBtn.className = "btn btn-sm chat";
+      chatBtn.textContent = "Chat with owner";
+      chatBtn.addEventListener("click", async () => {
+        try {
+          const out = await api("/chats", "POST", { postId: p.id });
+          location.href = "chat.html?chat=" + encodeURIComponent(out.chatId);
+        } catch (e) { notice(e.message, "error"); }
+      });
+      acts.append(reportBtn, chatBtn);
+    }
+
+    card.append(typeBadge, heading, desc, meta, acts);
     box.append(card);
   });
 }
@@ -443,24 +590,71 @@ if (initialFilters.has("search")) $("#lfSearch").value = initialFilters.get("sea
 ["lfType","lfCategory","lfCity","lfSort","lfSearch","lfDate"].forEach(id => $("#" + id)?.addEventListener(id === "lfSearch" ? "input" : "change", renderPosts));
 
 $("#postPhotos")?.addEventListener("change", () => {
-  clearPostPhotoPreview();
-  const files = [...($("#postPhotos")?.files || [])].slice(0, 5);
-  const box = $("#postPhotoPreview");
-  const clearBtn = $("#postPhotosClear");
-  const hint = $("#postPhotoHint");
-  if (!files.length || !box) return;
-  files.forEach(file => {
-    const url = URL.createObjectURL(file);
-    previewObjectUrls.push(url);
-    const img = document.createElement("img");
-    img.className = "lf-photo-thumb";
-    img.alt = file.name || "Selected photo preview";
-    img.src = url;
-    box.append(img);
-  });
-  box.hidden = false;
-  if (clearBtn) clearBtn.hidden = false;
-  if (hint) hint.textContent = `${files.length} photo(s) selected — ready for fast compression & upload.`;
+  const maxUploads = Math.max(0, 5 - generatedPhotoFiles.length);
+  uploadedPhotoFiles = [...($("#postPhotos")?.files || [])].slice(0, maxUploads);
+  renderPostPhotoPreview();
+});
+
+$("#fillVisualScriptBtn")?.addEventListener("click", () => {
+  const parts = [
+    $("#postColor")?.value?.trim(),
+    $("#postBrand")?.value?.trim(),
+    $("#postTitle")?.value?.trim() || $("#postCategory")?.value,
+    $("#postDescription")?.value?.trim(),
+    $("#postApprox")?.value?.trim()
+  ].filter(Boolean);
+  const input = $("#visualScriptInput");
+  if (!input) return;
+  if (!parts.length) {
+    $("#visualGenStatus").textContent = "Fill in Title, Color, or Description above first, or type a script here.";
+    return;
+  }
+  input.value = parts.join(" — ").slice(0, 300);
+  $("#visualGenStatus").textContent = "Loaded details from form. Click 'Generate Item Visual' to render.";
+  input.focus();
+});
+
+$("#generateVisualBtn")?.addEventListener("click", async () => {
+  const statusEl = $("#visualGenStatus");
+  const btn = $("#generateVisualBtn");
+  if (combinedPostFiles().length >= 5) {
+    if (statusEl) statusEl.textContent = "Maximum 5 photos reached. Remove one before generating another visual.";
+    return;
+  }
+  const script = $("#visualScriptInput")?.value?.trim() || "";
+  const title = $("#postTitle")?.value?.trim() || "";
+  const description = $("#postDescription")?.value?.trim() || "";
+  if (!script && !title && !description) {
+    if (statusEl) statusEl.textContent = "Write a short item description or fill the Title first.";
+    $("#visualScriptInput")?.focus();
+    return;
+  }
+  btn.disabled = true;
+  const origText = btn.textContent;
+  btn.textContent = "Generating...";
+  try {
+    const { file, parsed } = await generateItemVisualFile({
+      script,
+      title,
+      description,
+      postType: $("#postType")?.value,
+      category: $("#postCategory")?.value,
+      brand: $("#postBrand")?.value,
+      color: $("#postColor")?.value,
+      cityName: $("#postCity")?.value,
+      approximateLocation: $("#postApprox")?.value
+    });
+    generatedPhotoFiles.push(file);
+    renderPostPhotoPreview();
+    if (statusEl) {
+      statusEl.textContent = `Visual generated (${parsed.category} · ${parsed.colorLabel}) and added to upload queue.`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err?.message || "Could not generate visual in this browser.";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
 });
 
 $("#postPhotosClear")?.addEventListener("click", () => {
@@ -471,7 +665,7 @@ $("#postPhotosClear")?.addEventListener("click", () => {
 $("#submitPostForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (!canAccess(currentUser, profile)) return notice("Only approved verified users can submit posts.", "warn");
-  const selectedFiles = [...($("#postPhotos")?.files || [])].slice(0, 5);
+  const selectedFiles = combinedPostFiles();
   const button = $("#submitPostBtn");
   const originalLabel = button.dataset.label || button.textContent;
   button.dataset.label = originalLabel;

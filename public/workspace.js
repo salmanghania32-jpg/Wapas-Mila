@@ -18,7 +18,7 @@ const $ = selector => document.querySelector(selector);
 const isPreview = new URLSearchParams(location.search).get("preview") === "1";
 const SECTIONS = {
   dashboard: ["Dashboard", "M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"],
-  ai: ["AI Assistant", "M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.6 6.4 19.6l2.1-6.8L3 8.8h6.8Z"],
+  ai: ["Smart Assistant", "M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.6 6.4 19.6l2.1-6.8L3 8.8h6.8Z"],
   explore: ["Explore Items", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"],
   lost: ["Find Lost Items", "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
   found: ["Report Found Items", "M20 6 9 17l-5-5"],
@@ -246,12 +246,23 @@ function wsPrompt({ title = "Provide Details", hint = "", minLength = 5, submitT
   });
 }
 
+function isSafeImageUrl(url) {
+  if (typeof url !== "string" || !url.trim()) return false;
+  if (url.startsWith("assets/") || url.startsWith("/api/") || url.startsWith("blob:") || url.startsWith("data:image/")) return true;
+  try {
+    const parsed = new URL(url, location.origin);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function openPreviewItemModal(item) {
   const dlg = $("#wsItemDetailDialog");
   if (!dlg) return;
   const img = $("#wsItemDlgImg");
   if (img) {
-    if (item.photoUrl) { img.src = item.photoUrl; img.hidden = false; }
+    if (isSafeImageUrl(item.photoUrl)) { img.src = item.photoUrl; img.hidden = false; }
     else { img.removeAttribute("src"); img.hidden = true; }
   }
   const typeTag = $("#wsItemDlgType");
@@ -413,7 +424,7 @@ function avatar(node, name, photoPath) {
     node.textContent = "";
     node.append(el("img", { src: url, alt: `${name || "Member"} photo` }));
   };
-  if (photoPath.startsWith("assets/") || photoPath.startsWith("blob:") || photoPath.startsWith("data:") || photoPath.startsWith("http")) {
+  if (isSafeImageUrl(photoPath)) {
     apply(photoPath);
     return;
   }
@@ -630,6 +641,78 @@ function renderDashboard() {
   loadSmartMatches();
 }
 
+function localAnalyzeQuery(rawQuery, requestedType = "") {
+  let clean = String(rawQuery || "").replace(/\s+/g, " ").trim().slice(0, 600);
+  clean = clean.replace(/https?:\/\/\S+|www\.\S+/gi, "[link hidden]")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email hidden]")
+    .replace(/\b\d{5}[-\s]?\d{7}[-\s]?\d\b/g, "[CNIC hidden]")
+    .replace(/(?:\+?92|0092|0)?[\s.-]*3\d{2}[\s.-]*\d{3}[\s.-]*\d{4}\b/g, "[phone hidden]")
+    .replace(/\b\d{9,15}\b/g, "[number hidden]");
+  const explicit = requestedType === "LOST" || requestedType === "FOUND" ? requestedType : "";
+  const foundHits = /\b(found|picked\s*up|mila|mili|mil\s*gaya|mil\s*gayi|uthaya)\b|ملا|ملی/i.test(clean);
+  const lostHits = /\b(lost|missing|misplaced|dropped|kho|gir|gum|bhool|reh\s*gaya|reh\s*gayi)\b|گم|کھو/i.test(clean);
+  const postType = explicit || (foundHits && !lostHits ? "FOUND" : "LOST");
+  const isUrdu = /[\u0600-\u06FF]/.test(clean);
+  const isRomanUr = !isUrdu && /\b(mera|meri|gaya|gayi|kho|gir|mila|mili|hai|mein|par|ke|ki|ka|aur)\b/i.test(clean);
+  const catRules = [
+    ["Mobile", /\b(phone|mobile|smartphone|iphone|samsung|android|xiaomi|redmi|oppo|vivo|infinix|tecno|realme|nokia)\b|موبائل|فون/i],
+    ["Wallet", /\b(wallet|batua|batwa|purse|cardholder)\b|بٹوہ|پرس/i],
+    ["ID Card", /\b(id\s*card|cnic|shanakhti|student\s*card|driving\s*licen[cs]e|metro\s*card|atm\s*card)\b/i],
+    ["Keys", /\b(key|keys|chabi|chaabi|chabiyan|keyring|keychain)\b|چابی/i],
+    ["Bag", /\b(bag|backpack|handbag|luggage|suitcase|pouch|basta)\b|بیگ|بستہ/i],
+    ["Laptop", /\b(laptop|macbook|chromebook|thinkpad|tablet|ipad|charger)\b|لیپ\s*ٹاپ/i],
+    ["Watch", /\b(watch|ghari|smartwatch|casio|rolex)\b|گھڑی/i],
+    ["Jewellery", /\b(ring|angoothi|necklace|bracelet|bangle|jewellery|jewelry)\b/i],
+    ["Documents", /\b(document|documents|kagaz|kaghaz|passport|file|degree|certificate)\b|کاغذات|پاسپورٹ/i],
+    ["Pets", /\b(cat|kitten|billi|dog|puppy|kutta|parrot|tota|pet)\b/i]
+  ];
+  const category = (catRules.find(([, re]) => re.test(clean)) || ["Other"])[0];
+  const brands = ["Samsung", "Apple", "iPhone", "Xiaomi", "Redmi", "Oppo", "Vivo", "Infinix", "Tecno", "Honda", "Toyota", "Suzuki", "Dell", "HP", "Lenovo", "Casio", "Jafferjees"];
+  const brand = brands.find(b => new RegExp(`\\b${b}\\b`, "i").test(clean)) || "";
+  const colors = [
+    ["Black", /\b(black|kala|kali)\b/i], ["Brown", /\b(brown|bhura|leather)\b/i], ["Blue", /\b(blue|navy|neela|neeli)\b/i],
+    ["Red", /\b(red|laal|lal|maroon)\b/i], ["Green", /\b(green|sabz|hara|hari)\b/i], ["Silver", /\b(silver|grey|gray|slati)\b/i],
+    ["Gold", /\b(gold|golden|sunehri)\b/i], ["White", /\b(white|safed)\b/i]
+  ];
+  const color = (colors.find(([, re]) => re.test(clean)) || [""])[0];
+  const cities = [
+    ["Lahore", /\b(lahore|lhr|gulberg|model\s*town|liberty|uet|lums|johar\s*town)\b/i],
+    ["Karachi", /\b(karachi|khi|clifton|gulshan|korangi|nazimabad|tariq\s*road)\b/i],
+    ["Islamabad", /\b(islamabad|isb|f-6|f-7|f-8|f-9|g-9|nust|fast|comsats|blue\s*area)\b/i],
+    ["Rawalpindi", /\b(rawalpindi|pindi|rwp)\b/i],
+    ["Faisalabad", /\b(faisalabad|fsd)\b/i],
+    ["Multan", /\b(multan)\b/i],
+    ["Peshawar", /\b(peshawar)\b/i],
+    ["Quetta", /\b(quetta)\b/i],
+    ["Sialkot", /\b(sialkot)\b/i],
+    ["Gujranwala", /\b(gujranwala)\b/i]
+  ];
+  const city = (cities.find(([, re]) => re.test(clean)) || [""])[0];
+  const suggestedTitle = `${[postType === "FOUND" ? "Found" : "Lost", color, brand, category === "Other" ? "Item" : category].filter(Boolean).join(" ")}${city ? ` in ${city}` : ""}`.slice(0, 96);
+  const replySummary = isUrdu
+    ? `آپ کی تفصیل سے ${category}${city ? ` (${city})` : ""} کی پوسٹ کا ڈرافٹ تیار ہے — نیچے دیے گئے بٹن سے پوسٹ جمع کریں۔`
+    : isRomanUr
+      ? `Aap ki tafseel se ${category}${city ? ` (${city})` : ""} ki ${postType} post ka draft tayyar hai. Neeche button se post publish karein aur matches check karein.`
+      : `Drafted a privacy-safe ${postType} report for your ${category.toLowerCase()}${city ? ` in ${city}` : ""}. Use the buttons below to publish or search matches.`;
+  const safetyAdvice = isUrdu
+    ? "فون نمبر یا شناختی کارڈ نمبر شیئر نہ کریں اور محفوظ عوامی مقام پر ملیں۔"
+    : isRomanUr
+      ? "Phone number, CNIC ya advance paise bilkul share na karein — hamesha safe public jagah par handover karein."
+      : "Never share phone numbers, CNIC details, or advance fees. Meet in a busy public place during daytime.";
+  const verificationQuestions = [
+    "What unique mark, sticker, or damage is on the item?",
+    "What specific item or card/detail was inside or attached?",
+    "Roughly what time and exact spot was it last seen?"
+  ];
+  return {
+    assist: { postType, category, suggestedTitle, brand, color, city, replySummary, verificationQuestions, safetyAdvice },
+    matches: (isPreview ? previewData.publicPosts : [])
+      .filter(p => p.postType === (postType === "LOST" ? "FOUND" : "LOST"))
+      .filter(p => !category || category === "Other" || p.category === category || (city && p.cityName === city))
+      .slice(0, 3)
+  };
+}
+
 let wsAiWired = false;
 function initWorkspaceAiAssistant() {
   if (wsAiWired) return;
@@ -744,7 +827,7 @@ function initWorkspaceAiAssistant() {
     const createFromAiBtn = el("button", {
       class: "wbtn",
       type: "button",
-      text: `Create ${assist.postType === "FOUND" ? "Found" : "Lost"} Post with AI Details →`,
+      text: `Create ${assist.postType === "FOUND" ? "Found" : "Lost"} Post with Smart Draft →`,
       onclick: () => {
         openEditPostDialog({
           id: "__new__",
@@ -793,27 +876,32 @@ function initWorkspaceAiAssistant() {
     }
     const prevLabel = btn.textContent;
     btn.disabled = true;
-    btn.textContent = "Analyzing with AI...";
+    btn.textContent = "Analyzing...";
     try {
+      if (isPreview) {
+        const local = localAnalyzeQuery(queryText, chosenType);
+        renderAiOutput(local.assist, local.matches || [], queryText);
+        return;
+      }
       const response = await A.withTimeout(
         fetch(`${API_BASE}/api/ai/assist`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ query: queryText, postType: chosenType })
         }),
-        18000,
-        "AI Assistant timed out. Please try again."
+        12000,
+        "Smart Assistant timed out."
       );
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.assist) {
-        resultBox.hidden = true;
-        showAiMsg(data.error || "Could not reach Wapas Mila AI right now.", true);
+        const fallback = localAnalyzeQuery(queryText, chosenType);
+        renderAiOutput(fallback.assist, [], queryText);
         return;
       }
       renderAiOutput(data.assist, data.matches || [], queryText);
-    } catch (err) {
-      resultBox.hidden = true;
-      showAiMsg(err.message || "Network error while contacting AI Assistant.", true);
+    } catch {
+      const fallback = localAnalyzeQuery(queryText, chosenType);
+      renderAiOutput(fallback.assist, [], queryText);
     } finally {
       btn.disabled = false;
       btn.textContent = prevLabel;

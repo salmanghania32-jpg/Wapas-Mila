@@ -87,6 +87,18 @@
             <input id="postPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
             <button class="btn btn-outline btn-sm" id="postPhotosClear" type="button" hidden>Clear photos</button>
           </div>
+          <div class="lf-visual-gen">
+            <div class="lf-visual-gen-head">
+              <strong>No photo? Create a free item visual from your description</strong>
+              <span class="lf-visual-badge">100% Free · Offline</span>
+            </div>
+            <textarea id="visualScriptInput" rows="2" maxlength="300" placeholder="Write a quick script, e.g. 'Black Samsung mobile with blue cover near Liberty Chowk' or 'Kala chamray ka wallet jisme metro card hai'"></textarea>
+            <div class="lf-visual-gen-actions">
+              <button class="btn btn-outline btn-sm" id="fillVisualScriptBtn" type="button">Use form details</button>
+              <button class="btn btn-sm" id="generateVisualBtn" type="button">Generate Item Visual</button>
+              <span class="hint" id="visualGenStatus">Phone numbers and private IDs are automatically hidden from generated visuals.</span>
+            </div>
+          </div>
           <div id="postPhotoPreview" class="lf-photo-grid" hidden></div>
           <small class="hint" id="postPhotoHint">Adding clear photos helps match items faster — optional, you can also submit without a photo.</small>
         </div>

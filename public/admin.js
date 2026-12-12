@@ -564,27 +564,27 @@ function renderDailyStrategy({ todayUsers, todayPosts, todayReturns, todayMessag
   if (list) {
     const plan = [
       {
-        title: `1. Morning Member Verification (${pendingUsers} pending)`,
+        title: `Morning Member Verification (${pendingUsers} pending)`,
         desc: pendingUsers ? "Review pending registration details and approve verified accounts promptly." : "All member registrations are reviewed.",
         tab: "approvals", btn: "Open Approvals", high: pendingUsers > 0
       },
       {
-        title: `2. Item Photos & Post Moderation (${pendingPosts} pending)`,
+        title: `Item Photos & Post Moderation (${pendingPosts} pending)`,
         desc: pendingPosts ? "Inspect item photos and descriptions before publishing to the live board." : "No pending item posts waiting right now.",
         tab: "lost", btn: "Inspect Items", high: pendingPosts > 0
       },
       {
-        title: `3. Safety Reports & Moderation (${openReports} open)`,
+        title: `Safety Reports & Moderation (${openReports} open)`,
         desc: openReports ? "Investigate flagged posts/chats and apply warnings where needed." : "No open safety reports.",
         tab: "reports", btn: "Check Reports", high: openReports > 0
       },
       {
-        title: `4. Direct Support & Contact Inbox (${openMessages + openReviews} waiting)`,
+        title: `Direct Support & Contact Inbox (${openMessages + openReviews} waiting)`,
         desc: (openMessages + openReviews) ? "Reply to member review requests and Contact Us messages for Salman Ghani." : "All member messages and reviews are answered.",
         tab: "contact-messages", btn: "Open Inbox", high: (openMessages + openReviews) > 0
       },
       {
-        title: `5. Monthly Returns & Community Heroes (${recentReturns} returns in 30d)`,
+        title: `Monthly Returns & Community Heroes (${recentReturns} returns in 30d)`,
         desc: "Verify completed handovers and celebrate members reaching 10+ monthly stars.",
         tab: "returned", btn: "View Returns", high: false
       }

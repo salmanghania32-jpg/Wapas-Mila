@@ -469,3 +469,356 @@ export function evaluateVpnSignals({ cf = null, headers = {}, ip = "", latitude 
   };
 }
 
+// ---------------------------------------------------------------------------
+// Free Built-in Lost & Found Smart Assistant (Zero API Keys / Zero External AI)
+// ---------------------------------------------------------------------------
+const ASSIST_CATEGORY_RULES = [
+  {
+    category: "Mobile",
+    re: /\b(phone|mobile|smartphone|iphone|samsung|android|xiaomi|redmi|poco|oppo|vivo|infinix|tecno|realme|oneplus|pixel|huawei|nokia|cellphone|sim)\b|موبائل|فون/i
+  },
+  {
+    category: "Wallet",
+    re: /\b(wallet|batua|batwa|purse|cardholder|card\s*holder|bifold|money\s*clip)\b|بٹوہ|پرس/i
+  },
+  {
+    category: "ID Card",
+    re: /\b(id\s*card|cnic|shanakhti|student\s*card|university\s*card|employee\s*card|driving\s*licen[cs]e|metro\s*card|atm\s*card|debit\s*card|credit\s*card)\b|شناختی\s*کارڈ/i
+  },
+  {
+    category: "Keys",
+    re: /\b(key|keys|chabi|chaabi|chabiyan|keyring|keychain|fob|remote\s*key|bike\s*key|car\s*key|ghar\s*ki\s*chabi)\b|چابی/i
+  },
+  {
+    category: "Bag",
+    re: /\b(bag|backpack|school\s*bag|laptop\s*bag|handbag|tote|duffel|luggage|suitcase|pouch|basta|satchel|rucksack)\b|بیگ|بستہ/i
+  },
+  {
+    category: "Laptop",
+    re: /\b(laptop|macbook|notebook\s*pc|chromebook|thinkpad|ultrabook|tablet|ipad|charger)\b|لیپ\s*ٹاپ/i
+  },
+  {
+    category: "Watch",
+    re: /\b(watch|ghari|wristwatch|wrist\s*watch|smartwatch|smart\s*watch|apple\s*watch|casio|rolex|tissot)\b|گھڑی/i
+  },
+  {
+    category: "Jewellery",
+    re: /\b(ring|angoothi|necklace|haar|bracelet|bangle|choori|earring|jhumka|gold\s*chain|locket|jewellery|jewelry|jewel)\b|انگوٹھی|زیور/i
+  },
+  {
+    category: "Documents",
+    re: /\b(document|documents|kagaz|kaghaz|kaghazat|passport|file|folder|degree|certificate|transcript|diploma|envelope|checkbook|chequebook|registry)\b|کاغذات|پاسپورٹ/i
+  },
+  {
+    category: "Pets",
+    re: /\b(cat|kitten|billi|dog|puppy|kutta|parrot|tota|bird|pet|rabbit|khargosh|persian\s*cat)\b|بلی|طوطا/i
+  }
+];
+
+const ASSIST_BRANDS = [
+  "Samsung", "Apple", "iPhone", "Xiaomi", "Redmi", "Poco", "Oppo", "Vivo", "Infinix", "Tecno",
+  "Realme", "OnePlus", "Huawei", "Nokia", "Google Pixel", "Motorola",
+  "Honda", "Toyota", "Suzuki", "Yamaha", "Kia", "Hyundai",
+  "Dell", "HP", "Lenovo", "Asus", "Acer", "MacBook",
+  "Casio", "Seiko", "Tissot", "Rolex", "Rado", "Citizen", "Fossil",
+  "Jafferjees", "Camel Mountain", "Samsonite", "American Tourister"
+];
+
+const ASSIST_COLORS = [
+  ["Black", /\b(black|kala|kale|kaala|kali|siyaah|charcoal|matte\s*black)\b|کالا|سیاہ/i],
+  ["Brown", /\b(brown|bhura|bhoora|bhuri|tan|camel|coffee|chocolate)\b|بھورا/i],
+  ["Blue", /\b(blue|navy|neela|neeli|sky\s*blue|cobalt|denim)\b|نیلا/i],
+  ["Red", /\b(red|laal|lal|maroon|crimson|burgundy|surkh)\b|لال|سرخ/i],
+  ["Green", /\b(green|sabz|hara|hari|emerald|olive|mint)\b|سبز|ہرا/i],
+  ["Silver", /\b(silver|grey|gray|slati|metallic|titanium|chrome)\b|چاندی/i],
+  ["Gold", /\b(gold|golden|sunehri|sona|brass|champagne)\b|سنہری/i],
+  ["White", /\b(white|safed|off-white|cream|ivory|pearl)\b|سفید/i],
+  ["Pink", /\b(pink|gulabi|rose)\b|گلابی/i],
+  ["Purple", /\b(purple|jamni|violet|lavender)\b|جامنی/i],
+  ["Orange", /\b(orange|narangi|amber)\b|نارنجی/i],
+  ["Yellow", /\b(yellow|peela|peeli|zard|mustard)\b|پیلا/i]
+];
+
+const ASSIST_EXTRA_CITIES = [
+  "Faisalabad", "Rawalpindi", "Multan", "Gujranwala", "Sialkot", "Bahawalpur", "Sargodha",
+  "Sheikhupura", "Jhang", "Gujrat", "Kasur", "Rahim Yar Khan", "Sahiwal", "Okara",
+  "Wah Cantonment", "Dera Ghazi Khan", "Chiniot", "Jhelum", "Attock", "Mianwali", "Chakwal",
+  "Hyderabad", "Sukkur", "Larkana", "Nawabshah", "Mirpur Khas", "Peshawar", "Mardan",
+  "Abbottabad", "Kohat", "Swabi", "Mansehra", "Quetta", "Gwadar", "Turbat",
+  "Muzaffarabad", "Mirpur", "Gilgit", "Skardu", "Hunza", "Murree", "Taxila", "Shorkot"
+];
+
+const ASSIST_CITY_ALIASES = [
+  ["Lahore", /\b(lahore|lhr|gulberg|model\s*town|johar\s*town|liberty|kalma\s*chowk|uet|lums|punjab\s*university|dha\s*lahore|wapda\s*town|anarkali|data\s*darbar)\b|لاہور/i],
+  ["Karachi", /\b(karachi|khi|clifton|gulshan-e-iqbal|gulistan-e-johar|korangi|malir|nazimabad|tariq\s*road|defence\s*karachi|saddar\s*karachi|ku\s*campus)\b|کراچی/i],
+  ["Islamabad", /\b(islamabad|isb|f-6|f-7|f-8|f-9|f-10|f-11|g-9|g-10|g-11|i-8|i-10|blue\s*area|centaurus|nust|comsats|fast\s*islamabad|qau)\b|اسلام\s*آباد/i],
+  ["Rawalpindi", /\b(rawalpindi|pindi|rwp|saddar\s*pindi|chaklala|bahria\s*town\s*pindi|satellite\s*town)\b|راولپنڈی/i],
+  ["Faisalabad", /\b(faisalabad|fsd|lyallpur|d\s*ground|clock\s*tower\s*faisalabad)\b|فیصل\s*آباد/i],
+  ["Peshawar", /\b(peshawar|psh|hayatabad|university\s*town\s*peshawar)\b|پشاور/i],
+  ["Multan", /\b(multan|bzu|cantt\s*multan)\b|ملتان/i],
+  ["Quetta", /\b(quetta|qta|sariab|jinnah\s*road\s*quetta)\b|کوئٹہ/i]
+];
+
+const ASSIST_QUESTIONS = {
+  Wallet: {
+    en: [
+      "What bank, student, or metro cards (with initials/type only) are inside the wallet?",
+      "Is there a specific cash note denomination, receipt, or photo inside?",
+      "Approximately where and at what time was it last seen?"
+    ],
+    roman_ur: [
+      "Wallet ke andar kaun sa bank card, student card ya metro card (bina pin/number ke) maujood hai?",
+      "Andar koi khaas raseed, photo ya note kis qism ka tha?",
+      "Yeh taqreeban kis waqt aur kis jagah ke qareeb gira ya mila tha?"
+    ],
+    ur: [
+      "بٹوے کے اندر کون سا بینک، اسٹوڈنٹ یا میٹرو کارڈ موجود ہے؟",
+      "کیا اندر کوئی خاص رسید، تصویر یا مخصوص چیز موجود تھی؟",
+      "یہ آخری بار کس وقت اور کس مقام کے قریب دیکھا گیا تھا؟"
+    ]
+  },
+  Mobile: {
+    en: [
+      "What is the lockscreen wallpaper or protective phone case colour/design?",
+      "Are there any scratches, cracks, or stickers on the screen or back?",
+      "Can you confirm the carrier/SIM slot setup or last 4 digits of IMEI in private chat?"
+    ],
+    roman_ur: [
+      "Phone ke lockscreen wallpaper ya cover/case ka rang aur design kya hai?",
+      "Screen ya back par koi scratch, crack ya sticker ki nishani hai?",
+      "Kya aap private chat mein SIM network ya IMEI ke aakhri 4 hindse confirm kar sakte hain?"
+    ],
+    ur: [
+      "موبائل کی لاک اسکرین وال پیپر یا کور کا رنگ اور ڈیزائن کیا ہے؟",
+      "کیا اسکرین یا پچھلی طرف کوئی خراش، شگاف یا اسٹیکر ہے؟",
+      "کیا آپ نجی چیٹ میں سم نیٹ ورک یا IMEI کے آخری 4 ہندسے بتا سکتے ہیں؟"
+    ]
+  },
+  Keys: {
+    en: [
+      "How many keys are on the ring and what shapes/sizes are they?",
+      "What does the keychain, fob, or tag look like?",
+      "Which exact area or gate were you near at the time?"
+    ],
+    roman_ur: [
+      "Chabi ke guchay mein kul kitni chabiyan hain aur unka size kaisa hai?",
+      "Keychain ya tag ka rang aur design kaisa hai?",
+      "Yeh kis gate, parking ya gali ke qareeb giri ya mili thin?"
+    ],
+    ur: [
+      "چابیوں کے گچھے میں کل کتنی چابیاں ہیں؟",
+      "کی چین یا ٹیگ کا رنگ اور شکل کیسی ہے؟",
+      "یہ کس گیٹ، پارکنگ یا علاقے کے قریب ملی یا گم ہوئیں؟"
+    ]
+  },
+  Documents: {
+    en: [
+      "What full name or institute name is printed on the documents (share privately in chat only)?",
+      "What folder, envelope, or sleeve colour holds the papers?",
+      "Roughly how many pages or certificates are included?"
+    ],
+    roman_ur: [
+      "Documents par kaun sa naam ya idaray ka naam likha hai (sirf private chat mein batayein)?",
+      "Kaghazat kis rang ki file, envelope ya folder mein hain?",
+      "Is file mein taqreeban kitne documents ya certificates hain?"
+    ],
+    ur: [
+      "دستاویزات پر کون سا نام یا ادارے کا نام درج ہے (صرف نجی چیٹ میں بتائیں)؟",
+      "کاغذات کس رنگ کی فائل یا لفافے میں ہیں؟",
+      "اس میں تقریباً کتنے کاغذات یا سرٹیفکیٹ شامل ہیں؟"
+    ]
+  },
+  "ID Card": {
+    en: [
+      "What name and institute/office appears on the card (share privately only, never full CNIC publicly)?",
+      "Is the card inside a lanyard, badge holder, or sleeve?",
+      "Which area or transit stop was it lost or found near?"
+    ],
+    roman_ur: [
+      "Card par naam aur idaray ka naam kya hai (sirf private chat mein share karein)?",
+      "Kya card kisi lanyard, holder ya pouch ke andar tha?",
+      "Yeh kis stop, gate ya ilaqay ke qareeb gira ya mila tha?"
+    ],
+    ur: [
+      "کارڈ پر کون سا نام اور ادارہ درج ہے (صرف نجی چیٹ میں بتائیں)؟",
+      "کیا کارڈ کسی ہولڈر یا پٹی کے ساتھ تھا؟",
+      "یہ کس اسٹاپ یا علاقے کے قریب ملا یا گم ہوا؟"
+    ]
+  },
+  Bag: {
+    en: [
+      "What items or notebooks are inside the main or front pockets?",
+      "Are there any zippers broken, patches, badges, or keychains attached?",
+      "What brand or interior lining colour does the bag have?"
+    ],
+    roman_ur: [
+      "Bag ke main ya front pocket mein kaun si cheezein ya kitabein maujood hain?",
+      "Kya bag par koi khaas badge, sticker, broken zip ya keychain laga hai?",
+      "Bag ka brand ya andar ke kapray ka rang kya hai?"
+    ],
+    ur: [
+      "بیگ کی بڑی یا سامنے والی جیب میں کون سی چیزیں یا کتابیں ہیں؟",
+      "کیا بیگ پر کوئی خاص بیج، اسٹیکر یا ٹوٹی ہوئی زپ کی نشانی ہے؟",
+      "بیگ کا برانڈ یا اندرونی استر کا رنگ کیا ہے؟"
+    ]
+  },
+  Laptop: {
+    en: [
+      "What is the exact model, screen size, and sticker/scratch mark on the lid?",
+      "Did it have a charger, mouse, sleeve, or bag with it?",
+      "Can you confirm the desktop/login username privately in chat?"
+    ],
+    roman_ur: [
+      "Laptop ka model, size aur dhakkan par koi sticker ya scratch hai?",
+      "Kya iske saath charger, mouse ya sleeve/bag bhi tha?",
+      "Kya aap private chat mein login username ya serial hint confirm kar sakte hain?"
+    ],
+    ur: [
+      "لیپ ٹاپ کا ماڈل، سائز اور اوپر کوئی اسٹیکر یا خراش کی نشانی کیا ہے؟",
+      "کیا اس کے ساتھ چارجر، ماؤس یا بیگ بھی تھا؟",
+      "کیا آپ نجی چیٹ میں لاگ اِن نام کی تصدیق کر سکتے ہیں؟"
+    ]
+  },
+  Default: {
+    en: [
+      "What unique mark, engraving, scratch, or accessory helps identify this item?",
+      "Roughly what date and time was it lost or found?",
+      "Are there any hidden items or details only the true owner would know?"
+    ],
+    roman_ur: [
+      "Is cheez par kaun si khaas nishani, scratch ya alag pehchan hai?",
+      "Yeh taqreeban kis tareekh aur waqt gumi ya mili thi?",
+      "Kya koi aisi andarooni tafseel hai jo sirf asal malik ko maloom ho?"
+    ],
+    ur: [
+      "اس چیز پر کون سی خاص نشانی یا پہچان موجود ہے؟",
+      "یہ تقریباً کس تاریخ اور وقت گم ہوئی یا ملی تھی؟",
+      "کیا کوئی ایسی اندرونی تفصیل ہے جو صرف اصل مالک جانتا ہو؟"
+    ]
+  }
+};
+
+function sanitizeAssistText(raw) {
+  let out = String(raw || "").replace(/\s+/g, " ").trim();
+  if (!out) return "";
+  out = out.replace(/https?:\/\/\S+|www\.\S+/gi, "[link hidden]");
+  out = out.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email hidden]");
+  out = out.replace(/\b\d{5}[-\s]?\d{7}[-\s]?\d\b/g, "[CNIC hidden]");
+  out = out.replace(/(?:\+?92|0092|0)?[\s.-]*3\d{2}[\s.-]*\d{3}[\s.-]*\d{4}\b/g, "[phone hidden]");
+  out = out.replace(/\b\d{9,15}\b/g, "[number hidden]");
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function detectAssistLanguage(text) {
+  if (/[\u0600-\u06FF]/.test(text)) return "ur";
+  if (/\b(mera|meri|mere|gaya|gayi|kho|gir|mila|mili|mil|hai|hain|mein|par|pe|ke|ki|ka|aur|wala|wali|cheez|reh|raha|rahi|pass|saath|chabi|batua|basta|kagaz|kaghaz)\b/i.test(text)) {
+    return "roman_ur";
+  }
+  return "en";
+}
+
+function detectAssistCity(text) {
+  for (const [city, re] of ASSIST_CITY_ALIASES) {
+    if (re.test(text)) return city;
+  }
+  for (const [city] of PK_CITY_CENTERS) {
+    if (new RegExp(`\\b${city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)) {
+      return city;
+    }
+  }
+  for (const city of ASSIST_EXTRA_CITIES) {
+    if (new RegExp(`\\b${city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)) {
+      return city;
+    }
+  }
+  return "";
+}
+
+export function analyzeLostFoundQuery(rawQuery, requestedType = "") {
+  const cleanQuery = sanitizeAssistText(rawQuery).slice(0, 600);
+  const explicitType = requestedType === "LOST" || requestedType === "FOUND" ? requestedType : "";
+  const lang = detectAssistLanguage(cleanQuery);
+
+  let foundScore = 0;
+  let lostScore = 0;
+  if (/\b(found|picked\s*up|handed\s*over|discovered|mila|mili|mil\s*gaya|mil\s*gayi|para\s*hua|parha|uthaya)\b|ملا|ملی|مل\s*گیا|مل\s*گئی/i.test(cleanQuery)) {
+    foundScore += 2;
+  }
+  if (/\b(lost|missing|misplaced|dropped|forgot|left\s*my|stolen|kho|kho\s*gaya|kho\s*gayi|gir\s*gaya|gir\s*gayi|gum|bhool|reh\s*gaya|reh\s*gayi|chori)\b|گم|کھو|گر\s*گیا|بھول/i.test(cleanQuery)) {
+    lostScore += 2;
+  }
+  const postType = explicitType || (foundScore > lostScore ? "FOUND" : "LOST");
+
+  let category = "Other";
+  for (const rule of ASSIST_CATEGORY_RULES) {
+    if (rule.re.test(cleanQuery)) {
+      category = rule.category;
+      break;
+    }
+  }
+
+  let brand = "";
+  for (const candidate of ASSIST_BRANDS) {
+    if (new RegExp(`\\b${candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(cleanQuery)) {
+      brand = candidate;
+      break;
+    }
+  }
+
+  let color = "";
+  for (const [colorName, re] of ASSIST_COLORS) {
+    if (re.test(cleanQuery)) {
+      color = colorName;
+      break;
+    }
+  }
+
+  const city = detectAssistCity(cleanQuery);
+
+  const titleParts = [
+    postType === "FOUND" ? "Found" : "Lost",
+    color,
+    brand,
+    category === "Other" ? "Item" : category
+  ].filter(Boolean);
+  const suggestedTitle = `${titleParts.join(" ")}${city ? ` in ${city}` : ""}`.slice(0, 96);
+
+  const itemDesc = [color, brand, category.toLowerCase()].filter(Boolean).join(" ") || "item";
+  const whereText = city ? ` (${city})` : "";
+  let replySummary = "";
+  let safetyAdvice = "";
+
+  if (lang === "ur") {
+    replySummary = postType === "FOUND"
+      ? `آپ کی تفصیل سے ${category}${whereText} کی ملی ہوئی پوسٹ کا ڈرافٹ تیار کر لیا گیا ہے۔ نیچے دیے گئے بٹن سے پوسٹ جمع کریں اور نجی چیٹ میں اصل مالک کی تصدیق کریں۔`
+      : `آپ کی تفصیل سے ${category}${whereText} کی گمشدہ پوسٹ کا ڈرافٹ تیار کر لیا گیا ہے۔ فوری پوسٹ شائع کریں اور کمیونٹی میں ملتی جلتی رپورٹس چیک کریں۔`;
+    safetyAdvice = "کبھی بھی فون نمبر، شناختی کارڈ نمبر یا پیشگی رقم شیئر نہ کریں۔ چیز کی حوالگی دن کی روشنی میں کسی محفوظ عوامی مقام پر کریں۔";
+  } else if (lang === "roman_ur") {
+    replySummary = postType === "FOUND"
+      ? `Aap ki tafseel se ${itemDesc}${whereText} ki FOUND post ka draft tayyar hai. Neeche diye gaye button se post publish karein aur private chat mein verification questions se asal malik confirm karein.`
+      : `Aap ki tafseel se ${itemDesc}${whereText} ki LOST post ka draft tayyar hai. Isay post karein aur neeche community ke live matches zaroor check karein.`;
+    safetyAdvice = "Public post ya chat mein phone number, CNIC ya advance paise bilkul share na karein — hamesha kisi safe public jagah par handover karein.";
+  } else {
+    replySummary = postType === "FOUND"
+      ? `Drafted a privacy-safe FOUND report for your ${itemDesc}${whereText}. Publish it with one click and confirm true ownership privately using the questions below.`
+      : `Drafted a privacy-safe LOST report for your ${itemDesc}${whereText}. Submit it to alert nearby members and check any live matches below.`;
+    safetyAdvice = "Never share phone numbers, CNIC details, or advance fees. Meet in a busy, well-lit public place during daytime to verify and hand over.";
+  }
+
+  const qBank = ASSIST_QUESTIONS[category] || ASSIST_QUESTIONS.Default;
+  const verificationQuestions = (qBank[lang] || qBank.en).slice(0, 3);
+
+  return {
+    postType,
+    category,
+    suggestedTitle,
+    brand,
+    color,
+    city,
+    replySummary,
+    verificationQuestions,
+    safetyAdvice,
+    sanitizedQuery: cleanQuery
+  };
+}
+

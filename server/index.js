@@ -21,7 +21,7 @@ import {
   evaluateReviewEligibility, emailDeliveryId, approvalEmail, retryDelayMs, shouldAttempt,
   itemSnapshotFrom, isReturnedPost, canMarkReturned, buildMemberReturnedItem, heroSummary,
   detectProhibitedShare, extractAsciiAndPdfStrings, extractPdfInspectableText,
-  findNearestPakistanCity, evaluateVpnSignals
+  findNearestPakistanCity, evaluateVpnSignals, analyzeLostFoundQuery
 } from "../cloudflare-workers/workspace-logic.js";
 import { toMs, unreadCount } from "../public/chat-receipts.js";
 
@@ -73,10 +73,34 @@ if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "200kb" }));
+function stripUnsafeKeys(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 8) return value;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) stripUnsafeKeys(value[i], depth + 1);
+    return value;
+  }
+  for (const key of Object.keys(value)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      delete value[key];
+    } else {
+      stripUnsafeKeys(value[key], depth + 1);
+    }
+  }
+  return value;
+}
+app.use((req, _res, next) => {
+  if (req.body && typeof req.body === "object") stripUnsafeKeys(req.body);
+  if (req.query && typeof req.query === "object") stripUnsafeKeys(req.query);
+  next();
+});
 const origins = (process.env.CORS_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
 if (origins.length) app.use("/api", cors({ origin: origins }));
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+  res.setHeader("X-Download-Options", "noopen");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
@@ -85,6 +109,7 @@ app.use((req, res, next) => {
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self'",
+    "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app",
     "script-src 'self' https://www.gstatic.com https://apis.google.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com",
@@ -97,6 +122,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use("/api", (req, res, next) => {
+  res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Cache-Control", "no-store");
   next();
 });
@@ -250,8 +276,15 @@ function rateLimit(maxRequests, windowMs, scope) {
 app.use("/api", rateLimit(300, 60 * 1000, "api"));
 app.use("/api/admin/unlock", rateLimit(10, 15 * 60 * 1000, "admin-unlock"));
 app.use("/api/public/check-registration", rateLimit(25, 15 * 60 * 1000, "check-registration"));
+app.use("/api/account/register", rateLimit(10, 15 * 60 * 1000, "account-register"));
+app.use("/api/account/profile-photo", rateLimit(20, 15 * 60 * 1000, "profile-photo"));
+app.use("/api/contact", rateLimit(15, 15 * 60 * 1000, "member-contact"));
+const createPostLimiter = rateLimit(20, 15 * 60 * 1000, "create-post");
+const chatMessageLimiter = rateLimit(60, 60 * 1000, "chat-message");
+app.use("/api/posts", (req, res, next) => req.method === "POST" && req.path === "/" ? createPostLimiter(req, res, next) : next());
 
 const normalizeServerPkMobile = input => {
+  if (input !== null && input !== undefined && typeof input !== "string" && typeof input !== "number") return null;
   const digits = String(input || "").replace(/[\s\-()]/g, "");
   const m = digits.match(/^(?:\+92|92|0)?(3\d{9})$/);
   return m ? "92" + m[1] : null;
@@ -267,7 +300,7 @@ app.post("/api/public/check-registration", async (req, res) => {
     if (tok) {
       try { callerUid = (await adminAuth.verifyIdToken(tok))?.uid || ""; } catch { /* treat as anonymous */ }
     }
-    const rawEmail = String(req.body?.email || "").trim().toLowerCase();
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail);
     const mobile = normalizeServerPkMobile(req.body?.mobile);
 
@@ -351,6 +384,7 @@ async function requireAdmin(req, res, next) {
 }
 
 const cleanText = (v, min, max) => {
+  if (v !== null && v !== undefined && typeof v !== "string" && typeof v !== "number") return null;
   const s = String(v ?? "").replace(/\s+/g, " ").trim();
   return s.length >= min && s.length <= max ? s : null;
 };
@@ -433,6 +467,7 @@ const TRANSITIONS = {
 
 app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
   try {
+    if (!postIdPattern.test(req.params.uid)) return res.status(400).json({ error: "Invalid user ID." });
     const t = TRANSITIONS[req.params.action];
     if (!t) return res.status(400).json({ error: "Unknown action." });
     const owner = await getOwner();
@@ -544,6 +579,7 @@ app.post("/api/admin/cities", requireAdmin, async (req, res) => {
 
 app.put("/api/admin/cities/:id", requireAdmin, async (req, res) => {
   try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Location not found." });
     const { name, province, country, kind } = readCityBody(req.body || {});
     if (!name || !province || !country) return res.status(400).json({ error: "Name, province and country are required." });
     const ref = adminDb.doc("cities/" + req.params.id);
@@ -558,6 +594,7 @@ app.put("/api/admin/cities/:id", requireAdmin, async (req, res) => {
 
 app.post("/api/admin/cities/:id/toggle", requireAdmin, async (req, res) => {
   try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "City not found." });
     const enabled = req.body?.enabled === true;
     const ref = adminDb.doc("cities/" + req.params.id);
     const snap = await ref.get();
@@ -575,7 +612,7 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
     const update = { updatedAt: FieldValue.serverTimestamp() };
     if (typeof b.registrationOpen === "boolean") update.registrationOpen = b.registrationOpen;
     if (typeof b.maintenanceMode === "boolean") update.maintenanceMode = b.maintenanceMode;
-    if (b.announcement !== undefined) update.announcement = String(b.announcement).slice(0, 200);
+    if (typeof b.announcement === "string") update.announcement = b.announcement.slice(0, 200);
     if (b.countries && typeof b.countries === "object") {
       const countries = {};
       for (const [k, v] of Object.entries(b.countries)) {
@@ -644,6 +681,7 @@ app.get("/api/admin/pending-review-requests", requireAdmin, async (_req, res) =>
 
 app.post("/api/admin/pending-review-requests/:id/reply", requireAdmin, async (req, res) => {
   try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Review request not found." });
     const reply = cleanText(req.body?.reply, 2, 1000);
     if (!reply) return res.status(400).json({ error: "Write a reply before sending." });
     const ref = adminDb.doc("pending_review_requests/" + req.params.id);
@@ -691,6 +729,7 @@ async function requireApproved(req, res, next) {
 const CATEGORIES = ["Mobile","Wallet","ID Card","Keys","Bag","Laptop","Watch","Jewellery","Documents","Pets","Other"];
 const POST_STATUSES = new Set(["PENDING","APPROVED","REJECTED","REMOVED","EXPIRED"]);
 const postIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
+const chatIdPattern = /^[A-Za-z0-9_-]{5,180}$/;
 
 async function isPublicPost(postId, post) {
   if (!post || post.status !== "APPROVED" || post.expiryDate?.toMillis?.() <= Date.now()) return false;
@@ -1189,6 +1228,7 @@ app.post("/api/posts/:id/report", requireApproved, async (req, res) => {
 
 app.post("/api/posts/:id/upload-url", requireApproved, async (req, res) => {
   try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const snap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
     if (!snap.exists || snap.data().ownerId !== req.member.uid || snap.data().status !== "PENDING") {
       return res.status(404).json({ error: "Post not found." });
@@ -1464,8 +1504,9 @@ async function isBlockedBetween(firstUid, secondUid) {
 }
 
 // ---------- private chat and moderation ----------
-app.post("/api/chats/:chatId/messages", requireApproved, async (req, res) => {
+app.post("/api/chats/:chatId/messages", chatMessageLimiter, requireApproved, async (req, res) => {
   try {
+    if (!chatIdPattern.test(req.params.chatId)) return res.status(404).json({ error: "Chat not found." });
     const text = cleanText(req.body?.text, 1, 2000);
     if (!text) return res.status(400).json({ error: "Message cannot be empty." });
     const chatRef = adminDb.doc("chats/" + req.params.chatId);
@@ -1535,7 +1576,9 @@ app.post("/api/chats", requireApproved, async (req, res) => {
   try {
     const postId = cleanText(req.body?.postId, 5, 100);
     const requestedUid = cleanText(req.body?.otherUid, 0, 100);
-    if (!postId) return res.status(400).json({ error: "A post is required." });
+    if (!postId || !postIdPattern.test(postId) || (requestedUid && !postIdPattern.test(requestedUid))) {
+      return res.status(400).json({ error: "A valid post is required." });
+    }
     const post = await adminDb.doc("lost_found_posts/" + postId).get();
     if (!post.exists || post.data().status !== "APPROVED") return res.status(404).json({ error: "Post is not available." });
     const otherUid = post.data().ownerId;
@@ -1570,6 +1613,7 @@ app.post("/api/chats", requireApproved, async (req, res) => {
 
 app.post("/api/chats/:chatId/report", requireApproved, async (req, res) => {
   try {
+    if (!chatIdPattern.test(req.params.chatId)) return res.status(404).json({ error: "Chat not found." });
     const reason = cleanText(req.body?.reason, 5, 500);
     if (!reason) return res.status(400).json({ error: "Please explain the report." });
     const chat = await adminDb.doc("chats/" + req.params.chatId).get();
@@ -1623,7 +1667,7 @@ app.post("/api/attachments/upload-url", requireApproved, async (req, res) => {
     const chatId = cleanText(req.body?.chatId, 5, 160);
     const contentType = String(req.body?.contentType || "");
     const size = Number(req.body?.size);
-    if (!chatId || !["application/pdf","image/jpeg","image/png","image/webp"].includes(contentType)) {
+    if (!chatId || !chatIdPattern.test(chatId) || !["application/pdf","image/jpeg","image/png","image/webp"].includes(contentType)) {
       return res.status(400).json({ error: "Only PDF, JPG, PNG and WebP attachments are allowed." });
     }
     if (!Number.isSafeInteger(size) || size <= 0 || size > 10 * 1024 * 1024) {
@@ -1718,6 +1762,7 @@ app.post("/api/attachments/:id/scan", requireApproved, async (req, res) => {
 
 app.get("/api/chats/:chatId/attachments", requireApproved, async (req, res) => {
   try {
+    if (!chatIdPattern.test(req.params.chatId)) return res.status(403).json({ error: "Chat access denied." });
     const chat = await adminDb.doc("chats/" + req.params.chatId).get();
     if (!chat.exists || !chat.data().participantIds?.includes(req.member.uid)) {
       return res.status(403).json({ error: "Chat access denied." });
@@ -1749,7 +1794,7 @@ app.get("/api/chats/:chatId/attachments", requireApproved, async (req, res) => {
 app.post("/api/returns/:postId/confirm", requireApproved, async (req, res) => {
   try {
     const chatId = cleanText(req.body?.chatId, 5, 160);
-    if (!chatId || !postIdPattern.test(req.params.postId)) {
+    if (!chatId || !chatIdPattern.test(chatId) || !postIdPattern.test(req.params.postId)) {
       return res.status(400).json({ error: "A valid post and conversation are required." });
     }
     const postRef = adminDb.doc("lost_found_posts/" + req.params.postId);
@@ -1972,6 +2017,7 @@ app.post("/api/admin/posts/:id/extend", requireAdmin, async (req, res) => {
 });
 
 app.post("/api/admin/appeals/:id/:action", requireAdmin, async (req, res) => {
+  if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Appeal not found." });
   if (!["approve","reject"].includes(req.params.action)) return res.status(400).json({ error: "Unknown appeal action." });
   const ref = adminDb.doc("appeals/" + req.params.id);
   const snap = await ref.get();
@@ -2125,15 +2171,17 @@ app.post("/api/admin/returns/:postId/verify", requireAdmin, async (req, res) => 
 });
 
 app.post("/api/admin/returns/:postId/dispute", requireAdmin, async (req, res) => {
+  if (!postIdPattern.test(req.params.postId)) return res.status(404).json({ error: "Return record not found." });
   await adminDb.doc("returns/" + req.params.postId).set({
     status: "DISPUTED", dispute: cleanText(req.body?.reason, 5, 1000) || "Admin investigation",
     escalatedBy: req.admin.uid, updatedAt: Timestamp.now()
   }, { merge: true });
-  await writeLog(req.admin, "RETURN_DISPUTED", "return", req.params.postId, req.body?.reason || "");
+  await writeLog(req.admin, "RETURN_DISPUTED", "return", req.params.postId, cleanText(req.body?.reason, 0, 200) || "");
   res.json({ ok: true });
 });
 
 app.post("/api/admin/users/:uid/reputation-penalty", requireAdmin, async (req, res) => {
+  if (!postIdPattern.test(req.params.uid)) return res.status(400).json({ error: "Invalid user ID." });
   const points = Math.min(50, Math.max(1, Number(req.body?.points) || 5));
   const reason = cleanText(req.body?.reason, 5, 500);
   if (!reason) return res.status(400).json({ error: "Penalty reason is required." });
@@ -2151,7 +2199,7 @@ app.post("/api/admin/users/:uid/reputation-penalty", requireAdmin, async (req, r
 
 app.post("/api/admin/rewards/:uid/approve", requireAdmin, async (req, res) => {
   try {
-    if (!req.params.uid || req.params.uid.includes("/")) return res.status(400).json({ error: "Invalid user ID." });
+    if (!postIdPattern.test(req.params.uid)) return res.status(400).json({ error: "Invalid user ID." });
     const month = new Date().toISOString().slice(0, 7);
     const userRef = adminDb.doc("users/" + req.params.uid);
     const rewardRef = adminDb.doc("approved_rewards/" + deterministicId(req.params.uid + "|" + month));
@@ -2181,6 +2229,7 @@ app.post("/api/admin/rewards/:uid/approve", requireAdmin, async (req, res) => {
 });
 
 app.post("/api/admin/attachments/:id/:action", requireAdmin, async (req, res) => {
+  if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Attachment not found." });
   if (!["approve","reject"].includes(req.params.action)) return res.status(400).json({ error: "Unknown attachment action." });
   const ref = adminDb.doc("pending_attachments/" + req.params.id);
   const snap = await ref.get();
@@ -2215,6 +2264,7 @@ app.post("/api/admin/attachments/:id/:action", requireAdmin, async (req, res) =>
 });
 
 app.get("/api/admin/chats/:chatId", requireAdmin, async (req, res) => {
+  if (!chatIdPattern.test(req.params.chatId)) return res.status(404).json({ error: "Chat not found." });
   const chat = await adminDb.doc("chats/" + req.params.chatId).get();
   if (!chat.exists) return res.status(404).json({ error: "Chat not found." });
   await writeLog(req.admin, "PRIVATE_CHAT_ACCESSED", "chat", req.params.chatId, "Super Admin reviewed private conversation");
@@ -2508,10 +2558,14 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
     if (photoPath) updates.profilePhotoPath = photoPath;
     let updatedCityName = "";
     if (req.body?.cityId) {
-      const citySnap = await adminDb.doc(`cities/${req.body.cityId}`).get();
+      const selectedCityId = cleanText(req.body.cityId, 2, 120);
+      if (!selectedCityId || !postIdPattern.test(selectedCityId)) {
+        return res.status(400).json({ error: "Selected city is not valid." });
+      }
+      const citySnap = await adminDb.doc(`cities/${selectedCityId}`).get();
       if (!citySnap.exists || !citySnap.data().enabled) return res.status(400).json({ error: "Selected city is not currently available." });
       const c = citySnap.data();
-      updates.cityId = req.body.cityId;
+      updates.cityId = selectedCityId;
       updates.cityName = c.name;
       updates.province = c.province;
       updates.country = c.country || "Pakistan";
@@ -2547,7 +2601,7 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     if (!fullName) return res.status(400).json({ error: "Full name must be 3-80 characters." });
     if (!email) return res.status(400).json({ error: "A valid email address is required." });
     if (!mobile) return res.status(400).json({ error: "Enter a valid Pakistani mobile number, e.g. 0300 1234567." });
-    if (!selectedCityId) return res.status(400).json({ error: "Please select an enabled city or university." });
+    if (!selectedCityId || !postIdPattern.test(selectedCityId)) return res.status(400).json({ error: "Please select an enabled city or university." });
     if (!photoPath) return res.status(400).json({ error: "A valid profile photo is required." });
 
     let city = null;
@@ -3099,6 +3153,7 @@ app.get("/api/me/chats", requireApproved, async (req, res) => {
 
 app.post("/api/chats/:chatId/read", requireApproved, async (req, res) => {
   try {
+    if (!chatIdPattern.test(req.params.chatId)) return res.status(403).json({ error: "You are not a participant in this chat." });
     const chat = await adminDb.doc(`chats/${req.params.chatId}`).get();
     if (!chat.exists || !chat.data().participantIds?.includes(req.member.uid)) {
       return res.status(403).json({ error: "You are not a participant in this chat." });
@@ -3110,6 +3165,7 @@ app.post("/api/chats/:chatId/read", requireApproved, async (req, res) => {
 
 app.post("/api/chats/:chatId/block", requireApproved, async (req, res) => {
   try {
+    if (!chatIdPattern.test(req.params.chatId)) return res.status(403).json({ error: "You are not a participant in this chat." });
     const chat = await adminDb.doc(`chats/${req.params.chatId}`).get();
     if (!chat.exists || !chat.data().participantIds?.includes(req.member.uid)) {
       return res.status(403).json({ error: "You are not a participant in this chat." });
@@ -3356,6 +3412,7 @@ app.post("/api/admin/notifications", requireAdmin, async (req, res) => {
     if (!title || !message) return res.status(400).json({ error: "Title and message are required." });
     const now = Timestamp.now();
     if (uid) {
+      if (!postIdPattern.test(uid)) return res.status(400).json({ error: "Invalid recipient user ID." });
       await adminDb.collection("notifications").add({ uid, type: "ADMIN_NOTICE", title, message, read: false, createdAt: now });
       await writeLog(req.admin, "ADMIN_NOTIFICATION_SENT", "user", uid, title);
       return res.json({ ok: true, sent: 1 });
@@ -3706,98 +3763,53 @@ app.post("/api/ai/assist", rateLimit(25, 10 * 60 * 1000, "ai-assist"), async (re
     if (!query) {
       return res.status(400).json({ error: "Describe the lost or found item in at least 4 characters." });
     }
-    const ai = getGeminiClient();
-    if (!ai) {
-      return res.status(503).json({
-        error: "AI assistant requires a Gemini API key in Settings > Secrets (GEMINI_API_KEY)."
-      });
-    }
 
-    const systemInstruction = [
-      "You are the Wapas Mila AI Lost & Found Assistant for Pakistan.",
-      "Analyze the user's description (which may be in English, Urdu, or Roman Urdu) and return clean, safe structured guidance.",
-      "Reply in the same language style as the user (e.g. Roman Urdu if the user wrote Roman Urdu, Urdu if Urdu, English if English).",
-      "Allowed categories: Mobile, Wallet, ID Card, Keys, Bag, Laptop, Watch, Jewellery, Documents, Pets, Other.",
-      "Never include phone numbers, CNIC numbers, or private addresses in suggestedTitle or replySummary.",
-      "Keep replySummary concise (2-3 sentences), safetyAdvice concise (1-2 sentences), and provide exactly 3 practical ownership-verification questions for private chat."
-    ].join(" ");
-
-    const prompt = [
-      requestedType ? `Preferred post type: ${requestedType}` : "Detect whether the item is LOST or FOUND.",
-      `User description: ${query}`
-    ].join("\n");
-
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            postType: { type: Type.STRING, description: "Either LOST or FOUND." },
-            category: { type: Type.STRING, description: "One of the allowed Wapas Mila categories." },
-            suggestedTitle: { type: Type.STRING, description: "Clean privacy-safe listing title under 80 characters." },
-            brand: { type: Type.STRING, description: "Detected brand or empty string." },
-            color: { type: Type.STRING, description: "Detected primary color or empty string." },
-            city: { type: Type.STRING, description: "Detected Pakistani city or empty string." },
-            replySummary: { type: Type.STRING, description: "Helpful response in the user's language summarizing next steps." },
-            verificationQuestions: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-              description: "Three private-chat verification questions to confirm true ownership."
-            },
-            safetyAdvice: { type: Type.STRING, description: "Short safety reminder for handover and privacy." }
-          },
-          required: ["postType", "category", "suggestedTitle", "replySummary", "verificationQuestions", "safetyAdvice"]
-        }
-      }
-    });
-
-    const parsed = JSON.parse((response.text ?? "{}").trim());
+    const parsed = analyzeLostFoundQuery(query, requestedType);
     const normalizedType = parsed.postType === "FOUND" ? "FOUND" : "LOST";
     const normalizedCategory = CATEGORIES.includes(parsed.category) ? parsed.category : "Other";
     const searchCity = String(parsed.city || "").trim();
     const searchColor = String(parsed.color || "").trim();
 
     let matches = [];
-    try {
-      const targetType = normalizedType === "LOST" ? "FOUND" : "LOST";
-      const snap = await adminDb.collection("lost_found_posts")
-        .where("status", "==", "APPROVED")
-        .where("postType", "==", targetType)
-        .limit(60)
-        .get();
-      const visible = await filterPublicPosts(snap.docs);
-      const pseudoPost = {
-        postType: normalizedType,
-        category: normalizedCategory,
-        title: String(parsed.suggestedTitle || query),
-        description: query,
-        brand: String(parsed.brand || ""),
-        color: searchColor,
-        cityName: searchCity
-      };
-      matches = visible
-        .map(d => ({ id: d.id, data: d.data(), score: scoreMatch(pseudoPost, d.data()) }))
-        .filter(m => m.score >= 30)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 3)
-        .map(m => ({
-          id: m.id,
-          postType: m.data.postType,
-          title: m.data.title,
-          category: m.data.category,
-          cityName: m.data.cityName,
-          publishedAt: toMs(m.data.publishedAt || m.data.createdAt)
-        }));
-    } catch {
-      matches = [];
+    if (adminConfigured && adminDb) {
+      try {
+        const targetType = normalizedType === "LOST" ? "FOUND" : "LOST";
+        const snap = await adminDb.collection("lost_found_posts")
+          .where("status", "==", "APPROVED")
+          .where("postType", "==", targetType)
+          .limit(60)
+          .get();
+        const visible = await filterPublicPosts(snap.docs);
+        const pseudoPost = {
+          postType: normalizedType,
+          category: normalizedCategory,
+          title: String(parsed.suggestedTitle || query),
+          description: parsed.sanitizedQuery || query,
+          brand: String(parsed.brand || ""),
+          color: searchColor,
+          cityName: searchCity
+        };
+        matches = visible
+          .map(d => ({ id: d.id, data: d.data(), score: scoreMatch(pseudoPost, d.data()) }))
+          .filter(m => m.score >= 30)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 3)
+          .map(m => ({
+            id: m.id,
+            postType: m.data.postType,
+            title: m.data.title,
+            category: m.data.category,
+            cityName: m.data.cityName,
+            publishedAt: toMs(m.data.publishedAt || m.data.createdAt)
+          }));
+      } catch {
+        matches = [];
+      }
     }
 
     res.json({
       ok: true,
+      freeEngine: true,
       assist: {
         postType: normalizedType,
         category: normalizedCategory,
@@ -3815,8 +3827,8 @@ app.post("/api/ai/assist", rateLimit(25, 10 * 60 * 1000, "ai-assist"), async (re
     });
   } catch (error) {
     const status = Number(error?.status) || 500;
-    const message = error?.message || "Could not get AI assistance right now.";
-    console.error("AI assistant error:", message);
+    const message = error?.message || "Could not analyze item details right now.";
+    console.error("Smart assistant error:", message);
     res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
   }
 });

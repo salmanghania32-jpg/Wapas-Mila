@@ -123,17 +123,33 @@ onAuthStateChanged(auth, async user => {
   profile = null;
 
   const nav = $("#navLinks");
-  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a>';
+  const buildNavLink = (href, label) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    return a;
+  };
+  nav.replaceChildren(
+    buildNavLink("index.html", "Home"),
+    buildNavLink("about.html", "About"),
+    buildNavLink("lost-found.html", "Lost & Found"),
+    buildNavLink("heroes.html", "Heroes")
+  );
   if (!user) {
     location.href = "login.html?next=" + encodeURIComponent("chat.html" + location.search);
     return;
   }
 
-  nav.insertAdjacentHTML("beforeend", '<a href="workspace.html">My Account</a><button class="btn btn-outline btn-sm" id="logoutBtn" type="button">Logout</button>');
-  $("#logoutBtn")?.addEventListener("click", async () => {
+  const outBtn = document.createElement("button");
+  outBtn.className = "btn btn-outline btn-sm";
+  outBtn.id = "logoutBtn";
+  outBtn.type = "button";
+  outBtn.textContent = "Logout";
+  outBtn.addEventListener("click", async () => {
     await logout();
     location.href = "index.html";
   });
+  nav.append(buildNavLink("workspace.html", "My Account"), outBtn);
   try {
     profile = await getProfile(user.uid);
   } catch {
@@ -386,12 +402,24 @@ async function loadChatPartner(chat) {
   }
 }
 
+function isSafeAttachmentUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return false;
+  if (rawUrl.startsWith("/api/")) return true;
+  try {
+    const parsed = new URL(rawUrl, location.origin);
+    return parsed.protocol === "https:" || (parsed.protocol === "http:" && parsed.hostname === "localhost");
+  } catch {
+    return false;
+  }
+}
+
 async function loadApprovedAttachments(chatId) {
   try {
     const result = await api("/chats/" + encodeURIComponent(chatId) + "/attachments", "GET");
     const box = $("#attachmentList");
     box.replaceChildren();
     result.attachments.forEach(file => {
+      if (!isSafeAttachmentUrl(file?.downloadUrl)) return;
       const link = document.createElement("a");
       link.href = file.downloadUrl;
       link.target = "_blank";

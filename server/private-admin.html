@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <link rel="icon" href="/assets/logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=16">
+<link rel="modulepreload" href="/admin.js?v=17">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js">
-<link rel="stylesheet" href="/style.css?v=26">
+<link rel="stylesheet" href="/style.css?v=27">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -139,30 +142,39 @@
 
 <!-- 3) Dashboard -->
 <div id="viewDash" class="admin-shell" hidden>
-  <aside class="sidebar" id="adminSidebar">
-    <div class="brand"><img src="/assets/logo.svg" width="34" height="34" alt=""><span>Wapas Mila Admin</span></div>
-    <button class="tab active" data-tab="overview">1. Overview</button>
-    <button class="tab" data-tab="users">2. Members</button>
-    <button class="tab" data-tab="approvals">3. Pending Approvals</button>
-    <button class="tab" data-tab="reviews">4. Review Requests</button>
-    <button class="tab" data-tab="lost">5. Lost Items</button>
-    <button class="tab" data-tab="found">6. Found Items</button>
-    <button class="tab" data-tab="returned">7. Returned Items</button>
-    <button class="tab" data-tab="moderation">8. Messages &amp; Moderation</button>
-    <button class="tab" data-tab="reports">9. Reports</button>
-    <button class="tab" data-tab="rewards">10. Rewards Management</button>
-    <button class="tab" data-tab="cities">11. Cities &amp; Universities</button>
-    <button class="tab" data-tab="contact-messages"><span class="admin-tab-label">12. Contact Messages</span> <span class="admin-tab-count" id="contactTabBadge" hidden>0</span></button>
-    <button class="tab" data-tab="notifications">13. Notifications</button>
-    <button class="tab" data-tab="emails">14. Email Management</button>
-    <button class="tab" data-tab="logs">15. Audit Logs</button>
-    <button class="tab" data-tab="website">16. Website Management</button>
-    <button class="tab" data-tab="admin-settings">17. Admin Settings</button>
-    <button class="tab" data-tab="admin-account">18. My Admin Account</button>
-    <button class="tab tab-logout" id="lockBtn" type="button">19. Logout</button>
-    <div class="who admin-side-profile">
+  <aside class="sidebar" id="adminSidebar" aria-label="Admin navigation">
+    <div class="brand"><img src="/assets/logo.svg" width="32" height="32" alt=""><span>Wapas Mila</span><small class="admin-brand-role">Ops</small></div>
+
+    <div class="admin-nav-group">Core</div>
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="users">Members</button>
+    <button class="tab" data-tab="approvals">Pending Approvals</button>
+    <button class="tab" data-tab="reviews">Review Requests</button>
+
+    <div class="admin-nav-group">Moderation</div>
+    <button class="tab" data-tab="lost">Lost Items</button>
+    <button class="tab" data-tab="found">Found Items</button>
+    <button class="tab" data-tab="returned">Returned Items</button>
+    <button class="tab" data-tab="moderation">Messages &amp; Moderation</button>
+    <button class="tab" data-tab="reports">Reports</button>
+
+    <div class="admin-nav-group">Operations</div>
+    <button class="tab" data-tab="rewards">Rewards Management</button>
+    <button class="tab" data-tab="cities">Cities &amp; Universities</button>
+    <button class="tab" data-tab="contact-messages"><span class="admin-tab-label">Contact Messages</span> <span class="admin-tab-count" id="contactTabBadge" hidden>0</span></button>
+    <button class="tab" data-tab="notifications">Notifications</button>
+    <button class="tab" data-tab="emails">Email Management</button>
+
+    <div class="admin-nav-group">System</div>
+    <button class="tab" data-tab="logs">Audit Logs</button>
+    <button class="tab" data-tab="website">Website Management</button>
+    <button class="tab" data-tab="admin-settings">Admin Settings</button>
+    <button class="tab" data-tab="admin-account">My Admin Account</button>
+    <button class="tab tab-logout" id="lockBtn" type="button">Logout</button>
+
+    <div class="who admin-side-profile" data-i18n-ignore>
       <div class="admin-avatar admin-avatar-sm" id="adminSideAvatar" aria-hidden="true">SG</div>
-      <div>
+      <div class="admin-side-meta">
         <strong id="adminSideName">Administrator</strong>
         <div id="dashWho"></div>
       </div>
@@ -171,17 +183,17 @@
   <div class="admin-scrim" id="adminScrim" hidden></div>
 
   <main class="admin-main">
-    <div class="admin-topbar">
+    <header class="admin-topbar">
       <div class="admin-topbar-left">
         <button class="btn btn-outline btn-sm admin-mobile-trigger" id="adminMenuBtn" type="button">&#9776; Menu</button>
         <div>
-          <span class="admin-topbar-kicker" id="adminTodayLabel">Daily Operations</span>
+          <span class="admin-topbar-kicker" id="adminTodayLabel" data-i18n-ignore>Daily Operations</span>
           <strong class="admin-topbar-title" id="adminMobileTitle">Overview</strong>
         </div>
       </div>
       <div class="admin-topbar-right">
         <button class="btn btn-outline btn-sm" id="overviewReload" type="button">Refresh Data</button>
-        <div class="admin-profile-pill">
+        <div class="admin-profile-pill" data-i18n-ignore>
           <div class="admin-avatar" id="adminTopAvatar" aria-hidden="true">SG</div>
           <div class="admin-profile-meta">
             <strong id="adminTopName">Salman Ghani</strong>
@@ -189,20 +201,20 @@
           </div>
         </div>
       </div>
-    </div>
+    </header>
 
     <!-- 1. Overview -->
     <section id="tab-overview">
       <div class="admin-hero-banner">
         <div class="admin-hero-copy">
-          <span class="section-kicker">Wapas Mila Command Center</span>
-          <h2>Administrator Dashboard &amp; Daily Operations</h2>
+          <span class="section-kicker">Operations Overview</span>
+          <h2>Administrator Dashboard</h2>
           <p>Monitor live member verifications, lost &amp; found item photos, verified community returns, and daily safety priorities across Pakistan.</p>
-          <div class="acts" style="margin-top:12px">
-            <button class="btn btn-sm" type="button" data-jump-tab="approvals">Review Pending Approvals</button>
-            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="lost">Moderate Items &amp; Photos</button>
-            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="contact-messages">Contact Messages</button>
-            <button class="btn btn-outline btn-sm" id="exportOverview" type="button">Export Summary CSV</button>
+          <div class="acts admin-hero-actions">
+            <button class="btn btn-sm" type="button" data-jump-tab="approvals">Review Pending</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="lost">Moderate Items</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="contact-messages">Contact Inbox</button>
+            <button class="btn btn-outline btn-sm" id="exportOverview" type="button">Export CSV</button>
           </div>
         </div>
         <div class="admin-hero-media">
@@ -213,7 +225,7 @@
       <div class="daily-strategy-shell" id="dailyStrategyPanel">
         <div class="daily-strategy-head">
           <div>
-            <span class="section-kicker">Daily Strategy &amp; Live Pulse</span>
+            <span class="section-kicker">Daily Operations &amp; Live Pulse</span>
             <h3>Today's Operations Brief</h3>
           </div>
           <span class="badge badge-APPROVED" id="dailyHealthBadge">Live System Sync</span>
@@ -234,7 +246,9 @@
         </div>
       </div>
 
-      <h3 style="margin:22px 0 12px;color:var(--dark)">Overall Platform Totals</h3>
+      <div class="admin-section-header">
+        <h3>Platform Overview</h3>
+      </div>
       <div class="stats" id="stats"></div>
 
       <div class="admin-charts-grid">
@@ -252,7 +266,10 @@
         </div>
       </div>
 
-      <h2 style="font-size:1.2rem;margin-top:20px">Pending member approvals (quick queue)</h2>
+      <div class="admin-section-header">
+        <h3>Pending Member Approvals</h3>
+        <span class="hint">Quick queue</span>
+      </div>
       <div class="table-wrap"><table><thead><tr><th>Member &amp; Photo</th><th>Email</th><th>City</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="pendingBody"></tbody></table></div>
     </section>
 
@@ -581,6 +598,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=16"></script>
+<script type="module" src="/admin.js?v=17"></script>
 </body>
 </html>
