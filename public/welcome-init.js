@@ -113,4 +113,13 @@
       preloadHeadImage(today.src640 || today.src, srcsetFor(today), "(max-width: 900px) 100vw, 520px");
     }
   }
+
+  if (typeof window !== "undefined" && !window.__wmInstallHookBound) {
+    window.__wmInstallHookBound = true;
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      window.__wmDeferredPrompt = event;
+      try { window.dispatchEvent(new CustomEvent("wm-install-ready")); } catch { /* ignore */ }
+    });
+  }
 })();

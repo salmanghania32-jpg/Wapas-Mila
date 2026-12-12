@@ -14,8 +14,8 @@
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=28">
-<link rel="stylesheet" href="workspace.css?v=11">
+<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="workspace.css?v=12">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -53,6 +53,10 @@
       </form>
       <select class="ws-city" id="cityFilter" aria-label="City"><option value="">All cities</option></select>
       <div class="ws-top-right">
+        <button class="btn btn-install btn-sm ws-top-install" type="button" data-install-app id="wsTopInstallBtn" aria-label="Install Wapas Mila App">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+          <span>Install</span>
+        </button>
         <span class="ws-approved" id="approvedBadge">&#10003; Approved account</span>
         <button class="ws-bell" id="bellBtn" type="button" aria-label="Notifications">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>

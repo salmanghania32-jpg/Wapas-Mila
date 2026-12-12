@@ -2,6 +2,15 @@ document.querySelectorAll("#yr").forEach(element => {
   element.textContent = String(Math.max(2027, new Date().getFullYear()));
 });
 
+if (!window.__wmInstallHookBound) {
+  window.__wmInstallHookBound = true;
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    window.__wmDeferredPrompt = event;
+    try { window.dispatchEvent(new CustomEvent("wm-install-ready")); } catch { /* ignore */ }
+  });
+}
+
 const menuButton = document.getElementById("navToggle");
 const navLinks = document.getElementById("navLinks");
 menuButton?.addEventListener("click", () => {

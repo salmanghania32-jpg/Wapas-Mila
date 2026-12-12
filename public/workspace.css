@@ -138,6 +138,8 @@
 .ws-search input{border:0;background:none;outline:0;flex:1;font:inherit;min-width:0;font-size:.94rem}
 .ws-city{border:1px solid var(--line);background:#fff;border-radius:12px;padding:0 12px;min-height:44px;font:inherit;font-size:.9rem;max-width:170px;color:var(--deep)}
 .ws-top-right{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:nowrap;min-width:0}
+.ws-top-install{min-height:40px;padding:6px 12px!important;font-size:.83rem!important;border-radius:10px!important;white-space:nowrap}
+@media(max-width:460px){.ws-top-install span{display:none}.ws-top-install{padding:6px 9px!important}}
 .ws-lang-toggle{flex:none;white-space:nowrap;min-height:40px;padding:0 12px;font-size:.83rem;border-radius:10px}
 .ws-bell{
   position:relative;border:1px solid var(--line);background:#fff;border-radius:12px;

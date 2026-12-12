@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v46";
+const CACHE = "wapas-mila-v47";
 const CORE = [
   "/",
   "/index.html",
@@ -16,6 +16,7 @@ const CORE = [
   "/style.css",
   "/workspace.css",
   "/site.js",
+  "/pwa.js",
   "/support-composer.js",
   "/welcome-intro.js",
   "/welcome-init.js",
@@ -56,6 +57,12 @@ self.addEventListener("activate", event => {
   );
 });
 
+self.addEventListener("message", event => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
@@ -73,42 +80,36 @@ self.addEventListener("fetch", event => {
       || url.pathname.startsWith("/admin-portal") || url.pathname.startsWith("/staff-portal")
       || url.pathname === "/admin.js" || url.pathname === "/admin-extras.js" || url.pathname === "/admin-boot.js") return;
 
-  // Network-first for HTML navigations and app scripts/styles so updates apply immediately without stale auth flows
-  const isDynamic = event.request.mode === "navigate"
+  // Always prefer fresh network response so any website updates appear automatically in the installed app;
+  // fall back to cache only if offline.
+  const isCodeOrDoc = event.request.mode === "navigate"
+    || url.pathname === "/"
     || url.pathname.endsWith(".html")
     || url.pathname.endsWith(".js")
-    || url.pathname.endsWith(".css");
+    || url.pathname.endsWith(".css")
+    || url.pathname.endsWith(".webmanifest");
 
   event.respondWith(
     (async () => {
-      if (isDynamic) {
-        try {
-          const response = await fetch(event.request);
-          if (response.ok && (!self.location || url.origin === self.location.origin)) {
-            const copy = response.clone();
-            caches.open(CACHE).then(cache => cache.put(event.request, copy)).catch(() => {});
-          }
-          return response;
-        } catch (error) {
-          const cached = await caches.match(event.request, { ignoreSearch: true });
-          if (cached) return cached;
-          if (event.request.mode === "navigate") {
-            const fallback = await caches.match("/index.html");
-            if (fallback) return fallback;
-          }
-          throw error;
+      try {
+        const netReq = isCodeOrDoc
+          ? new Request(event.request, { cache: "no-cache" })
+          : event.request;
+        const response = await fetch(netReq);
+        if (response.ok && (!self.location || url.origin === self.location.origin)) {
+          const copy = response.clone();
+          caches.open(CACHE).then(cache => cache.put(event.request, copy)).catch(() => {});
         }
+        return response;
+      } catch (error) {
+        const cached = await caches.match(event.request, { ignoreSearch: true });
+        if (cached) return cached;
+        if (event.request.mode === "navigate") {
+          const fallback = await caches.match("/index.html");
+          if (fallback) return fallback;
+        }
+        throw error;
       }
-
-      const cached = await caches.match(event.request, { ignoreSearch: true });
-      if (cached) return cached;
-
-      const response = await fetch(event.request);
-      if (response.ok && (!self.location || url.origin === self.location.origin)) {
-        const copy = response.clone();
-        caches.open(CACHE).then(cache => cache.put(event.request, copy)).catch(() => {});
-      }
-      return response;
     })()
   );
 });

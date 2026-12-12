@@ -40,7 +40,12 @@ h1,h2,h3,h4{font-family:var(--serif);line-height:1.15;letter-spacing:-.025em}
 .nav-toggle{order:4;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;width:46px;height:44px;padding:0;background:#fff;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:1.3rem;line-height:1;color:var(--dark)}
 .nav-toggle span{display:block;width:20px;height:2px;border-radius:2px;background:var(--dark)}
 .install-top{order:3}
-@media(max-width:560px){.install-top{display:none}.language-toggle{min-height:40px}}
+@media(max-width:560px){.language-toggle{min-height:40px}}
+.home-nav-install{margin-left:auto;min-height:40px;white-space:nowrap;flex:none}
+@media(max-width:420px){
+  .home-nav-install{padding:6px 11px;font-size:.82rem}
+  .home-sidebar-trigger{padding:0 10px;font-size:.86rem}
+}
 .language-toggle{flex:none;order:3}
 .language-toggle-fixed{position:fixed;top:12px;right:12px;z-index:100}
 @media(min-width:900px){
@@ -52,6 +57,7 @@ h1,h2,h3,h4{font-family:var(--serif);line-height:1.15;letter-spacing:-.025em}
 }
 
 /* ---------- buttons ---------- */
+.btn,button,a,[role="button"]{touch-action:manipulation}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border:2px solid var(--green);background:var(--green);color:#fff;padding:11px 24px;border-radius:999px;font-weight:700;font-size:1rem;cursor:pointer;text-decoration:none;transition:background .15s,border-color .15s,transform .15s,box-shadow .15s;font-family:inherit;line-height:1.2}
 .btn:hover{background:var(--dark);border-color:var(--dark);color:#fff}
 .btn:disabled{opacity:.6;cursor:not-allowed}
@@ -523,10 +529,11 @@ html[lang=ur] .toolbar,html[lang=ur] .acts{direction:rtl}
 }
 @media(max-width:640px){
   .nav{gap:8px}
-  .nav .language-toggle,.nav-actions .btn-install{display:none!important}
+  .nav .language-toggle{display:none!important}
+  .nav-actions .btn-install{padding:6px 11px;font-size:.82rem;min-height:40px}
   .nav-extras{display:grid;gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
   .nav-extras .btn{width:100%}
-  .nav-actions .btn-sm{padding:5px 12px;font-size:.85rem;min-height:38px}
+  .nav-actions .btn-sm{padding:6px 12px;font-size:.84rem;min-height:40px}
   .brand{font-size:1.05rem}
 }
 @media(max-width:380px){.brand span{font-size:.95rem}.brand img{width:32px;height:32px}.nav-actions .btn-sm{padding:5px 10px}}
@@ -2567,3 +2574,132 @@ body.admin .admin-account-photo-actions{
     justify-content:center;
   }
 }
+
+/* =========================================================
+   v30 — Auto Mobile App Install Bar & Live Connectivity UI
+   ========================================================= */
+.wm-install-bar{
+  position:fixed;
+  left:12px;
+  right:12px;
+  bottom:max(12px, env(safe-area-inset-bottom));
+  z-index:160;
+  max-width:520px;
+  margin-inline:auto;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:10px 10px 10px 12px;
+  border-radius:16px;
+  background:rgba(255,255,255,.96);
+  backdrop-filter:blur(14px);
+  border:1px solid #C6DFCE;
+  box-shadow:0 18px 42px -10px rgba(10,37,23,.28), 0 0 0 1px rgba(21,128,61,.06);
+  transform:translate3d(0, calc(100% + 28px), 0);
+  opacity:0;
+  transition:transform .28s cubic-bezier(0.16,1,0.3,1), opacity .24s ease;
+}
+.wm-install-bar.is-visible{
+  transform:translate3d(0,0,0);
+  opacity:1;
+}
+.wm-install-bar.above-ws-nav{
+  bottom:calc(72px + env(safe-area-inset-bottom));
+}
+.wm-install-bar-icon{
+  width:42px;
+  height:42px;
+  border-radius:11px;
+  flex:none;
+  box-shadow:0 2px 8px rgba(15,41,26,.14);
+}
+.wm-install-bar-copy{
+  flex:1;
+  min-width:0;
+  display:grid;
+  gap:1px;
+}
+.wm-install-bar-copy strong{
+  font-family:var(--serif);
+  font-size:.93rem;
+  font-weight:800;
+  color:var(--deep);
+  line-height:1.2;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.wm-install-bar-copy span{
+  font-size:.76rem;
+  color:var(--muted);
+  line-height:1.25;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.wm-install-bar-cta{
+  flex:none;
+  min-height:42px;
+  padding:0 14px;
+  border:0;
+  border-radius:11px;
+  background:var(--green);
+  color:#fff;
+  font-family:var(--serif);
+  font-weight:800;
+  font-size:.84rem;
+  white-space:nowrap;
+  cursor:pointer;
+  box-shadow:0 6px 16px -6px rgba(21,128,61,.55);
+  transition:background .15s, transform .15s;
+}
+.wm-install-bar-cta:hover{background:var(--dark)}
+.wm-install-bar-cta:active{transform:scale(.97)}
+.wm-install-bar-close{
+  flex:none;
+  width:40px;
+  height:40px;
+  border:0;
+  border-radius:10px;
+  background:#F1F5F2;
+  color:var(--muted);
+  font-size:1.25rem;
+  line-height:1;
+  display:grid;
+  place-items:center;
+  cursor:pointer;
+}
+.wm-install-bar-close:hover{background:#E3ECE6;color:var(--deep)}
+body.has-wm-install-bar .site-footer{padding-bottom:84px}
+
+.wm-offline-bar{
+  position:fixed;
+  top:max(10px, env(safe-area-inset-top));
+  left:12px;
+  right:12px;
+  z-index:250;
+  max-width:520px;
+  margin-inline:auto;
+  padding:10px 14px;
+  border-radius:12px;
+  background:#92400E;
+  color:#FFFBEB;
+  font-size:.84rem;
+  font-weight:700;
+  text-align:center;
+  box-shadow:0 12px 28px rgba(0,0,0,.22);
+}
+
+@media(max-width:640px){
+  .home-search input,
+  .home-search select{font-size:16px}
+  .hero-copy h1{font-size:clamp(1.9rem,8.2vw,2.45rem)}
+  .hero-actions{display:grid;grid-template-columns:1fr;gap:10px}
+  .hero-actions .btn{width:100%}
+  .hero-auth-buttons{display:grid;grid-template-columns:1fr;gap:10px}
+  .hero-auth-buttons .btn{width:100%}
+}
+@media(min-width:861px){
+  .wm-install-bar{display:none!important}
+}
+
