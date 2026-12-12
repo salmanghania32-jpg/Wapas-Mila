@@ -1719,3 +1719,144 @@ html.wm-loc-locked body{overflow:hidden}
   .admin-contact-textarea{font-size:16px}
 }
 
+/* =========================================================
+   v26 — Professional Top Navbar & Auth Layout Polish
+   ========================================================= */
+.nav{
+  min-height:64px;
+  padding:8px clamp(16px, 4vw, 44px);
+  background:rgba(255,255,255,.96);
+  backdrop-filter:blur(14px);
+  border-bottom:1px solid #E2EBE4;
+  box-shadow:0 2px 14px rgba(15,41,26,.04);
+}
+.nav .brand{
+  gap:10px;
+  font-family:var(--serif);
+  font-weight:800;
+  font-size:1.15rem;
+  letter-spacing:-.025em;
+  color:var(--deep);
+}
+.nav .brand img{
+  width:34px;
+  height:34px;
+  border-radius:9px;
+  box-shadow:0 2px 6px rgba(21,128,61,.14);
+}
+.nav .nav-links a:not(.btn){
+  min-height:38px;
+  padding:0 13px;
+  border-radius:10px;
+  font-size:.92rem;
+  font-weight:600;
+  color:#324B3B;
+  transition:background .15s ease, color .15s ease;
+}
+.nav .nav-links a:not(.btn):hover{
+  background:#F2F7F3;
+  color:var(--deep);
+}
+.nav .nav-links a[aria-current="page"]{
+  background:#E8F5EC;
+  color:#14532D;
+  font-weight:700;
+}
+.nav .language-toggle{
+  min-height:36px;
+  padding:0 12px;
+  border-radius:10px;
+  border:1px solid #D3E1D6;
+  background:#F8FBF9;
+  color:#1B3B28;
+  font-size:.84rem;
+  font-weight:700;
+  box-shadow:0 1px 2px rgba(15,41,26,.04);
+}
+.nav .language-toggle:hover{
+  background:#ECF6EE;
+  border-color:#9AC7A5;
+  color:var(--dark);
+}
+.nav .nav-actions{
+  gap:8px;
+}
+.nav .nav-actions .btn-install{
+  min-height:36px;
+  padding:0 13px;
+  border-radius:10px;
+  border:1px solid #C6DFCD;
+  background:#EFF8F1;
+  color:#14532D;
+  font-size:.84rem;
+  font-weight:700;
+}
+.nav .nav-actions .btn-install:hover{
+  background:var(--green);
+  border-color:var(--green);
+  color:#fff;
+}
+.nav .nav-actions .btn:not(.btn-install){
+  min-height:36px;
+  padding:0 15px;
+  border-radius:10px;
+  border-width:1.5px;
+  font-size:.86rem;
+  font-weight:700;
+}
+.nav .nav-actions .btn-primary{
+  box-shadow:0 2px 8px rgba(21,128,61,.2);
+}
+.nav .nav-toggle{
+  width:40px;
+  height:38px;
+  border-radius:10px;
+  border:1px solid #D3E1D6;
+}
+@media(min-width:900px){
+  .nav .nav-links{gap:4px}
+  .nav .nav-actions{
+    padding-left:12px;
+    border-left:1px solid #E2EBE4;
+    margin-left:4px;
+  }
+  html[lang="ur"] .nav .nav-actions{
+    padding-left:0;
+    padding-right:12px;
+    border-left:0;
+    border-right:1px solid #E2EBE4;
+    margin-left:0;
+    margin-right:4px;
+  }
+}
+@media(max-width:899px){
+  .nav .nav-links.open{
+    margin-top:6px;
+    padding:10px 4px 12px;
+    border-top:1px solid #EAF0EB;
+  }
+}
+
+/* Auth pages refinement */
+body.auth-page{
+  background:
+    radial-gradient(960px 420px at 85% -6%, rgba(21,128,61,.07), transparent 62%),
+    linear-gradient(180deg, #F3F8F4 0%, #FAFDFB 100%);
+}
+body.auth-page .auth-layout{
+  padding:clamp(22px, 3.6vw, 42px) 0 clamp(36px, 6vw, 64px);
+}
+body.auth-page .auth-aside{
+  background:#FFFFFF;
+  border:1px solid #DCE7DF;
+  border-radius:20px;
+  box-shadow:0 10px 28px -12px rgba(15,41,26,.08);
+}
+body.auth-page .auth-card{
+  border:1px solid #DCE7DF;
+  border-radius:20px;
+  padding:clamp(22px, 3.2vw, 32px);
+  box-shadow:0 16px 40px -14px rgba(15,41,26,.12);
+}
+
+

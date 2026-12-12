@@ -22,7 +22,7 @@ onAuthStateChanged(auth, async user => {
     location.href = "profile.html";
     return;
   }
-  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a><a href="workspace.html">My Account</a><button class="btn btn-outline btn-sm" id="logoutBtn" type="button">Logout</button>';
+  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html" aria-current="page">Heroes</a><a href="workspace.html">My Account</a><button class="btn btn-outline btn-sm" id="logoutBtn" type="button">Logout</button>';
   $("#logoutBtn")?.addEventListener("click", async () => {
     await logout();
     location.href = "index.html";

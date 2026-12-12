@@ -3,9 +3,6 @@
   "name": "wapas-mila",
   "main": "./index.js",
   "compatibility_date": "2026-12-07",
-  "build": {
-    "command": "[ -f cloudflare-pages/build.mjs ] && node cloudflare-pages/build.mjs || node ../cloudflare-pages/build.mjs"
-  },
   "assets": {
     "directory": "../cloudflare-pages/dist",
     "binding": "ASSETS",

@@ -54,7 +54,7 @@ async function api(path, method = "GET", body) {
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   const nav = $("#navLinks");
-  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a>';
+  nav.innerHTML = '<a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html" aria-current="page">Lost &amp; Found</a><a href="heroes.html">Heroes</a>';
   if (!user) {
     location.href = "login.html?next=" + encodeURIComponent("lost-found.html" + location.search);
     return;

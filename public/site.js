@@ -80,10 +80,9 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
     if (moving) return;
     moving = true;
     const buttons = [...navLinks.querySelectorAll(":scope > .btn")];
-    if (buttons.length) {
-      actions.querySelectorAll("[data-moved]").forEach(node => node.remove());
-      buttons.forEach(node => { node.dataset.moved = "1"; node.classList.add("btn-sm"); actions.appendChild(node); });
-    }
+    actions.querySelectorAll("[data-moved]").forEach(node => node.remove());
+    buttons.forEach(node => { node.dataset.moved = "1"; node.classList.add("btn-sm"); actions.appendChild(node); });
+    actions.classList.toggle("has-moved", buttons.length > 0);
     if (navLinks.lastElementChild !== extras) navLinks.appendChild(extras);
     syncLang();
     moving = false;

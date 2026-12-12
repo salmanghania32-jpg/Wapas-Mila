@@ -241,9 +241,24 @@ async function fetchProfileSafe(uid) {
 
 function buildNav(user) {
   const nav = $("#navLinks");
+  const isAuthPage = page === "login" || page === "signup";
   if (nav) {
     nav.innerHTML = "";
-    const link = (text, href, cls) => { const a = document.createElement("a"); a.textContent = text; a.href = href; if (cls) a.className = cls; nav.appendChild(a); };
+    const activeMap = {
+      home: "index.html",
+      about: "about.html",
+      lostfound: "lost-found.html",
+      heroes: "heroes.html",
+      profile: "profile.html"
+    };
+    const link = (text, href, cls) => {
+      const a = document.createElement("a");
+      a.textContent = text;
+      a.href = href;
+      if (cls) a.className = cls;
+      if (!cls && activeMap[page] === href) a.setAttribute("aria-current", "page");
+      nav.appendChild(a);
+    };
     link("Home", "index.html");
     link("About", "about.html");
     link("Lost & Found", "lost-found.html");
@@ -252,12 +267,13 @@ function buildNav(user) {
       const dashLink = document.createElement("a");
       dashLink.textContent = "My Account";
       dashLink.href = "profile.html";
+      if (page === "profile") dashLink.setAttribute("aria-current", "page");
       nav.appendChild(dashLink);
       const b = document.createElement("button");
       b.className = "btn btn-outline btn-sm"; b.textContent = "Logout";
       b.onclick = async () => { await A.logout(); location.href = "index.html"; };
       nav.appendChild(b);
-    } else {
+    } else if (!isAuthPage) {
       link("Login", "login.html", "btn btn-outline btn-sm");
       link("Sign up", "signup.html", "btn btn-primary btn-sm");
     }
