@@ -764,7 +764,10 @@ register("POST", "/api/admin/unlock", "public", async context => {
     let owner = await getOwner(db, env);
     const ownerEmail = String(env.OWNER_EMAIL || "").trim().toLowerCase();
     const decodedEmail = String(decoded.email || "").toLowerCase();
-    if (!owner && directUnlock && decoded.email_verified === true && ownerEmail && decodedEmail === ownerEmail) {
+    const ownerDocEmail = String(owner?.email || "").trim().toLowerCase();
+    const canAutoBindOwner = directUnlock && decoded.email_verified === true && ownerEmail && decodedEmail === ownerEmail
+      && (!owner || (ownerDocEmail === ownerEmail && owner.uid !== decoded.uid));
+    if (canAutoBindOwner) {
       const ownerDoc = {
         uid: decoded.uid,
         email: ownerEmail,
@@ -817,6 +820,12 @@ register("POST", "/api/admin/unlock", "public", async context => {
     return json({ ok: true, unlockUntil });
   } catch (error) {
     cleanError(error, "Admin unlock");
+    const msg = String(error?.message || "");
+    if (error instanceof FirebaseRestError || msg.includes("FIREBASE_SERVICE_ACCOUNT_JSON")
+        || msg.includes("service-account") || msg.includes("private key") || msg.includes("FIREBASE_PROJECT_ID")) {
+      const code = error?.code || error?.status || "CREDENTIAL_ERROR";
+      return apiError(`Firebase Admin credential check failed (${code}). Re-check FIREBASE_SERVICE_ACCOUNT_JSON in Cloudflare Worker Variables and Secrets.`, 503);
+    }
     return apiError("Server error. Check the server logs for details.");
   }
 });

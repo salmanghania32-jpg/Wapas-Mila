@@ -377,8 +377,10 @@ app.post("/api/admin/unlock", async (req, res) => {
     }
     let owner = await getOwner();
     const decodedEmail = String(decoded.email || "").toLowerCase();
-    if (!owner && req.body?.direct === true && !req.body?.idCard && !req.body?.favoriteThing && !req.body?.code
-      && decoded.email_verified === true && OWNER_EMAIL && decodedEmail === OWNER_EMAIL) {
+    const ownerDocEmail = String(owner?.email || "").trim().toLowerCase();
+    if (req.body?.direct === true && !req.body?.idCard && !req.body?.favoriteThing && !req.body?.code
+      && decoded.email_verified === true && OWNER_EMAIL && decodedEmail === OWNER_EMAIL
+      && (!owner || (ownerDocEmail === OWNER_EMAIL && owner.uid !== decoded.uid))) {
       owner = {
         uid: decoded.uid,
         email: OWNER_EMAIL,

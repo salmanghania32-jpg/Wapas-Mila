@@ -238,12 +238,12 @@ $("#adminLoginForm").addEventListener("submit", async e => {
   const email = $("#aEmail").value.trim();
   const pass = $("#aPass").value;
   if (!email || !pass) return notice($("#msgSignin"), "Enter your operator email and password.", "error");
-  btn.disabled = true; btn.textContent = "Verifying identity...";
+  btn.disabled = true; btn.textContent = "Opening Admin Dashboard...";
   try {
     const cred = await signInWithEmailAndPassword(auth, email, pass);
-    if (cred?.user && !cred.user.emailVerified) {
-      await cred.user.reload().catch(() => {});
-      await handleAdminAuthState(cred.user);
+    if (cred?.user) {
+      if (!cred.user.emailVerified) await cred.user.reload().catch(() => {});
+      await runAdminAuthState(cred.user);
     }
   }
   catch (err) { notice($("#msgSignin"), adminError(err), "error"); }
@@ -257,7 +257,8 @@ $("#adminGoogleBtn")?.addEventListener("click", async () => {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   try {
-    await signInWithPopup(auth, provider);
+    const cred = await signInWithPopup(auth, provider);
+    if (cred?.user) await runAdminAuthState(cred.user);
   } catch (err) {
     const inIframe = (() => { try { return window.self !== window.top; } catch { return true; } })();
     if (!inIframe && (err?.code === "auth/popup-blocked" || err?.code === "auth/operation-not-supported-in-this-environment")) {
@@ -342,7 +343,7 @@ $("#adminRefreshVerifyBtn")?.addEventListener("click", async () => {
   try {
     await user.reload();
     await user.getIdToken(true);
-    await handleAdminAuthState(auth.currentUser);
+    await runAdminAuthState(auth.currentUser);
   } catch (err) {
     notice($("#msgSignin"), adminError(err), "error");
   } finally {
@@ -351,9 +352,22 @@ $("#adminRefreshVerifyBtn")?.addEventListener("click", async () => {
 });
 
 let adminAuthSeq = 0;
+let activeAdminAuthRun = null;
 
-async function handleAdminAuthState(user) {
+function runAdminAuthState(user) {
+  const uid = user?.uid || "";
+  if (activeAdminAuthRun && uid && activeAdminAuthRun.uid === uid) {
+    return activeAdminAuthRun.promise;
+  }
   const seq = ++adminAuthSeq;
+  const promise = handleAdminAuthState(user, seq).finally(() => {
+    if (activeAdminAuthRun?.seq === seq) activeAdminAuthRun = null;
+  });
+  activeAdminAuthRun = { seq, uid, promise };
+  return promise;
+}
+
+async function handleAdminAuthState(user, seq = ++adminAuthSeq) {
   try {
     currentUser = user;
     clearTimeout(lockTimer);
@@ -362,6 +376,10 @@ async function handleAdminAuthState(user) {
     $("#msgSignin").hidden = true;
     $("#msgCode").hidden = true;
     if (!user) return showView("signin");
+    if (!user.emailVerified) {
+      await user.reload().catch(() => {});
+      if (seq !== adminAuthSeq) return;
+    }
     const res = await user.getIdTokenResult();
     if (seq !== adminAuthSeq) return;
     const isClaimedAdmin = res.claims.superAdmin === true || res.claims.admin === true;
@@ -401,7 +419,7 @@ async function handleAdminAuthState(user) {
   }
 }
 
-onAuthStateChanged(auth, handleAdminAuthState, err => {
+onAuthStateChanged(auth, user => { runAdminAuthState(user); }, err => {
   notice($("#msgSignin"), adminError(err), "error");
   showView("signin");
 });
