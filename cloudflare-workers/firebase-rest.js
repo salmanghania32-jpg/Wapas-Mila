@@ -255,7 +255,8 @@ async function responseJson(response, operation) {
 export class FirebaseRestAdapter {
   constructor(env, fetchImpl = globalThis.fetch, now = () => Date.now()) {
     this.env = env || {};
-    this.fetch = fetchImpl;
+    const impl = typeof fetchImpl === "function" ? fetchImpl : globalThis.fetch;
+    this.fetch = (...args) => impl(...args);
     this.now = now;
     this.projectId = String(this.env.FIREBASE_PROJECT_ID || "").trim();
     this.jwks = null;

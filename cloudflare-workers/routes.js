@@ -2216,7 +2216,9 @@ async function sendEmail(db, env, message) {
   const apiKey = String(env.EMAIL_API_KEY || "").trim();
   const from = String(env.EMAIL_FROM || "").trim();
   if (!apiKey || !from) return { ok: false, code: "NOT_CONFIGURED", retryable: true };
-  const doFetch = typeof db.fetch === "function" ? db.fetch.bind(db) : globalThis.fetch.bind(globalThis);
+  const doFetch = typeof db.fetch === "function"
+    ? (...args) => db.fetch(...args)
+    : (...args) => globalThis.fetch(...args);
   let response;
   try {
     response = await doFetch(String(env.EMAIL_API_URL || "https://api.resend.com/emails"), {

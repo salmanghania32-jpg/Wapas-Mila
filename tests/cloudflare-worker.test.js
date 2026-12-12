@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apiRouteInventory, handleRequest } from "../cloudflare-workers/app.js";
+import { FirebaseRestAdapter } from "../cloudflare-workers/firebase-rest.js";
 import worker from "../cloudflare-workers/index.js";
 
 test("Worker serves the root page from the static index asset", async () => {
@@ -133,4 +134,23 @@ test("Worker falls back to ephemeral in-memory rate limiting when RATE_LIMIT_HMA
   assert.equal(unlockRes.status, 503);
   const unlockBody = await unlockRes.json();
   assert.match(unlockBody.error, /FIREBASE_SERVICE_ACCOUNT_JSON/);
+});
+
+test("FirebaseRestAdapter invokes fetch without binding `this` to the adapter (Cloudflare Workers compatibility)", async () => {
+  const strictFetch = function () {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError("Illegal invocation");
+    }
+    return Promise.resolve(new Response(JSON.stringify({ keys: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    }));
+  };
+  const adapter = new FirebaseRestAdapter({ FIREBASE_PROJECT_ID: "wapas-mila" }, strictFetch);
+  const fakeHeader = Buffer.from(JSON.stringify({ alg: "RS256", kid: "missing-kid" })).toString("base64url");
+  const fakePayload = Buffer.from(JSON.stringify({ sub: "u1" })).toString("base64url");
+  await assert.rejects(
+    () => adapter.verifyIdToken(`${fakeHeader}.${fakePayload}.sig`, { checkRevoked: false }),
+    err => err.message === "Firebase ID token signing key was not found."
+  );
 });
