@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+Disallow: /wm-ops-7x9k.html
+Disallow: /admin
+Disallow: /admin.html
+Disallow: /admin-portal
+Disallow: /staff-portal
+Disallow: /workspace.html
+Disallow: /pending.html
+Disallow: /profile.html
+Disallow: /chat.html
+Disallow: /certificate.html
+
+Sitemap: https://wapas-mila.salmanghania32.workers.dev/sitemap.xml
