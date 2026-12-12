@@ -612,6 +612,8 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
     const update = { updatedAt: FieldValue.serverTimestamp() };
     if (typeof b.registrationOpen === "boolean") update.registrationOpen = b.registrationOpen;
     if (typeof b.maintenanceMode === "boolean") update.maintenanceMode = b.maintenanceMode;
+    if (typeof b.autoApproveUsers === "boolean") update.autoApproveUsers = b.autoApproveUsers;
+    if (typeof b.autoApprovePosts === "boolean") update.autoApprovePosts = b.autoApprovePosts;
     if (typeof b.announcement === "string") update.announcement = b.announcement.slice(0, 200);
     if (b.countries && typeof b.countries === "object") {
       const countries = {};
@@ -622,7 +624,12 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
       update.countries = countries;
     }
     await adminDb.doc("website_settings/public").set(update, { merge: true });
-    await writeLog(req.admin, "SETTINGS_CHANGED", "settings", "public", JSON.stringify({ registrationOpen: update.registrationOpen, countries: update.countries }).slice(0, 280));
+    await writeLog(req.admin, "SETTINGS_CHANGED", "settings", "public", JSON.stringify({
+      registrationOpen: update.registrationOpen,
+      autoApproveUsers: update.autoApproveUsers,
+      autoApprovePosts: update.autoApprovePosts,
+      countries: update.countries
+    }).slice(0, 280));
     res.json({ ok: true });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not save settings." }); }
 });
@@ -1184,11 +1191,14 @@ app.post("/api/posts", requireApproved, async (req, res) => {
     if (contactViolation(publicText) || suspiciousContent(publicText)) {
       return res.status(400).json({ error: "Private contact details or suspicious content are not allowed in public posts." });
     }
+    const settingsSnap = await adminDb.doc("website_settings/public").get().catch(() => null);
+    const autoApprovePosts = Boolean(settingsSnap?.exists && settingsSnap.data()?.autoApprovePosts === true);
     const now = Timestamp.now();
     const ref = adminDb.collection("lost_found_posts").doc();
+    const expiryDate = autoApprovePosts ? Timestamp.fromMillis(now.toMillis() + 14 * 24 * 60 * 60 * 1000) : null;
     const publicPost = {
       postType: b.postType,
-      status: "PENDING",
+      status: autoApprovePosts ? "APPROVED" : "PENDING",
       title, description, category,
       brand, color,
       cityName: city, province, country: "Pakistan",
@@ -1197,7 +1207,8 @@ app.post("/api/posts", requireApproved, async (req, res) => {
       eventDate,
       ownerId: req.member.uid,
       createdAt: now, updatedAt: now,
-      photoCount
+      photoCount,
+      ...(autoApprovePosts ? { publishedAt: now, expiryDate, expiryReminderSent: false, autoApproved: true } : {})
     };
     await ref.set(publicPost);
     await adminDb.doc("lost_found_private/" + ref.id).set({
@@ -1207,7 +1218,18 @@ app.post("/api/posts", requireApproved, async (req, res) => {
       adminNotes: "",
       createdAt: now
     });
-    res.status(201).json({ ok: true, id: ref.id, status: "PENDING" });
+    if (autoApprovePosts) {
+      Promise.allSettled([
+        createNotificationOnce("post_" + deterministicId(ref.id + "|APPROVED|" + now.toMillis()), {
+          uid: req.member.uid, type: "POST_APPROVED", postId: ref.id,
+          title: "Post published live", message: `${title} is now visible across Wapas Mila for 14 days.`,
+          read: false, createdAt: now
+        }),
+        notifyPostMatches(ref.id, publicPost),
+        writeLog({ uid: req.member.uid, email: req.member.email || "member" }, "POST_AUTO_APPROVED", "lost_found_post", ref.id, title)
+      ]).catch(() => {});
+    }
+    res.status(201).json({ ok: true, id: ref.id, status: publicPost.status });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not submit the post." }); }
 });
 
@@ -1230,7 +1252,7 @@ app.post("/api/posts/:id/upload-url", requireApproved, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const snap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
-    if (!snap.exists || snap.data().ownerId !== req.member.uid || snap.data().status !== "PENDING") {
+    if (!snap.exists || snap.data().ownerId !== req.member.uid || !["PENDING", "APPROVED"].includes(snap.data().status)) {
       return res.status(404).json({ error: "Post not found." });
     }
     const contentType = String(req.body?.contentType || "");
@@ -2661,6 +2683,7 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
       }
     }
 
+    const autoApproveUsers = Boolean(publicSettings?.autoApproveUsers === true);
     const userDoc = {
       uid,
       fullName,
@@ -2671,10 +2694,16 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
       cityId: selectedCityId,
       cityName: String(city.name || "").trim(),
       role: "user",
-      status: "PENDING",
+      status: autoApproveUsers ? "APPROVED" : "PENDING",
       provider,
       profilePhotoPath: photoPath,
-      createdAt: FieldValue.serverTimestamp()
+      createdAt: FieldValue.serverTimestamp(),
+      ...(autoApproveUsers ? {
+        statusUpdatedAt: FieldValue.serverTimestamp(),
+        statusUpdatedBy: "AUTO_APPROVE",
+        autoApproved: true,
+        warningCount: 0
+      } : {})
     };
 
     const txResult = await adminDb.runTransaction(async tx => {
@@ -2695,6 +2724,7 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
       tx.set(cardRef, {
         uid,
         displayName: fullName,
+        ...(autoApproveUsers && userDoc.cityName ? { cityName: userDoc.cityName } : {}),
         photoPath,
         createdAt: FieldValue.serverTimestamp()
       });
@@ -2706,6 +2736,12 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     }
     if (txResult.alreadyExists) {
       return res.json({ ok: true, alreadyExists: true, profile: txResult.profile });
+    }
+    if (autoApproveUsers) {
+      Promise.allSettled([
+        afterApprovalExpress(uid, userDoc),
+        writeLog({ uid, email }, "USER_AUTO_APPROVED", "user", uid, `${fullName} <${email}>: auto-approved`)
+      ]).catch(() => {});
     }
     res.status(201).json({
       ok: true,

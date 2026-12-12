@@ -720,4 +720,219 @@ test("profile photo fallback stores, serves, and deletes validated JPEG avatars 
   assert.equal(missingAfterDel.status, 404);
 });
 
+test("admin auto-approve settings control user registration and post publishing while keeping safety filters active", async () => {
+  const env = {};
+  const adapter = new MemoryAdapter(env);
+  const settingsState = {
+    registrationOpen: true,
+    maintenanceMode: false,
+    autoApproveUsers: false,
+    autoApprovePosts: false,
+    countries: { Pakistan: true },
+    announcement: ""
+  };
+  const createdPosts = new Map();
+  const baseGetDoc = adapter.getDocument.bind(adapter);
+  adapter.verifyIdToken = async token => {
+    if (token === "Bearer admin-token" || token === "admin-token") return owner;
+    if (token === "Bearer member-token" || token === "member-token") return member;
+    if (token === "Bearer signup-token" || token === "signup-token") {
+      return { uid: "fresh-user-1", email: "fresh@example.test", email_verified: true };
+    }
+    throw new Error("invalid token");
+  };
+  adapter.getDocument = async path => {
+    if (path === "website_settings/public") return document(path, settingsState);
+    if (path === "users/fresh-user-1") return null;
+    if (path === "phones/923001234567" || path === "phones/923009876543") return null;
+    if (path === "cities/lahore") return document(path, { name: "Lahore", province: "Punjab", country: "Pakistan", enabled: true });
+    if (createdPosts.has(path)) return document(path, createdPosts.get(path));
+    return baseGetDoc(path);
+  };
+  adapter.setDocument = async (path, fields, options) => {
+    adapter.writes.push(["set", path, fields, options]);
+    if (path === "website_settings/public") {
+      Object.assign(settingsState, fields);
+    }
+    if (path.startsWith("lost_found_posts/")) {
+      createdPosts.set(path, fields);
+    }
+  };
+  adapter.addDocument = async (col, fields) => {
+    adapter.writes.push(["add", col, fields]);
+    if (col === "lost_found_posts") {
+      const id = `auto-post-${createdPosts.size + 1}`;
+      createdPosts.set(`lost_found_posts/${id}`, fields);
+      return id;
+    }
+    return "created-document";
+  };
 
+  // Non-admin cannot change auto-approve toggles
+  const nonAdminSettings = await handleRequest(
+    new Request("https://worker.test/api/admin/settings", {
+      method: "PUT",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({ autoApproveUsers: true, autoApprovePosts: true })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(nonAdminSettings.status, 403);
+
+  // Admin switches both auto-approve toggles ON
+  const enableRes = await handleRequest(
+    new Request("https://worker.test/api/admin/settings", {
+      method: "PUT",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        registrationOpen: true,
+        maintenanceMode: false,
+        autoApproveUsers: true,
+        autoApprovePosts: true,
+        countries: { Pakistan: true },
+        announcement: ""
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(enableRes.status, 200);
+  assert.equal(settingsState.autoApproveUsers, true);
+  assert.equal(settingsState.autoApprovePosts, true);
+
+  // User signup auto-approves immediately when autoApproveUsers is ON
+  const autoUserRes = await handleRequest(
+    new Request("https://worker.test/api/account/register", {
+      method: "POST",
+      headers: { authorization: "Bearer signup-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Ayesha Khan",
+        mobile: "03001234567",
+        cityId: "lahore",
+        provider: "password",
+        photoPath: "profile-photos/fresh-user-1/avatar.jpg"
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(autoUserRes.status, 201);
+  const autoUserBody = await autoUserRes.json();
+  assert.equal(autoUserBody.profile?.status, "APPROVED");
+  assert.equal(autoUserBody.profile?.autoApproved, true);
+
+  // Post creation auto-approves when autoApprovePosts is ON & allows photo upload
+  const autoPostRes = await handleRequest(
+    new Request("https://worker.test/api/posts", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        postType: "FOUND",
+        category: "Wallet",
+        title: "Found black leather wallet",
+        description: "Found near Liberty Market gate.",
+        cityName: "Lahore",
+        province: "Punjab",
+        approximateLocation: "Liberty Market Lahore",
+        eventDate: new Date().toISOString().slice(0, 10),
+        photoCount: 1
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(autoPostRes.status, 201);
+  const autoPostBody = await autoPostRes.json();
+  assert.equal(autoPostBody.status, "APPROVED");
+
+  const uploadUrlRes = await handleRequest(
+    new Request(`https://worker.test/api/posts/${autoPostBody.id}/upload-url`, {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({ contentType: "image/jpeg", index: 0 })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(uploadUrlRes.status, 200);
+
+  // Safety filter STILL blocks phone numbers / external links even when autoApprovePosts is ON
+  const unsafePostRes = await handleRequest(
+    new Request("https://worker.test/api/posts", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        postType: "LOST",
+        category: "Phone",
+        title: "Lost phone call 03001234567",
+        description: "Contact me on WhatsApp 03001234567 immediately.",
+        cityName: "Lahore",
+        province: "Punjab",
+        approximateLocation: "Model Town Lahore",
+        eventDate: new Date().toISOString().slice(0, 10)
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(unsafePostRes.status, 400);
+
+  // Admin switches both auto-approve toggles OFF -> reverts to manual PENDING flow
+  const disableRes = await handleRequest(
+    new Request("https://worker.test/api/admin/settings", {
+      method: "PUT",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        registrationOpen: true,
+        maintenanceMode: false,
+        autoApproveUsers: false,
+        autoApprovePosts: false
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(disableRes.status, 200);
+  assert.equal(settingsState.autoApproveUsers, false);
+  assert.equal(settingsState.autoApprovePosts, false);
+
+  const manualUserRes = await handleRequest(
+    new Request("https://worker.test/api/account/register", {
+      method: "POST",
+      headers: { authorization: "Bearer signup-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Bilal Ahmed",
+        mobile: "03009876543",
+        cityId: "lahore",
+        provider: "password",
+        photoPath: "profile-photos/fresh-user-1/avatar.jpg"
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(manualUserRes.status, 201);
+  assert.equal((await manualUserRes.json()).profile?.status, "PENDING");
+
+  const manualPostRes = await handleRequest(
+    new Request("https://worker.test/api/posts", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        postType: "LOST",
+        category: "Keys",
+        title: "Lost Honda bike keys",
+        description: "Lost near Gulberg main boulevard.",
+        cityName: "Lahore",
+        province: "Punjab",
+        approximateLocation: "Gulberg Lahore",
+        eventDate: new Date().toISOString().slice(0, 10)
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(manualPostRes.status, 201);
+  assert.equal((await manualPostRes.json()).status, "PENDING");
+});

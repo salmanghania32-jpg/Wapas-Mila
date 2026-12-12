@@ -34,7 +34,8 @@ const SECTIONS = {
 const BROWSE = { explore: "", lost: "LOST", found: "FOUND" };
 
 let user = null, profile = null, dash = null, currentSection = "";
-let postsCache = null, activeChat = null, conversations = [], exploreTypeFilter = "", pendingChatToOpen = null;
+let postsCache = null, postsLoadPromise = null, activeChat = null, conversations = [], exploreTypeFilter = "", pendingChatToOpen = null;
+let dashFeedType = "", dashFeedLimit = 12;
 let chatUnsubs = [], notifUnsub = null, listTimer = null, chatDoc = null;
 const photoUrls = new Map();
 
@@ -639,6 +640,138 @@ function renderDashboard() {
   }) : [el("li", {}, empty("No conversations yet."))]));
 
   loadSmartMatches();
+  loadDashboardFeed();
+}
+
+async function ensurePublicPosts(force = false) {
+  if (!force && Array.isArray(postsCache)) return postsCache;
+  if (!force && postsLoadPromise) return postsLoadPromise;
+  postsLoadPromise = apiJson("/public/posts")
+    .then(data => {
+      postsCache = Array.isArray(data?.posts) ? data.posts : [];
+      syncBrowseFilterOptions();
+      syncDashFeedFilterOptions();
+      return postsCache;
+    })
+    .finally(() => {
+      postsLoadPromise = null;
+    });
+  return postsLoadPromise;
+}
+
+function syncBrowseFilterOptions() {
+  if (!Array.isArray(postsCache)) return;
+  const pendingCategory = $("#browseCategory")?.dataset.pending || "";
+  const categories = [...new Set([...postsCache.map(post => post.category).filter(Boolean), ...(pendingCategory ? [pendingCategory] : [])])].sort();
+  const cities = [...new Set(postsCache.map(post => post.cityName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const prevCity = $("#cityFilter")?.value || "";
+  const prevCat = $("#browseCategory")?.value || "";
+  if ($("#cityFilter")) {
+    $("#cityFilter").replaceChildren(el("option", { value: "", text: "All cities" }), ...cities.map(c => el("option", { value: c, text: c })));
+    if (prevCity && cities.includes(prevCity)) $("#cityFilter").value = prevCity;
+  }
+  if ($("#browseCategory")) {
+    $("#browseCategory").replaceChildren(el("option", { value: "", text: "All categories" }), ...categories.map(c => el("option", { value: c, text: c })));
+    if (pendingCategory) {
+      $("#browseCategory").value = pendingCategory;
+      delete $("#browseCategory").dataset.pending;
+    } else if (prevCat && categories.includes(prevCat)) {
+      $("#browseCategory").value = prevCat;
+    }
+  }
+}
+
+function syncDashFeedFilterOptions() {
+  if (!Array.isArray(postsCache)) return;
+  const categories = [...new Set(postsCache.map(post => post.category).filter(Boolean))].sort();
+  const cities = [...new Set(postsCache.map(post => post.cityName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const citySel = $("#dashFeedCity");
+  const catSel = $("#dashFeedCategory");
+  if (citySel) {
+    const prev = citySel.value || "";
+    citySel.replaceChildren(el("option", { value: "", text: "All cities" }), ...cities.map(c => el("option", { value: c, text: c })));
+    if (prev && cities.includes(prev)) citySel.value = prev;
+  }
+  if (catSel) {
+    const prev = catSel.value || "";
+    catSel.replaceChildren(el("option", { value: "", text: "All categories" }), ...categories.map(c => el("option", { value: c, text: c })));
+    if (prev && categories.includes(prev)) catSel.value = prev;
+  }
+}
+
+function renderDashboardFeed() {
+  const grid = $("#dashFeedGrid");
+  const countEl = $("#dashFeedCount");
+  const foot = $("#dashFeedFoot");
+  const moreBtn = $("#dashFeedMoreBtn");
+  if (!grid || !Array.isArray(postsCache)) return;
+
+  const pillsWrap = $("#dashFeedTypePills");
+  if (pillsWrap) {
+    pillsWrap.querySelectorAll("button[data-feed-type]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String((btn.dataset.feedType || "") === dashFeedType));
+    });
+  }
+
+  const needle = ($("#dashFeedSearch")?.value || "").trim().toLowerCase();
+  const city = $("#dashFeedCity")?.value || "";
+  const category = $("#dashFeedCategory")?.value || "";
+  const postTs = p => Date.parse(p.publishedAt || p.createdAt || "") || toMs(p.publishedAt) || toMs(p.createdAt);
+
+  const rows = postsCache
+    .filter(post =>
+      (!dashFeedType || post.postType === dashFeedType)
+      && (!city || post.cityName === city)
+      && (!category || post.category === category)
+      && (!needle || [post.title, post.description, post.color, post.category, post.cityName, post.brand, post.approximateLocation]
+        .join(" ").toLowerCase().includes(needle)))
+    .sort((a, b) => postTs(b) - postTs(a));
+
+  if (countEl) countEl.textContent = `${rows.length} post${rows.length === 1 ? "" : "s"}`;
+
+  const visible = rows.slice(0, dashFeedLimit);
+  grid.replaceChildren(...(visible.length ? visible.map(post => {
+    const card = itemCard(post, {
+      href: isPreview ? null : `post.html?id=${encodeURIComponent(post.id)}`,
+      imageNode: publicImage(post),
+      tags: [post.postType]
+    });
+    if (isPreview) {
+      card.style.cursor = "pointer";
+      card.addEventListener("click", () => openPreviewItemModal(post));
+    }
+    return card;
+  }) : [empty("No matching platform posts found.")]));
+
+  if (foot && moreBtn) {
+    const remaining = rows.length - visible.length;
+    foot.hidden = remaining <= 0;
+    if (remaining > 0) {
+      moreBtn.textContent = `Show More (${remaining} more)`;
+    }
+  }
+}
+
+async function loadDashboardFeed(force = false) {
+  const grid = $("#dashFeedGrid");
+  const refreshBtn = $("#dashFeedRefreshBtn");
+  if (!grid) return;
+  if (!postsCache || force) {
+    if (!postsCache) grid.replaceChildren(empty("Loading all platform posts..."));
+    if (refreshBtn) refreshBtn.disabled = true;
+    try {
+      await ensurePublicPosts(force);
+    } catch (error) {
+      grid.replaceChildren(empty(error.message || "Could not load platform posts."));
+      if ($("#dashFeedCount")) $("#dashFeedCount").textContent = "0 posts";
+      if (refreshBtn) refreshBtn.disabled = false;
+      return;
+    }
+    if (refreshBtn) refreshBtn.disabled = false;
+  } else {
+    syncDashFeedFilterOptions();
+  }
+  renderDashboardFeed();
 }
 
 function localAnalyzeQuery(rawQuery, requestedType = "") {
@@ -982,17 +1115,10 @@ async function renderBrowse(key) {
   const grid = $("#browseGrid");
   if (!postsCache) {
     grid.replaceChildren(empty("Loading items..."));
-    try { postsCache = (await apiJson("/public/posts")).posts; }
+    try { await ensurePublicPosts(false); }
     catch (error) { grid.replaceChildren(empty(error.message)); return; }
-    const pendingCategory = $("#browseCategory")?.dataset.pending || "";
-    const categories = [...new Set([...postsCache.map(post => post.category).filter(Boolean), ...(pendingCategory ? [pendingCategory] : [])])].sort();
-    const cities = [...new Set(postsCache.map(post => post.cityName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    $("#cityFilter").replaceChildren(el("option", { value: "", text: "All cities" }), ...cities.map(c => el("option", { value: c, text: c })));
-    $("#browseCategory").replaceChildren(el("option", { value: "", text: "All categories" }), ...categories.map(c => el("option", { value: c, text: c })));
-    if (pendingCategory) {
-      $("#browseCategory").value = pendingCategory;
-      delete $("#browseCategory").dataset.pending;
-    }
+  } else {
+    syncBrowseFilterOptions();
   }
   const needle = $("#browseQuery").value.trim().toLowerCase();
   const category = $("#browseCategory").value, city = $("#cityFilter").value;
@@ -1561,12 +1687,20 @@ $("#editPostForm")?.addEventListener("submit", async event => {
           }));
         }
         $("#editPostDialog").close();
-        flash(files.length
-          ? `Post submitted with ${files.length} photo(s) and waiting for Admin approval.`
-          : "Post submitted without photos and waiting for Admin approval.");
+        const isAutoApproved = created?.status === "APPROVED";
+        if (isAutoApproved) {
+          flash(files.length
+            ? `Post published live across Wapas Mila with ${files.length} photo(s)!`
+            : "Post published live across Wapas Mila!");
+        } else {
+          flash(files.length
+            ? `Post submitted with ${files.length} photo(s) and waiting for Admin approval.`
+            : "Post submitted without photos and waiting for Admin approval.");
+        }
       }
       postsCache = null;
       await loadDashboard();
+      loadDashboardFeed(true);
       if (currentSection !== "posts") location.hash = "#posts";
       else renderPosts();
       return;
@@ -1930,6 +2064,27 @@ $("#browseResetBtn")?.addEventListener("click", () => {
   $("#cityFilter").value = "";
   if ($("#browseSort")) $("#browseSort").value = "newest";
   renderBrowse(currentSection in BROWSE ? currentSection : "explore");
+});
+$("#dashFeedTypePills")?.addEventListener("click", event => {
+  const btn = event.target.closest("button[data-feed-type]");
+  if (!btn) return;
+  dashFeedType = btn.dataset.feedType || "";
+  dashFeedLimit = 12;
+  renderDashboardFeed();
+});
+for (const id of ["dashFeedSearch", "dashFeedCity", "dashFeedCategory"]) {
+  $(`#${id}`)?.addEventListener("input", () => {
+    dashFeedLimit = 12;
+    renderDashboardFeed();
+  });
+}
+$("#dashFeedRefreshBtn")?.addEventListener("click", () => {
+  dashFeedLimit = 12;
+  loadDashboardFeed(true);
+});
+$("#dashFeedMoreBtn")?.addEventListener("click", () => {
+  dashFeedLimit += 12;
+  renderDashboardFeed();
 });
 window.addEventListener("hashchange", () => { stopChat(); activeChat = null; $("#chatBox").style.display = "none"; $("#chatEmpty").hidden = false; route(); });
 

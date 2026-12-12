@@ -2373,5 +2373,121 @@ html[lang="ur"] body.admin .sidebar button.tab{
   text-align:right;
 }
 
+/* Admin Auto-Approve ON/OFF Switches */
+body.admin .admin-auto-approve-box{
+  margin:16px 0 8px;
+  padding:14px 16px;
+  background:#F6FBF7;
+  border:1px solid #CFE3D5;
+  border-radius:12px;
+  display:grid;
+  gap:10px;
+}
+body.admin .admin-auto-approve-head{
+  display:grid;
+  gap:2px;
+}
+body.admin .admin-auto-approve-head h3{
+  margin:0;
+  font-size:.98rem;
+  font-weight:800;
+  color:var(--deep);
+}
+body.admin .admin-auto-approve-head .hint{
+  margin:0;
+  font-size:.82rem;
+}
+body.admin .admin-switch-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  padding:12px 14px;
+  background:#FFFFFF;
+  border:1px solid #DCE7DF;
+  border-radius:10px;
+  cursor:pointer;
+  transition:border-color .15s ease, background .15s ease;
+}
+body.admin .admin-switch-row:hover{
+  border-color:#9ED0AE;
+}
+body.admin .admin-switch-copy{
+  display:grid;
+  gap:3px;
+  min-width:0;
+}
+body.admin .admin-switch-copy strong{
+  font-size:.92rem;
+  color:var(--deep);
+}
+body.admin .admin-switch-copy small{
+  font-size:.79rem;
+  line-height:1.4;
+  color:var(--muted);
+}
+body.admin .admin-switch-control{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  flex-shrink:0;
+}
+body.admin .admin-switch-input{
+  position:absolute;
+  opacity:0;
+  width:46px;
+  height:26px;
+  right:0;
+  margin:0;
+  cursor:pointer;
+}
+body.admin .admin-switch-pill{
+  min-width:34px;
+  text-align:center;
+  padding:2px 7px;
+  border-radius:6px;
+  font-size:.72rem;
+  font-weight:800;
+  letter-spacing:.04em;
+  background:#E5ECE7;
+  color:#41584A;
+}
+body.admin .admin-switch-pill.is-on{
+  background:#DCFCE7;
+  color:#14532D;
+}
+body.admin .admin-switch-track{
+  position:relative;
+  width:46px;
+  height:26px;
+  border-radius:999px;
+  background:#CBD5CE;
+  transition:background .18s ease;
+}
+body.admin .admin-switch-track::after{
+  content:"";
+  position:absolute;
+  top:3px;
+  left:3px;
+  width:20px;
+  height:20px;
+  border-radius:50%;
+  background:#FFFFFF;
+  box-shadow:0 1px 3px rgba(0,0,0,.22);
+  transition:transform .18s ease;
+}
+body.admin .admin-switch-input:checked + .admin-switch-track{
+  background:#15803D;
+}
+body.admin .admin-switch-input:checked + .admin-switch-track::after{
+  transform:translateX(20px);
+}
+body.admin .admin-switch-input:focus-visible + .admin-switch-track{
+  outline:2px solid #15803D;
+  outline-offset:2px;
+}
+
+
 
 

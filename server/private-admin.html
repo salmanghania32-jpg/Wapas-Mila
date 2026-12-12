@@ -448,9 +448,39 @@
     <!-- 16. Website Management -->
     <section id="tab-website" hidden>
       <h2>Website Management</h2>
-      <div class="card" style="max-width:560px">
+      <div class="card" style="max-width:640px">
         <div class="toggle-row"><input type="checkbox" id="setReg"><label for="setReg"><strong>New registrations open</strong></label></div>
         <div class="toggle-row"><input type="checkbox" id="setMaintenance"><label for="setMaintenance"><strong>Maintenance mode</strong></label></div>
+
+        <div class="admin-auto-approve-box">
+          <div class="admin-auto-approve-head">
+            <h3>Auto-Approve Controls</h3>
+            <span class="hint">Switch instant approval ON or OFF anytime for users and Lost &amp; Found posts.</span>
+          </div>
+          <label class="admin-switch-row" for="setAutoApproveUsers">
+            <span class="admin-switch-copy">
+              <strong>Auto-approve new user registrations</strong>
+              <small>When ON, new accounts with a valid Pakistani mobile and profile photo activate right away (email verification still applies). Turn OFF for manual Admin review.</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="autoUsersStateBadge">OFF</span>
+              <input type="checkbox" id="setAutoApproveUsers" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <label class="admin-switch-row" for="setAutoApprovePosts">
+            <span class="admin-switch-copy">
+              <strong>Auto-approve new Lost &amp; Found posts</strong>
+              <small>When ON, new posts publish live right away while keeping phone, CNIC, external link, and scam filters active. Turn OFF for manual Admin moderation.</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="autoPostsStateBadge">OFF</span>
+              <input type="checkbox" id="setAutoApprovePosts" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
+
         <h3 style="margin:16px 0 4px">Country availability</h3>
         <div id="countryList"></div>
         <div class="toolbar" style="margin-top:10px"><input id="newCountry" placeholder="Add country name"><button class="btn btn-outline btn-sm" id="addCountry" type="button">Add</button></div>

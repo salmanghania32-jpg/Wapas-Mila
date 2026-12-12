@@ -1353,10 +1353,12 @@ async function initSignup() {
         cityName: city.name
       };
       busy(submit, true, "Creating your account...");
+      let signedUser = user || null;
+      let createdProfile = null;
       if (completing) {
         const photoPath = await A.uploadProfilePhoto(user, photoFile);
         try {
-          await A.createProfile(user, data, user.providerData[0]?.providerId === "google.com" ? "google" : "password", photoPath);
+          createdProfile = await A.createProfile(user, data, user.providerData[0]?.providerId === "google.com" ? "google" : "password", photoPath);
         } catch (error) {
           await A.deleteProfilePhoto(user.uid).catch(() => {
             console.warn("[Wapas Mila] Could not clean up an incomplete profile photo upload.");
@@ -1364,11 +1366,24 @@ async function initSignup() {
           throw error;
         }
       } else {
-        await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
+        signedUser = await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
+        createdProfile = signedUser ? A.peekProfileHint(signedUser.uid) : null;
       }
-      notice(msg, "Account created! Opening your Pending Approval page...", "success");
-      submit.textContent = "Opening Pending Page...";
-      location.replace("pending.html");
+      if (createdProfile?.status === "APPROVED") {
+        if (signedUser?.emailVerified) {
+          notice(msg, "Account created & approved! Opening your workspace...", "success");
+          submit.textContent = "Opening Workspace...";
+          location.replace("workspace.html");
+        } else {
+          notice(msg, "Account approved! Please verify your email to open your workspace...", "success");
+          submit.textContent = "Opening Verification...";
+          location.replace("profile.html");
+        }
+      } else {
+        notice(msg, "Account created! Opening your Pending Approval page...", "success");
+        submit.textContent = "Opening Pending Page...";
+        location.replace("pending.html");
+      }
     } catch (err) {
       notice(msg, A.friendlyError(err), "error");
       busy(submit, false);

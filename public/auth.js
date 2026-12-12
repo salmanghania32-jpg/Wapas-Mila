@@ -328,14 +328,14 @@ export async function deleteProfilePhoto(uid) {
   return photos.deleteProfilePhoto(uid);
 }
 
-// ---------- profile creation (status is always PENDING; rules enforce it) ----------
+// ---------- profile creation (server enforces PENDING or auto-approve policy) ----------
 export async function createProfile(user, data, provider, photoPath) {
   if (photoPath !== `profile-photos/${user.uid}/avatar.jpg`) {
     throw new Error("A valid profile photo is required.");
   }
   const tokenResult = await user.getIdTokenResult().catch(() => null);
   const authEmail = String(tokenResult?.claims?.email || user.email || "").trim();
-  const userDoc = {
+  const baseUserDoc = {
     uid: user.uid,
     fullName: data.fullName,
     email: authEmail,
@@ -347,7 +347,56 @@ export async function createProfile(user, data, provider, photoPath) {
     role: "user",
     status: "PENDING",
     provider,
-    profilePhotoPath: photoPath,
+    profilePhotoPath: photoPath
+  };
+
+  let shouldFallback = false;
+  let apiRejected = false;
+  try {
+    const token = await user.getIdToken();
+    const regRes = await withTimeout(
+      fetch(`${API_BASE}/api/account/register`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          fullName: data.fullName,
+          mobile: data.mobile,
+          cityId: data.cityId,
+          provider,
+          photoPath
+        })
+      }),
+      12000,
+      "Saving your profile took too long. Please check your connection and try again."
+    );
+    const regData = await regRes.json().catch(() => ({}));
+    if (regRes.ok) {
+      const savedProfile = regData.profile || { ...baseUserDoc, createdAt: { toMillis: () => Date.now() } };
+      saveProfileHint(user.uid, savedProfile);
+      return savedProfile;
+    }
+    if (regRes.status >= 400 && regRes.status < 500 && regRes.status !== 404) {
+      apiRejected = true;
+      throw new Error(regData.error || "Could not save your account details. Please try again.");
+    }
+    shouldFallback = true;
+  } catch (apiErr) {
+    if (apiRejected) throw apiErr;
+    shouldFallback = true;
+  }
+
+  if (!shouldFallback) return null;
+
+  const settingsSnap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 5000, "").catch(() => null);
+  if (settingsSnap?.exists() && settingsSnap.data()?.autoApproveUsers === true) {
+    throw new Error("Could not reach the registration server to activate your account. Please try again.");
+  }
+
+  const userDoc = {
+    ...baseUserDoc,
     createdAt: serverTimestamp()
   };
   const batch = writeBatch(db);
@@ -365,23 +414,24 @@ export async function createProfile(user, data, provider, photoPath) {
       12000,
       "Saving your profile took too long. Please check your connection and try again."
     );
-    saveProfileHint(user.uid, { ...userDoc, createdAt: { toMillis: () => Date.now() } });
-    return;
+    const localProfile = { ...userDoc, createdAt: { toMillis: () => Date.now() } };
+    saveProfileHint(user.uid, localProfile);
+    return localProfile;
   } catch (err) {
     if (err?.code !== "permission-denied") {
       throw err;
     }
 
-    const [existingUserSnap, settingsSnap, citySnap, avail] = await Promise.all([
+    const [existingUserSnap, citySnap, avail] = await Promise.all([
       withTimeout(getDoc(doc(db, "users", user.uid)), 5000, "").catch(() => null),
-      withTimeout(getDoc(doc(db, "website_settings", "public")), 5000, "").catch(() => null),
       withTimeout(getDoc(doc(db, "cities", data.cityId)), 5000, "").catch(() => null),
       checkRegistrationAvailability({ mobile: data.mobile }).catch(() => ({ mobileAvailable: true, serverChecked: false }))
     ]);
 
     if (existingUserSnap?.exists()) {
-      saveProfileHint(user.uid, existingUserSnap.data());
-      return;
+      const existingData = existingUserSnap.data();
+      saveProfileHint(user.uid, existingData);
+      return existingData;
     }
     if (settingsSnap?.exists()) {
       const s = settingsSnap.data() || {};
@@ -403,34 +453,6 @@ export async function createProfile(user, data, provider, photoPath) {
     }
     if (avail?.serverChecked && !avail.mobileAvailable) {
       throw new Error("This mobile number is already registered to another Wapas Mila account. Please use a different number.");
-    }
-
-    if (!settingsSnap || !settingsSnap.exists()) {
-      const token = await user.getIdToken();
-      const regRes = await withTimeout(
-        fetch(`${API_BASE}/api/account/register`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            fullName: data.fullName,
-            mobile: data.mobile,
-            cityId: data.cityId,
-            provider,
-            photoPath
-          })
-        }),
-        10000,
-        "Saving your profile took too long. Please check your connection and try again."
-      );
-      const regData = await regRes.json().catch(() => ({}));
-      if (!regRes.ok) {
-        throw new Error(regData.error || "Could not save your account details. Please try again.");
-      }
-      saveProfileHint(user.uid, regData.profile || { ...userDoc, createdAt: { toMillis: () => Date.now() } });
-      return;
     }
 
     throw new Error("This mobile number is already registered to another Wapas Mila account. Please use a different Pakistani mobile number.");

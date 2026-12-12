@@ -475,3 +475,27 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
   font-size:.75rem;font-weight:700;letter-spacing:.01em;white-space:nowrap;
 }
 .ws-loc-refresh-wrap{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%}
+
+/* ---------- All Platform Posts Live Feed on Dashboard ---------- */
+.ws-live-feed-card{display:grid;gap:14px}
+.ws-feed-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.ws-feed-head h2{margin:0}
+.ws-feed-head .ws-sub{margin:3px 0 0;font-size:.88rem}
+.ws-feed-head-right{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ws-feed-count{
+  display:inline-flex;align-items:center;min-height:32px;padding:0 11px;border-radius:9px;
+  background:var(--gl);border:1px solid #BCEAD0;color:var(--gd);
+  font-family:var(--font-mono);font-size:.78rem;font-weight:700;font-variant-numeric:tabular-nums;
+}
+.ws-feed-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.ws-feed-tabs{margin:0}
+.ws-feed-filters{margin:0;flex:1 1 360px}
+.ws-feed-filters input{flex:1 1 190px;min-width:150px}
+.ws-feed-filters select{min-width:130px}
+.ws-feed-foot{display:flex;justify-content:center;padding-top:4px}
+@media (max-width:600px){
+  .ws-feed-filters{display:grid;grid-template-columns:1fr}
+  .ws-feed-filters input,.ws-feed-filters select{width:100%}
+  .ws-feed-head-right{width:100%}
+}
+

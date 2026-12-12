@@ -1303,10 +1303,43 @@ $("#cSave").addEventListener("click", async () => {
 
 // ---------- settings ----------
 let countryMap = {};
+function syncAutoApproveBadges() {
+  const usersOn = $("#setAutoApproveUsers")?.checked === true;
+  const postsOn = $("#setAutoApprovePosts")?.checked === true;
+  const uBadge = $("#autoUsersStateBadge");
+  const pBadge = $("#autoPostsStateBadge");
+  if (uBadge) {
+    uBadge.textContent = usersOn ? "ON" : "OFF";
+    uBadge.classList.toggle("is-on", usersOn);
+  }
+  if (pBadge) {
+    pBadge.textContent = postsOn ? "ON" : "OFF";
+    pBadge.classList.toggle("is-on", postsOn);
+  }
+}
+function collectWebsiteSettingsPayload() {
+  return {
+    registrationOpen: $("#setReg").checked,
+    maintenanceMode: $("#setMaintenance").checked,
+    autoApproveUsers: $("#setAutoApproveUsers")?.checked === true,
+    autoApprovePosts: $("#setAutoApprovePosts")?.checked === true,
+    countries: countryMap,
+    announcement: $("#setNote").value
+  };
+}
+async function persistWebsiteSettings(successToast = "Settings saved") {
+  await api("/settings", "PUT", collectWebsiteSettingsPayload());
+  syncAutoApproveBadges();
+  toast(successToast);
+  loadLogs();
+}
 async function loadSettings() {
   const s = (await getDoc(doc(db, "website_settings", "public"))).data() || {};
   $("#setReg").checked = s.registrationOpen !== false;
   $("#setMaintenance").checked = s.maintenanceMode === true;
+  if ($("#setAutoApproveUsers")) $("#setAutoApproveUsers").checked = s.autoApproveUsers === true;
+  if ($("#setAutoApprovePosts")) $("#setAutoApprovePosts").checked = s.autoApprovePosts === true;
+  syncAutoApproveBadges();
   $("#setNote").value = s.announcement || "";
   countryMap = { ...(s.countries || { [COUNTRY]: true }) };
   renderCountries();
@@ -1324,11 +1357,40 @@ $("#addCountry").addEventListener("click", () => {
   if (n.length < 2) return;
   countryMap[n] = false; $("#newCountry").value = ""; renderCountries();
 });
+["#setAutoApproveUsers", "#setAutoApprovePosts"].forEach(sel => {
+  $(sel)?.addEventListener("change", async () => {
+    const el = $(sel);
+    const nextState = el.checked;
+    syncAutoApproveBadges();
+    el.disabled = true;
+    try {
+      await persistWebsiteSettings(
+        sel === "#setAutoApproveUsers"
+          ? `User auto-approve turned ${nextState ? "ON" : "OFF"}`
+          : `Post auto-approve turned ${nextState ? "ON" : "OFF"}`
+      );
+    } catch (e) {
+      el.checked = !nextState;
+      syncAutoApproveBadges();
+      toast(e.message, true);
+    } finally {
+      el.disabled = false;
+    }
+  });
+});
 $("#saveSettings").addEventListener("click", async () => {
+  const btn = $("#saveSettings");
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Saving...";
   try {
-    await api("/settings", "PUT", { registrationOpen: $("#setReg").checked, maintenanceMode: $("#setMaintenance").checked, countries: countryMap, announcement: $("#setNote").value });
-    toast("Settings saved"); loadLogs();
-  } catch (e) { toast(e.message, true); }
+    await persistWebsiteSettings("Settings saved");
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
 });
 
 // ---------- my admin account ----------

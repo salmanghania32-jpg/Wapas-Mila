@@ -1035,6 +1035,8 @@ register("PUT", "/api/admin/settings", "admin", async ({ body, admin, db }) => {
     const update = { updatedAt: FirestoreFieldValue.serverTimestamp() };
     if (typeof body.registrationOpen === "boolean") update.registrationOpen = body.registrationOpen;
     if (typeof body.maintenanceMode === "boolean") update.maintenanceMode = body.maintenanceMode;
+    if (typeof body.autoApproveUsers === "boolean") update.autoApproveUsers = body.autoApproveUsers;
+    if (typeof body.autoApprovePosts === "boolean") update.autoApprovePosts = body.autoApprovePosts;
     if (body.announcement !== undefined) update.announcement = String(body.announcement).slice(0, 200);
     if (body.countries && typeof body.countries === "object" && !Array.isArray(body.countries)) {
       const countries = {};
@@ -1047,7 +1049,12 @@ register("PUT", "/api/admin/settings", "admin", async ({ body, admin, db }) => {
     await db.setDocument("website_settings/public", update, { merge: true });
     publicSettingsCache.delete(db);
     await writeLog(db, admin, "SETTINGS_CHANGED", "settings", "public",
-      JSON.stringify({ registrationOpen: update.registrationOpen, countries: update.countries }).slice(0, 280));
+      JSON.stringify({
+        registrationOpen: update.registrationOpen,
+        autoApproveUsers: update.autoApproveUsers,
+        autoApprovePosts: update.autoApprovePosts,
+        countries: update.countries
+      }).slice(0, 280));
     return json({ ok: true });
   } catch (error) {
     cleanError(error, "Website settings update");
@@ -1090,13 +1097,20 @@ register("POST", "/api/posts", "member", async ({ body, member, db }) => {
     if (contentViolation(publicText) || suspiciousContent(publicText)) {
       return apiError("Private contact details or suspicious content are not allowed in public posts.", 400);
     }
+    const publicSettings = await readDocument(db, "website_settings/public").catch(() => null);
+    const autoApprovePosts = Boolean(publicSettings?.autoApprovePosts === true);
     const now = FirestoreTimestamp.now();
-    const id = await db.addDocument("lost_found_posts", {
-      postType: body.postType, status: "PENDING", title, description, category, brand, color,
+    const expiryDate = autoApprovePosts ? FirestoreTimestamp.fromMillis(now.toMillis() + 14 * 24 * 60 * 60 * 1000) : null;
+    const postPayload = {
+      postType: body.postType,
+      status: autoApprovePosts ? "APPROVED" : "PENDING",
+      title, description, category, brand, color,
       cityName: city, province, country: "Pakistan", approximateLocation,
       ...(approxCoordinates ? { approxCoordinates } : {}),
-      eventDate, ownerId: member.uid, createdAt: now, updatedAt: now, photoCount
-    });
+      eventDate, ownerId: member.uid, createdAt: now, updatedAt: now, photoCount,
+      ...(autoApprovePosts ? { publishedAt: now, expiryDate, expiryReminderSent: false, autoApproved: true } : {})
+    };
+    const id = await db.addDocument("lost_found_posts", postPayload);
     await db.setDocument(`lost_found_private/${id}`, {
       ownerId: member.uid,
       exactLocation: text(body.exactLocation, 0, 240) || "",
@@ -1104,7 +1118,23 @@ register("POST", "/api/posts", "member", async ({ body, member, db }) => {
       adminNotes: "",
       createdAt: now
     });
-    return json({ ok: true, id, status: "PENDING" }, 201);
+    if (autoApprovePosts) {
+      const statusId = "post_" + await sha256Hex(`${id}|APPROVED|${now.toMillis()}`);
+      await Promise.allSettled([
+        createNotificationOnce(db, {
+          uid: member.uid,
+          type: "POST_APPROVED",
+          postId: id,
+          title: "Post published live",
+          message: `${title} is now visible across Wapas Mila for 14 days.`,
+          read: false,
+          createdAt: now
+        }, statusId),
+        notifyPostMatches(db, id, postPayload),
+        writeLog(db, { uid: member.uid, email: member.email || "member" }, "POST_AUTO_APPROVED", "lost_found_post", id, title)
+      ]);
+    }
+    return json({ ok: true, id, status: postPayload.status }, 201);
   } catch (error) {
     cleanError(error, "Post creation");
     return apiError("Could not submit the post.");
@@ -1132,7 +1162,7 @@ register("POST", "/api/posts/:id/report", "member", async ({ params, body, membe
 register("POST", "/api/posts/:id/upload-url", "member", async ({ params, body, member, db }) => {
   try {
     const post = await readDocument(db, `lost_found_posts/${params.id}`);
-    if (!post || post.ownerId !== member.uid || post.status !== "PENDING") return apiError("Post not found.", 404);
+    if (!post || post.ownerId !== member.uid || !["PENDING", "APPROVED"].includes(post.status)) return apiError("Post not found.", 404);
     const contentType = String(body.contentType || "");
     if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) {
       return apiError("Only JPG, PNG and WebP photos are allowed.", 400);
@@ -3334,6 +3364,7 @@ register("POST", "/api/account/register", "auth", async ({ authUser, body, db })
       return apiError("This mobile number is already registered to another Wapas Mila account. Please use a different number.", 409);
     }
 
+    const autoApproveUsers = Boolean(publicSettings?.autoApproveUsers === true);
     const userDoc = {
       uid,
       fullName,
@@ -3344,10 +3375,16 @@ register("POST", "/api/account/register", "auth", async ({ authUser, body, db })
       cityId: selectedCityId,
       cityName: String(city.name || "").trim(),
       role: "user",
-      status: "PENDING",
+      status: autoApproveUsers ? "APPROVED" : "PENDING",
       provider,
       profilePhotoPath: photoPath,
-      createdAt: FirestoreFieldValue.serverTimestamp()
+      createdAt: FirestoreFieldValue.serverTimestamp(),
+      ...(autoApproveUsers ? {
+        statusUpdatedAt: FirestoreFieldValue.serverTimestamp(),
+        statusUpdatedBy: "AUTO_APPROVE",
+        autoApproved: true,
+        warningCount: 0
+      } : {})
     };
 
     await db.setDocument(`phones/${mobile}`, { uid, createdAt: FirestoreFieldValue.serverTimestamp() });
@@ -3355,9 +3392,16 @@ register("POST", "/api/account/register", "auth", async ({ authUser, body, db })
     await db.setDocument(`profile_cards/${uid}`, {
       uid,
       displayName: fullName,
+      ...(autoApproveUsers && userDoc.cityName ? { cityName: userDoc.cityName } : {}),
       photoPath,
       createdAt: FirestoreFieldValue.serverTimestamp()
     });
+    if (autoApproveUsers) {
+      await Promise.allSettled([
+        afterApproval(db, db.env, uid, userDoc),
+        writeLog(db, { uid, email }, "USER_AUTO_APPROVED", "user", uid, `${fullName} <${email}>: auto-approved`)
+      ]);
+    }
 
     return json({ ok: true, profile: { ...userDoc, createdAt: Date.now() } }, 201);
   } catch (error) {

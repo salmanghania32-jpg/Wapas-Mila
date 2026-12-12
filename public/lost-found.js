@@ -732,10 +732,14 @@ $("#submitPostForm").addEventListener("submit", async e => {
     if ($("#postProvince") && profile?.province) $("#postProvince").value = profile.province;
     $("#tagPostLocation").disabled = true;
     $("#postLocationStatus").textContent = "Optional. GPS is not used unless you opt in.";
+    const isAutoApproved = out?.status === "APPROVED";
+    const statusText = isAutoApproved
+      ? "Post published live across Wapas Mila!"
+      : "Post submitted and waiting for Admin approval.";
     notice(
       optimizedCount
-        ? `Post submitted and waiting for Admin approval. ${optimizedCount} photo(s) optimized automatically.`
-        : "Post submitted and waiting for Admin approval.",
+        ? `${statusText} ${optimizedCount} photo(s) optimized automatically.`
+        : statusText,
       "success"
     );
     $("#lfMsg")?.scrollIntoView({ behavior: "smooth", block: "center" });

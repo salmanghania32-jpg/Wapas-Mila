@@ -9,12 +9,12 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="workspace.js?v=11">
+<link rel="modulepreload" href="workspace.js?v=12">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=26">
-<link rel="stylesheet" href="workspace.css?v=9">
+<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="workspace.css?v=10">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -171,6 +171,36 @@
             </div>
           </div>
         </div>
+
+        <section class="ws-card ws-live-feed-card" id="dashAllPostsCard" aria-labelledby="dashFeedTitle" style="margin-top:16px">
+          <div class="ws-feed-head">
+            <div>
+              <h2 id="dashFeedTitle">All Platform Posts</h2>
+              <p class="ws-sub">Live feed of approved Lost &amp; Found posts from across Pakistan</p>
+            </div>
+            <div class="ws-feed-head-right">
+              <span class="ws-feed-count" id="dashFeedCount">Loading...</span>
+              <button class="wbtn ghost small" id="dashFeedRefreshBtn" type="button">Refresh Feed</button>
+              <a class="wbtn ghost small" href="#explore">Full Explore</a>
+            </div>
+          </div>
+          <div class="ws-feed-toolbar">
+            <div class="ws-tabs ws-feed-tabs" id="dashFeedTypePills" role="group" aria-label="Filter platform posts">
+              <button type="button" data-feed-type="" aria-pressed="true">All Posts</button>
+              <button type="button" data-feed-type="LOST" aria-pressed="false">Lost</button>
+              <button type="button" data-feed-type="FOUND" aria-pressed="false">Found</button>
+            </div>
+            <div class="ws-filters ws-feed-filters">
+              <input id="dashFeedSearch" type="search" placeholder="Search all platform posts..." aria-label="Search all platform posts">
+              <select id="dashFeedCity" aria-label="Filter platform posts by city"><option value="">All cities</option></select>
+              <select id="dashFeedCategory" aria-label="Filter platform posts by category"><option value="">All categories</option></select>
+            </div>
+          </div>
+          <div class="ws-gallery" id="dashFeedGrid"></div>
+          <div class="ws-feed-foot" id="dashFeedFoot" hidden>
+            <button class="wbtn ghost small" id="dashFeedMoreBtn" type="button">Show More Posts</button>
+          </div>
+        </section>
       </section>
 
       <section class="ws-section" id="sec-explore" hidden>
@@ -453,6 +483,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=11"></script>
+<script type="module" src="workspace.js?v=12"></script>
 </body>
 </html>
