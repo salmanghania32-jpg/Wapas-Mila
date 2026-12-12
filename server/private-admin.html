@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=14">
+<link rel="modulepreload" href="/admin.js?v=15">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js">
-<link rel="stylesheet" href="/style.css?v=25">
+<link rel="stylesheet" href="/style.css?v=26">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -44,13 +44,8 @@
       </span>
     </div>
 
-    <ol class="admin-gate-steps" aria-label="Authentication steps">
-      <li class="is-active"><span class="step-num">1</span><span>Identity</span></li>
-      <li><span class="step-num">2</span><span>Verification</span></li>
-    </ol>
-
     <h1>Private Operations Portal</h1>
-    <p class="sub">Authorized administrative personnel only. All sessions are audited and time-limited.</p>
+    <p class="sub">Authorized administrative personnel only. Sign in with your operator email and password or Google Workspace to open the console.</p>
     <div id="msgSignin" class="alert" hidden></div>
 
     <button class="btn btn-google btn-block" id="adminGoogleBtn" type="button" style="margin-bottom:14px">
@@ -64,7 +59,7 @@
         <div class="field-label-row"><label for="aPass">Password</label><button class="linklike" id="adminForgotLink" type="button">Reset credentials</button></div>
         <div class="password-control"><input id="aPass" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" id="adminPassToggle" type="button" aria-label="Show password">Show</button></div>
       </div>
-      <button class="btn btn-block admin-gate-submit" id="aLoginBtn" type="submit">Continue to Verification <span aria-hidden="true">→</span></button>
+      <button class="btn btn-block admin-gate-submit" id="aLoginBtn" type="submit">Sign in to Admin Dashboard <span aria-hidden="true">→</span></button>
     </form>
     <div id="adminForgotBox" hidden class="forgot-panel">
       <div class="field"><label for="adminResetEmail">Operator Email</label><input id="adminResetEmail" type="email" autocomplete="email" placeholder="operator@domain.com"></div>
@@ -586,6 +581,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=14"></script>
+<script type="module" src="/admin.js?v=15"></script>
 </body>
 </html>

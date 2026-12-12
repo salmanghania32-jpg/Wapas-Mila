@@ -1102,10 +1102,10 @@ async function initSignup() {
   };
   pw?.addEventListener("input", () => {
     const s = A.passwordScore(pw.value);
-    bar.style.width = (s / 5 * 100) + "%";
-    bar.style.background = s <= 2 ? "#c62828" : s <= 3 ? "#ef6c00" : "#2E7D32";
+    bar.style.width = (pw.value.length ? Math.max(20, Math.min(100, s * 20)) : 0) + "%";
+    bar.style.background = pw.value.length < 8 ? "#c62828" : s <= 3 ? "#15803D" : "#14532D";
     const issues = A.passwordIssues(pw.value);
-    pwHint.textContent = issues.length ? "Needs: " + issues.join(", ") : "Strong password";
+    pwHint.textContent = issues.length ? "Needs: " + issues.join(", ") : "Password ready (8+ characters)";
     updateConfirmHint();
   });
   confirmEl?.addEventListener("input", updateConfirmHint);

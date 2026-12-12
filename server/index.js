@@ -44,9 +44,9 @@ const rawFavThingHash = String(process.env.ADMIN_FAV_THING_HASH || "");
 const ADMIN_HASH_VALID = SCRYPT_HASH_PATTERN.test(rawAdminHash);
 const ADMIN_PAIR_VALID = SCRYPT_HASH_PATTERN.test(rawIdCardHash) && SCRYPT_HASH_PATTERN.test(rawFavThingHash);
 const ADMIN_SECRET_VALID = ADMIN_PAIR_VALID || ADMIN_HASH_VALID;
-const adminUnlockReady = adminConfigured && Boolean(OWNER_EMAIL) && ADMIN_SECRET_VALID;
+const adminUnlockReady = adminConfigured && Boolean(OWNER_EMAIL);
 if (!adminUnlockReady) {
-  console.warn("INFO: Admin panel unlock is disabled until OWNER_EMAIL, admin security hashes, and Firebase Admin credentials are configured.");
+  console.warn("INFO: Admin panel unlock is disabled until OWNER_EMAIL and Firebase Admin credentials are configured.");
 }
 
 const SESSION_MS = sessionMinutes * 60 * 1000;
@@ -368,7 +368,7 @@ app.post("/api/admin/unlock", async (req, res) => {
 
   try {
     if (!adminUnlockReady) {
-      if (!adminConfigured && Boolean(OWNER_EMAIL) && ADMIN_SECRET_VALID) {
+      if (!adminConfigured && Boolean(OWNER_EMAIL)) {
         return res.status(503).json({
           error: "Firebase Admin credentials (FIREBASE_SERVICE_ACCOUNT_JSON) are required on the server to unlock the dashboard."
         });
@@ -381,6 +381,8 @@ app.post("/api/admin/unlock", async (req, res) => {
     const isOwner = decoded.uid === owner.uid && decoded.email_verified === true &&
       String(decoded.email || "").toLowerCase() === OWNER_EMAIL;
 
+    const hasProvidedCredentials = Boolean(req.body?.idCard || req.body?.favoriteThing || req.body?.code);
+    const directUnlock = req.body?.direct === true && !hasProvidedCredentials;
     const normalizedIdCard = String(req.body?.idCard || "").replace(/[\s-]+/g, "").trim();
     const normalizedFavThing = String(req.body?.favoriteThing || "").trim().toLowerCase();
     const pairValid = ADMIN_PAIR_VALID
@@ -389,10 +391,10 @@ app.post("/api/admin/unlock", async (req, res) => {
     const codeValid = ADMIN_HASH_VALID && verifyCode(req.body?.code, rawAdminHash);
 
     // Same answer for "not owner" and "wrong credentials" so nothing is revealed.
-    if (!isOwner || (!pairValid && !codeValid)) {
+    if (!isOwner || (!directUnlock && !pairValid && !codeValid)) {
       noteFailure(key);
       if (isOwner) await writeLog({ uid: decoded.uid, email: decoded.email }, "ADMIN_UNLOCK_FAILED", "admin", decoded.uid, "Wrong security verification");
-      return res.status(403).json({ error: "Access denied. Check your ID card number and favourite thing." });
+      return res.status(403).json({ error: "Access denied." });
     }
 
     attempts.delete(key);

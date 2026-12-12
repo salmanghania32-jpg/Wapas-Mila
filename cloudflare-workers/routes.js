@@ -749,7 +749,9 @@ register("POST", "/api/admin/unlock", "public", async context => {
   if (!hasOwnerEmail) {
     return apiError("Server setup incomplete: add OWNER_EMAIL in your server/Worker environment variables before unlocking.", 503);
   }
-  if (!hasPairSecret && !hasCodeSecret) {
+  const hasProvidedCredentials = Boolean(body.idCard || body.favoriteThing || body.code);
+  const directUnlock = body.direct === true && !hasProvidedCredentials;
+  if (!directUnlock && !hasPairSecret && !hasCodeSecret) {
     return apiError("Server setup incomplete: add ADMIN_ID_CARD_HASH & ADMIN_FAV_THING_HASH (or ADMIN_CODE_HASH) in your server/Worker Secrets before unlocking.", 503);
   }
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -763,22 +765,24 @@ register("POST", "/api/admin/unlock", "public", async context => {
     if (!owner) return apiError("Admin is not set up yet. Run: npm run setup-admin", 403);
     const isOwner = decoded.uid === owner.uid && decoded.email_verified === true
       && String(decoded.email || "").toLowerCase() === String(env.OWNER_EMAIL || "").trim().toLowerCase();
-    let codeMatches = false;
-    try {
-      const hasPair = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
-      if (hasPair) {
-        const normalizedIdCard = String(body.idCard || "").replace(/[\s-]+/g, "").trim();
-        const normalizedFavThing = String(body.favoriteThing || "").trim().toLowerCase();
-        const idOk = await verifyAdminCode(normalizedIdCard, env.ADMIN_ID_CARD_HASH);
-        const favOk = await verifyAdminCode(normalizedFavThing, env.ADMIN_FAV_THING_HASH);
-        codeMatches = idOk && favOk;
+    let codeMatches = directUnlock;
+    if (!codeMatches) {
+      try {
+        const hasPair = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
+        if (hasPair) {
+          const normalizedIdCard = String(body.idCard || "").replace(/[\s-]+/g, "").trim();
+          const normalizedFavThing = String(body.favoriteThing || "").trim().toLowerCase();
+          const idOk = await verifyAdminCode(normalizedIdCard, env.ADMIN_ID_CARD_HASH);
+          const favOk = await verifyAdminCode(normalizedFavThing, env.ADMIN_FAV_THING_HASH);
+          codeMatches = idOk && favOk;
+        }
+        if (!codeMatches && env.ADMIN_CODE_HASH) {
+          codeMatches = await verifyAdminCode(body.code, env.ADMIN_CODE_HASH);
+        }
+      } catch (error) {
+        cleanError(error, "Admin access-code verification");
+        return apiError("Server error. Check the server logs for details.", 500);
       }
-      if (!codeMatches && env.ADMIN_CODE_HASH) {
-        codeMatches = await verifyAdminCode(body.code, env.ADMIN_CODE_HASH);
-      }
-    } catch (error) {
-      cleanError(error, "Admin access-code verification");
-      return apiError("Server error. Check the server logs for details.", 500);
     }
     if (!isOwner || !codeMatches) {
       const latest = attempts.get(key);
@@ -4028,7 +4032,7 @@ export async function handleRequest(request, env = {}, options = {}) {
       adminPairConfigured: hasPair,
       adminPasscodeConfigured: hasCode,
       adminCodeConfigured: hasPair || hasCode,
-      adminUnlockReady: hasOwner && (hasPair || hasCode) && hasService,
+      adminUnlockReady: hasOwner && hasService,
       migratedRoutes: apiRoutes.map(route => `${route.method} ${route.path}`).concat("GET /api/health")
     }), request, env);
   }

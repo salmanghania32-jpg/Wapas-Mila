@@ -29,21 +29,17 @@ export const formatMobile = n => (n && n.length === 12) ? `+${n.slice(0, 2)} ${n
 
 export function passwordIssues(pw) {
   const issues = [];
-  if (pw.length < 8) issues.push("at least 8 characters");
-  if (!/[a-z]/.test(pw)) issues.push("a lowercase letter");
-  if (!/[A-Z]/.test(pw)) issues.push("an uppercase letter");
-  if (!/[0-9]/.test(pw)) issues.push("a number");
-  if (!/[^A-Za-z0-9]/.test(pw)) issues.push("a symbol (e.g. @ # ! $)");
+  if (String(pw || "").length < 8) issues.push("at least 8 characters");
   return issues;
 }
 export function passwordScore(pw) {
-  let s = 0;
-  if (pw.length >= 8) s++;
-  if (pw.length >= 12) s++;
-  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
-  if (/[0-9]/.test(pw)) s++;
-  if (/[^A-Za-z0-9]/.test(pw)) s++;
-  return s; // 0..5
+  const val = String(pw || "");
+  if (!val.length) return 0;
+  if (val.length < 8) return 1;
+  let s = 3;
+  if (val.length >= 10) s++;
+  if ((/[A-Za-z]/.test(val) && /[0-9]/.test(val)) || /[^A-Za-z0-9]/.test(val)) s++;
+  return Math.min(5, s); // 0..5
 }
 export const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 

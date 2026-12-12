@@ -469,6 +469,45 @@ test("admin unlock validates hashed ID card number and favourite thing pair", as
   assert.equal(okBody.ok, true);
 });
 
+test("admin unlock supports direct single-step owner sign-in without Step 2 hashes and rejects non-owners", async () => {
+  const env = {
+    OWNER_EMAIL: "owner@example.test",
+    ADMIN_SESSION_MINUTES: "60"
+  };
+  const adapter = new MemoryAdapter(env);
+  adapter.documents = new Map([
+    ["website_settings/owner", document("website_settings/owner", { uid: "admin-1", email: "owner@example.test" })]
+  ]);
+  adapter.setCustomUserClaims = async () => {};
+
+  adapter.verifyIdToken = async () => ({ uid: "member-1", email: "member@example.test", email_verified: true });
+  const nonOwnerRes = await handleRequest(
+    new Request("https://worker.test/api/admin/unlock", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({ direct: true })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(nonOwnerRes.status, 403);
+
+  adapter.verifyIdToken = async () => ({ uid: "admin-1", email: "owner@example.test", email_verified: true });
+  const ownerRes = await handleRequest(
+    new Request("https://worker.test/api/admin/unlock", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ direct: true })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(ownerRes.status, 200);
+  const ownerBody = await ownerRes.json();
+  assert.equal(ownerBody.ok, true);
+  assert.ok(ownerBody.unlockUntil > Date.now());
+});
+
 test("registration availability check blocks duplicate Gmail or Pakistani mobile without leaking PII", async () => {
   const env = {};
   const adapter = new MemoryAdapter(env);

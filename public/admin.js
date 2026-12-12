@@ -247,7 +247,7 @@ $("#adminLoginForm").addEventListener("submit", async e => {
     }
   }
   catch (err) { notice($("#msgSignin"), adminError(err), "error"); }
-  finally { btn.disabled = false; btn.innerHTML = 'Continue to Verification <span aria-hidden="true">→</span>'; }
+  finally { btn.disabled = false; btn.innerHTML = 'Sign in to Admin Dashboard <span aria-hidden="true">→</span>'; }
 });
 
 $("#adminGoogleBtn")?.addEventListener("click", async () => {
@@ -351,7 +351,10 @@ $("#adminRefreshVerifyBtn")?.addEventListener("click", async () => {
   }
 });
 
+let adminAuthSeq = 0;
+
 async function handleAdminAuthState(user) {
+  const seq = ++adminAuthSeq;
   try {
     currentUser = user;
     clearTimeout(lockTimer);
@@ -361,6 +364,7 @@ async function handleAdminAuthState(user) {
     $("#msgCode").hidden = true;
     if (!user) return showView("signin");
     const res = await user.getIdTokenResult();
+    if (seq !== adminAuthSeq) return;
     const isClaimedAdmin = res.claims.superAdmin === true || res.claims.admin === true;
     const emailLower = String(user.email || "").toLowerCase();
     const isOwnerEmail = user.emailVerified && emailLower === ADMIN_OWNER_EMAIL;
@@ -373,6 +377,7 @@ async function handleAdminAuthState(user) {
     let profileRole = "";
     if (!isClaimedAdmin && !isOwnerEmail) {
       try { profileRole = String((await getDoc(doc(db, "users", user.uid))).data()?.role || "").toLowerCase(); } catch { /* ignore */ }
+      if (seq !== adminAuthSeq) return;
     }
     const hasAdminRole = isClaimedAdmin || isOwnerEmail || ["super_admin", "superadmin", "admin", "owner"].includes(profileRole);
     if (!hasAdminRole) {
@@ -382,11 +387,17 @@ async function handleAdminAuthState(user) {
     }
     const unlocked = res.claims.superAdmin === true && Number(res.claims.unlockUntil) > Date.now();
     if (unlocked) return enterDashboard(Number(res.claims.unlockUntil));
-    $("#codeWho").textContent = user.email;
-    showView("code");
-    checkServerAdminStatus();
+    showView("boot");
+    if ($("#adminBootStatus")) $("#adminBootStatus").textContent = "Opening Admin Dashboard...";
+    const out = await api("/unlock", "POST", { direct: true });
+    if (seq !== adminAuthSeq) return;
+    await user.getIdToken(true);
+    if (seq !== adminAuthSeq) return;
+    return enterDashboard(out.unlockUntil);
   } catch (err) {
+    if (seq !== adminAuthSeq) return;
     notice($("#msgSignin"), adminError(err), "error");
+    if (currentUser && $("#notAdminActions")) $("#notAdminActions").hidden = false;
     showView("signin");
   }
 }
