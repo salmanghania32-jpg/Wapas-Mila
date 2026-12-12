@@ -827,6 +827,9 @@ register("POST", "/api/admin/unlock", "public", async context => {
     const msg = String(error?.message || "");
     if (error instanceof FirebaseRestError || msg.includes("FIREBASE_SERVICE_ACCOUNT_JSON")
         || msg.includes("service-account") || msg.includes("private key") || msg.includes("FIREBASE_PROJECT_ID")) {
+      if (msg.includes("does not exist")) {
+        return apiError("Firestore database (default) has not been created in Firebase project yet. Open Firebase Console -> Firestore Database -> Create database.", 503);
+      }
       const code = error?.code || error?.status || "CREDENTIAL_ERROR";
       return apiError(`Firebase Admin credential check failed (${code}): ${msg.slice(0, 220)} Re-check FIREBASE_SERVICE_ACCOUNT_JSON & IAM permissions in Firebase Console / Cloudflare Worker Secrets.`, 503);
     }
