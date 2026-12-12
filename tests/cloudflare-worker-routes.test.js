@@ -506,6 +506,22 @@ test("admin unlock supports direct single-step owner sign-in without Step 2 hash
   const ownerBody = await ownerRes.json();
   assert.equal(ownerBody.ok, true);
   assert.ok(ownerBody.unlockUntil > Date.now());
+
+  const bootstrapEnv = { ...env };
+  const bootstrapAdapter = new MemoryAdapter(bootstrapEnv);
+  bootstrapAdapter.getDocument = async path => (path === "website_settings/owner" ? null : MemoryAdapter.prototype.getDocument.call(bootstrapAdapter, path));
+  bootstrapAdapter.verifyIdToken = async () => ({ uid: "admin-1", email: "owner@example.test", email_verified: true });
+  const bootstrapRes = await handleRequest(
+    new Request("https://worker.test/api/admin/unlock", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ direct: true })
+    }),
+    bootstrapEnv,
+    { adapter: bootstrapAdapter, rateLimit: false }
+  );
+  assert.equal(bootstrapRes.status, 200);
+  assert.ok(bootstrapAdapter.writes.some(w => w[0] === "set" && w[1] === "website_settings/owner"));
 });
 
 test("registration availability check blocks duplicate Gmail or Pakistani mobile without leaking PII", async () => {

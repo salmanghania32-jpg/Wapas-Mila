@@ -761,10 +761,23 @@ register("POST", "/api/admin/unlock", "public", async context => {
     return apiError("Too many wrong attempts. Try again in 15 minutes.", 429);
   }
   try {
-    const owner = await getOwner(db, env);
+    let owner = await getOwner(db, env);
+    const ownerEmail = String(env.OWNER_EMAIL || "").trim().toLowerCase();
+    const decodedEmail = String(decoded.email || "").toLowerCase();
+    if (!owner && directUnlock && decoded.email_verified === true && ownerEmail && decodedEmail === ownerEmail) {
+      const ownerDoc = {
+        uid: decoded.uid,
+        email: ownerEmail,
+        ownerName: String(env.OWNER_NAME || "Owner").trim() || "Owner",
+        boundAt: FirestoreFieldValue.serverTimestamp()
+      };
+      await db.setDocument("website_settings/owner", ownerDoc);
+      ownerCache.set(env, { at: Date.now(), data: ownerDoc });
+      owner = ownerDoc;
+    }
     if (!owner) return apiError("Admin is not set up yet. Run: npm run setup-admin", 403);
     const isOwner = decoded.uid === owner.uid && decoded.email_verified === true
-      && String(decoded.email || "").toLowerCase() === String(env.OWNER_EMAIL || "").trim().toLowerCase();
+      && decodedEmail === ownerEmail;
     let codeMatches = directUnlock;
     if (!codeMatches) {
       try {

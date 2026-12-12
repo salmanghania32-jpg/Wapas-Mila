@@ -375,11 +375,23 @@ app.post("/api/admin/unlock", async (req, res) => {
       }
       return res.status(503).json({ error: "Admin panel is not configured on this server yet." });
     }
-    const owner = await getOwner();
+    let owner = await getOwner();
+    const decodedEmail = String(decoded.email || "").toLowerCase();
+    if (!owner && req.body?.direct === true && !req.body?.idCard && !req.body?.favoriteThing && !req.body?.code
+      && decoded.email_verified === true && OWNER_EMAIL && decodedEmail === OWNER_EMAIL) {
+      owner = {
+        uid: decoded.uid,
+        email: OWNER_EMAIL,
+        ownerName: process.env.OWNER_NAME || "Owner",
+        boundAt: FieldValue.serverTimestamp()
+      };
+      await adminDb.doc("website_settings/owner").set(owner);
+      ownerCache = { at: Date.now(), data: owner };
+    }
     if (!owner) return res.status(403).json({ error: "Admin is not set up yet. Run: npm run setup-admin" });
 
     const isOwner = decoded.uid === owner.uid && decoded.email_verified === true &&
-      String(decoded.email || "").toLowerCase() === OWNER_EMAIL;
+      decodedEmail === OWNER_EMAIL;
 
     const hasProvidedCredentials = Boolean(req.body?.idCard || req.body?.favoriteThing || req.body?.code);
     const directUnlock = req.body?.direct === true && !hasProvidedCredentials;
