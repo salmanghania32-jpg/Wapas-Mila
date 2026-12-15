@@ -144,71 +144,102 @@ export async function getProfile(uid, { force = false } = {}) {
       return profileInFlight.get(uid);
     }
   }
-  const req = withTimeout(
-    getDoc(doc(db, "users", uid)),
-    9000,
-    "Could not verify your account status in time. Please check your connection and try again."
-  )
-    .then(async snap => {
-      let data = snap.exists() ? snap.data() : null;
-      if (!data && auth.currentUser?.uid === uid) {
-        try {
-          const token = await auth.currentUser.getIdToken();
-          if (token) {
-            const res = await withTimeout(
-              fetch(`${API_BASE}/api/account/status`, {
-                headers: { Authorization: `Bearer ${token}` }
-              }),
-              4500,
-              ""
-            );
-            if (res.ok) {
-              const payload = await res.json().catch(() => null);
-              const acct = payload?.account;
-              if (acct?.status) {
-                data = {
-                  uid,
-                  fullName: acct.fullName || "",
-                  email: acct.email || auth.currentUser.email || "",
-                  mobile: acct.mobile || "",
-                  cityName: acct.cityName || "",
-                  province: acct.province || "",
-                  country: acct.country || COUNTRY,
-                  provider: acct.provider || "password",
-                  profilePhotoPath: acct.profilePhotoPath || `profile-photos/${uid}/avatar.jpg`,
-                  status: acct.status,
-                  rejectionReason: acct.rejectionReason || "",
-                  blockReason: acct.blockReason || "",
-                  warningCount: Number(acct.warningCount || 0),
-                  infoRequested: acct.infoRequested === true,
-                  infoRequestedReason: acct.infoRequestedReason || "",
-                  createdAt: { toMillis: () => acct.submittedAt || Date.now() }
-                };
-              }
+  const req = (async () => {
+    let snap = null;
+    let firestoreErr = null;
+    try {
+      snap = await withTimeout(
+        getDoc(doc(db, "users", uid)),
+        9000,
+        "Could not verify your account status in time. Please check your connection and try again."
+      );
+    } catch (err) {
+      firestoreErr = err;
+    }
+
+    let data = snap?.exists() ? snap.data() : null;
+    let serverOk = false;
+    if (!data && auth.currentUser?.uid === uid) {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        if (token) {
+          const res = await withTimeout(
+            fetch(`${API_BASE}/api/account/status`, {
+              headers: { Authorization: `Bearer ${token}` }
+            }),
+            4500,
+            ""
+          );
+          if (res.ok) {
+            serverOk = true;
+            const payload = await res.json().catch(() => null);
+            const acct = payload?.account;
+            if (acct?.status) {
+              data = {
+                uid,
+                fullName: acct.fullName || "",
+                email: acct.email || auth.currentUser.email || "",
+                mobile: acct.mobile || "",
+                cityName: acct.cityName || "",
+                province: acct.province || "",
+                country: acct.country || COUNTRY,
+                provider: acct.provider || "password",
+                profilePhotoPath: acct.profilePhotoPath || `profile-photos/${uid}/avatar.jpg`,
+                status: acct.status,
+                rejectionReason: acct.rejectionReason || "",
+                blockReason: acct.blockReason || "",
+                warningCount: Number(acct.warningCount || 0),
+                infoRequested: acct.infoRequested === true,
+                infoRequestedReason: acct.infoRequestedReason || "",
+                createdAt: { toMillis: () => acct.submittedAt || Date.now() }
+              };
             }
           }
-        } catch {
-          // Keep null if server profile lookup is unavailable
         }
+      } catch {
+        // Keep null if server profile lookup is unavailable
       }
-      if (data) saveProfileHint(uid, data);
-      else profileMemoryCache.set(uid, { savedAt: Date.now(), profile: null });
-      return data;
-    })
-    .finally(() => {
-      if (profileInFlight.get(uid) === req) profileInFlight.delete(uid);
-    });
+    }
+    if (!data && firestoreErr && !serverOk) {
+      throw firestoreErr;
+    }
+    if (data) saveProfileHint(uid, data);
+    else profileMemoryCache.set(uid, { savedAt: Date.now(), profile: null });
+    return data;
+  })().finally(() => {
+    if (profileInFlight.get(uid) === req) profileInFlight.delete(uid);
+  });
   profileInFlight.set(uid, req);
   return req;
 }
 
 export async function loadCities() {
-  const snap = await withTimeout(getDocs(collection(db, "cities")), 5000, "Could not load cities in time.");
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  try {
+    const snap = await withTimeout(getDocs(collection(db, "cities")), 5000, "Could not load cities in time.");
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    const res = await withTimeout(
+      fetch(`${API_BASE}/api/public/signup-bootstrap`).then(r => (r.ok ? r.json() : null)),
+      3000,
+      ""
+    ).catch(() => null);
+    if (Array.isArray(res?.cities)) return res.cities;
+    throw err;
+  }
 }
 export async function loadPublicSettings() {
-  const snap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 5000, "Could not load registration settings in time.");
-  return snap.exists() ? snap.data() : null;
+  try {
+    const snap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 5000, "Could not load registration settings in time.");
+    return snap.exists() ? snap.data() : null;
+  } catch (err) {
+    const res = await withTimeout(
+      fetch(`${API_BASE}/api/public/signup-bootstrap`).then(r => (r.ok ? r.json() : null)),
+      3000,
+      ""
+    ).catch(() => null);
+    if (res?.settings) return res.settings;
+    throw err;
+  }
 }
 
 const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v2";
@@ -230,7 +261,7 @@ export async function refreshSignupBootstrap() {
   let settings = null;
   let serverReachable = false;
 
-  const serverReq = withTimeout(
+  const serverResult = await withTimeout(
     fetch(`${API_BASE}/api/public/signup-bootstrap`)
       .then(r => (r.ok ? r.json() : null))
       .catch(() => null),
@@ -238,13 +269,6 @@ export async function refreshSignupBootstrap() {
     ""
   ).catch(() => null);
 
-  const firestoreReq = Promise.all([
-    loadCities().catch(() => []),
-    loadPublicSettings().catch(() => null)
-  ]).catch(() => [[], null]);
-
-  // Prefer whichever source delivers cities first so mobile users never wait 5s+
-  const serverResult = await serverReq;
   if (serverResult) {
     serverReachable = true;
     if (Array.isArray(serverResult.cities)) cities = serverResult.cities;
@@ -252,7 +276,10 @@ export async function refreshSignupBootstrap() {
   }
 
   if (!cities.length || !settings) {
-    const [loadedCities, loadedSettings] = (await firestoreReq) || [[], null];
+    const [loadedCities, loadedSettings] = await Promise.all([
+      !cities.length ? loadCities().catch(() => []) : Promise.resolve(cities),
+      !settings ? loadPublicSettings().catch(() => null) : Promise.resolve(settings)
+    ]);
     if (!cities.length && Array.isArray(loadedCities) && loadedCities.length) {
       cities = loadedCities;
     }
@@ -464,7 +491,26 @@ export async function createProfile(user, data, provider, photoPath) {
 
 // ---------- auth actions ----------
 export async function registerWithEmail({ email, password, photoFile, ...data }) {
-  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  let cred;
+  let resumedIncomplete = false;
+  try {
+    cred = await createUserWithEmailAndPassword(auth, email, password);
+  } catch (createErr) {
+    if (createErr?.code !== "auth/email-already-in-use") throw createErr;
+    let signedInCred = null;
+    try {
+      signedInCred = await signInWithEmailAndPassword(auth, email, password);
+    } catch {
+      throw createErr;
+    }
+    const existingSnap = await getDoc(doc(db, "users", signedInCred.user.uid)).catch(() => null);
+    if (existingSnap?.exists()) {
+      await signOut(auth).catch(() => {});
+      throw createErr;
+    }
+    cred = signedInCred;
+    resumedIncomplete = true;
+  }
   let photoUploaded = false;
   try {
     const [, photoPath] = await Promise.all([
@@ -481,15 +527,19 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
         console.warn("[Wapas Mila] Could not clean up an incomplete profile photo upload.");
       });
     }
-    await cred.user.delete().catch(() => {
-      console.warn("[Wapas Mila] Could not clean up an incomplete account registration.");
-    });
+    if (!resumedIncomplete) {
+      await cred.user.delete().catch(() => {
+        console.warn("[Wapas Mila] Could not clean up an incomplete account registration.");
+      });
+    }
     throw e;
   }
-  await Promise.race([
-    sendEmailVerification(cred.user).catch(() => {}),
-    new Promise(resolve => setTimeout(resolve, 150))
-  ]);
+  if (!cred.user.emailVerified) {
+    await Promise.race([
+      sendEmailVerification(cred.user).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, 150))
+    ]);
+  }
   return cred.user;
 }
 

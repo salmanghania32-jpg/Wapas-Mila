@@ -1377,7 +1377,7 @@ async function initSignup() {
     settings = cachedBootstrap.settings;
   }
 
-  A.consumeGoogleRedirect().catch(() => null);
+  const redirectPromise = A.consumeGoogleRedirect().catch(() => null);
 
   const emailEl = $("#email"), emailHint = $("#emailHint");
   const mobileEl = $("#mobile"), mobileHint = $("#mobileHint");
@@ -1447,17 +1447,17 @@ async function initSignup() {
     }
   } else {
     $("#googleBtn")?.addEventListener("click", () => googleLogin(msg, $("#googleBtn"), { fromSignup: true }));
-    authReady.then(async signedIn => {
+    Promise.all([authReady, redirectPromise]).then(async ([signedIn, redirectUser]) => {
       if (!signedIn || authBusy || signupInFlight) return;
       const { profile: existingProfile, error } = await fetchProfileSafe(signedIn.uid);
       if (error) {
         notice(msg, A.friendlyError(error), "error");
         return;
       }
-      if (!existingProfile && !(await isAdminAccount(signedIn, null))) {
-        location.replace("signup.html?complete=1");
-      } else if (existingProfile) {
+      if (existingProfile) {
         await afterLogin(signedIn, msg, { fromSignup: true });
+      } else if (redirectUser && redirectUser.uid === signedIn.uid && !(await isAdminAccount(signedIn, null))) {
+        location.replace("signup.html?complete=1");
       }
     });
   }
@@ -1985,22 +1985,21 @@ async function initLogin() {
     finally { authBusy = false; busy(btn, false); }
   });
   $("#googleBtn").addEventListener("click", () => googleLogin(msg, $("#googleBtn")));
-  A.consumeGoogleRedirect().catch(() => null);
+  const redirectPromise = A.consumeGoogleRedirect().catch(() => null);
 
-  authReady.then(async signedIn => {
-    if (!signedIn || authBusy || q.get("blocked") || q.get("logout")) return;
-    const { profile: p, error } = await fetchProfileSafe(signedIn.uid);
-    if (error) {
-      notice(msg, A.friendlyError(error), "error");
+  Promise.all([authReady, redirectPromise]).then(async ([signedIn, redirectUser]) => {
+    if (authBusy || q.get("blocked") || q.get("logout")) return;
+    if (redirectUser) {
+      await afterLogin(redirectUser, msg);
       return;
     }
-    if (!p) {
-      if (String(signedIn.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(signedIn, null)) {
-        location.replace("index.html");
-        return;
-      }
-      location.replace("signup.html?complete=1");
-    } else if (p.status === "PENDING") {
+    if (!signedIn) return;
+    const { profile: p, error } = await fetchProfileSafe(signedIn.uid);
+    if (error || !p) {
+      // Stay on the login page when the user has not submitted anything and has no completed profile.
+      return;
+    }
+    if (p.status === "PENDING") {
       const nextTarget = safeNextTarget(q.get("next"));
       location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "pending.html");
     } else if (p.status === "BLOCKED") {

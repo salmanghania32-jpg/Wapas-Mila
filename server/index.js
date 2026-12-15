@@ -369,8 +369,12 @@ app.post("/api/public/check-registration", async (req, res) => {
         adminAuth.getUserByEmail(rawEmail).catch(() => null)
       ]);
       const profileExistsForOther = usersByEmail.docs.some(d => d.id !== callerUid);
-      const authExistsForOther = Boolean(authUser && authUser.uid !== callerUid);
-      if (profileExistsForOther || authExistsForOther) emailAvailable = false;
+      let authProfileExistsForOther = false;
+      if (!profileExistsForOther && authUser && authUser.uid !== callerUid) {
+        const authProfileSnap = await adminDb.doc("users/" + authUser.uid).get().catch(() => ({ exists: false }));
+        authProfileExistsForOther = Boolean(authProfileSnap?.exists);
+      }
+      if (profileExistsForOther || authProfileExistsForOther) emailAvailable = false;
     }
 
     if (mobile) {
@@ -567,19 +571,24 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
       update.infoRequestedReason = reason;
       update.infoRequestedAt = FieldValue.serverTimestamp();
     }
-    await ref.update(update);
+    const writeTasks = [
+      ref.update(update),
+      writeLog(req.admin, t.log, "user", req.params.uid, `${u.fullName} <${u.email}>: ${u.status} -> ${update.status}${reason ? ` (${reason.slice(0, 120)})` : ""}`)
+    ];
     if (update.status === "APPROVED") {
       const cityName = u.detectedLocation?.city || u.cityName || "";
-      await adminDb.doc("profile_cards/" + req.params.uid).set({
+      writeTasks.push(adminDb.doc("profile_cards/" + req.params.uid).set({
         uid: req.params.uid,
         displayName: u.fullName || "Wapas Mila member",
         ...(cityName ? { cityName } : {}),
         ...(u.profilePhotoPath ? { photoPath: u.profilePhotoPath } : {}),
         updatedAt: FieldValue.serverTimestamp()
-      }, { merge: true }).catch(() => {});
+      }, { merge: true }).catch(() => {}));
     }
-    if (req.params.action === "block") await adminAuth.revokeRefreshTokens(req.params.uid);
-    await writeLog(req.admin, t.log, "user", req.params.uid, `${u.fullName} <${u.email}>: ${u.status} -> ${update.status}${reason ? ` (${reason.slice(0, 120)})` : ""}`);
+    if (req.params.action === "block") {
+      writeTasks.push(adminAuth.revokeRefreshTokens(req.params.uid).catch(() => {}));
+    }
+    await Promise.all(writeTasks);
 
     let email;
     if (req.params.action === "approve") {
@@ -2112,25 +2121,30 @@ app.post("/api/admin/posts/:id/:action", requireAdmin, async (req, res) => {
         : `Cannot ${action} a post while it is ${result.currentStatus}.` });
     }
 
-    await writeLog(req.admin, "POST_" + action.toUpperCase(), "lost_found_post", req.params.id, result.post.title);
     let notificationWarning = "";
+    const sideTasks = [
+      writeLog(req.admin, "POST_" + action.toUpperCase(), "lost_found_post", req.params.id, result.post.title).catch(() => {})
+    ];
     if (result.status === "APPROVED") {
-      try {
-        const statusId = "post_" + deterministicId(req.params.id + "|APPROVED|" + result.now.toMillis());
-        await createNotificationOnce(statusId, {
-          uid: result.post.ownerId, type: "POST_APPROVED", postId: req.params.id,
-          title: "Post approved", message: `${result.post.title} is now visible for 14 days.`,
-          read: false, createdAt: result.now
-        });
-        await notifyPostMatches(req.params.id, {
-          ...result.post, status: "APPROVED", publishedAt: result.now,
-          expiryDate: Timestamp.fromMillis(result.now.toMillis() + 14 * 24 * 60 * 60 * 1000)
-        });
-      } catch (e) {
-        console.error(e);
-        notificationWarning = "Post status was saved, but some notifications could not be created.";
-      }
+      const statusId = "post_" + deterministicId(req.params.id + "|APPROVED|" + result.now.toMillis());
+      sideTasks.push(
+        Promise.all([
+          createNotificationOnce(statusId, {
+            uid: result.post.ownerId, type: "POST_APPROVED", postId: req.params.id,
+            title: "Post approved", message: `${result.post.title} is now visible for 14 days.`,
+            read: false, createdAt: result.now
+          }),
+          notifyPostMatches(req.params.id, {
+            ...result.post, status: "APPROVED", publishedAt: result.now,
+            expiryDate: Timestamp.fromMillis(result.now.toMillis() + 14 * 24 * 60 * 60 * 1000)
+          })
+        ]).catch(e => {
+          console.error(e);
+          notificationWarning = "Post status was saved, but some notifications could not be created.";
+        })
+      );
     }
+    await Promise.all(sideTasks);
     res.json({ ok: true, status: result.status, notificationWarning });
   } catch (e) {
     console.error(e);
@@ -2178,58 +2192,66 @@ app.post("/api/admin/appeals/:id/:action", requireAdmin, async (req, res) => {
   if (!snap.exists) return res.status(404).json({ error: "Appeal not found." });
   const appeal = snap.data();
   const now = Timestamp.now();
+  const tasks = [
+    ref.update({
+      status: req.params.action === "approve" ? "APPROVED" : "REJECTED",
+      reviewedBy: req.admin.uid,
+      reviewedAt: now
+    }),
+    writeLog(req.admin, "APPEAL_" + req.params.action.toUpperCase(), "user", appeal.uid, req.params.id).catch(() => {})
+  ];
   if (req.params.action === "approve") {
     const userRef = adminDb.doc("users/" + appeal.uid);
     const userSnap = await userRef.get();
     const u = userSnap.exists ? userSnap.data() : {};
-    await userRef.update({
-      status: "APPROVED",
-      warningCount: 0,
-      accountRestrictedUntil: FieldValue.delete(),
-      blockReason: FieldValue.delete(),
-      statusBeforeBlock: FieldValue.delete(),
-      blockedAt: FieldValue.delete(),
-      statusUpdatedAt: now,
-      statusUpdatedBy: req.admin.uid,
-      updatedAt: now
-    });
     const cityName = u.detectedLocation?.city || u.cityName || "";
-    await adminDb.doc("profile_cards/" + appeal.uid).set({
-      uid: appeal.uid,
-      displayName: u.fullName || "Wapas Mila member",
-      ...(cityName ? { cityName } : {}),
-      ...(u.profilePhotoPath ? { photoPath: u.profilePhotoPath } : {}),
-      updatedAt: now
-    }, { merge: true }).catch(() => {});
-    const openReports = await adminDb.collection("reports")
-      .where("targetType", "==", "user")
-      .where("targetId", "==", appeal.uid)
-      .where("status", "==", "OPEN").limit(20).get().catch(() => ({ docs: [] }));
-    await Promise.all(openReports.docs.map(d => d.ref.update({ status: "RESOLVED", resolvedAt: now, resolvedBy: req.admin.uid })));
-    await adminDb.collection("notifications").add({
-      uid: appeal.uid,
-      type: "APPEAL_APPROVED",
-      title: "Appeal Approved — Account Restored",
-      message: "Admin reviewed your appeal and restored your Wapas Mila account.",
-      read: false,
-      createdAt: now
-    }).catch(() => {});
+    tasks.push(
+      userRef.update({
+        status: "APPROVED",
+        warningCount: 0,
+        accountRestrictedUntil: FieldValue.delete(),
+        blockReason: FieldValue.delete(),
+        statusBeforeBlock: FieldValue.delete(),
+        blockedAt: FieldValue.delete(),
+        statusUpdatedAt: now,
+        statusUpdatedBy: req.admin.uid,
+        updatedAt: now
+      }),
+      adminDb.doc("profile_cards/" + appeal.uid).set({
+        uid: appeal.uid,
+        displayName: u.fullName || "Wapas Mila member",
+        ...(cityName ? { cityName } : {}),
+        ...(u.profilePhotoPath ? { photoPath: u.profilePhotoPath } : {}),
+        updatedAt: now
+      }, { merge: true }).catch(() => {}),
+      adminDb.collection("reports")
+        .where("targetType", "==", "user")
+        .where("targetId", "==", appeal.uid)
+        .where("status", "==", "OPEN").limit(20).get()
+        .then(openReports => Promise.all(openReports.docs.map(d => d.ref.update({ status: "RESOLVED", resolvedAt: now, resolvedBy: req.admin.uid }))))
+        .catch(() => {}),
+      adminDb.collection("notifications").add({
+        uid: appeal.uid,
+        type: "APPEAL_APPROVED",
+        title: "Appeal Approved — Account Restored",
+        message: "Admin reviewed your appeal and restored your Wapas Mila account.",
+        read: false,
+        createdAt: now
+      }).catch(() => {})
+    );
   } else {
-    await adminDb.collection("notifications").add({
-      uid: appeal.uid,
-      type: "APPEAL_REJECTED",
-      title: "Appeal Decision",
-      message: "Admin reviewed your appeal and it was not approved at this time.",
-      read: false,
-      createdAt: now
-    }).catch(() => {});
+    tasks.push(
+      adminDb.collection("notifications").add({
+        uid: appeal.uid,
+        type: "APPEAL_REJECTED",
+        title: "Appeal Decision",
+        message: "Admin reviewed your appeal and it was not approved at this time.",
+        read: false,
+        createdAt: now
+      }).catch(() => {})
+    );
   }
-  await ref.update({
-    status: req.params.action === "approve" ? "APPROVED" : "REJECTED",
-    reviewedBy: req.admin.uid,
-    reviewedAt: now
-  });
-  await writeLog(req.admin, "APPEAL_" + req.params.action.toUpperCase(), "user", appeal.uid, req.params.id);
+  await Promise.all(tasks);
   res.json({ ok: true });
 });
 
@@ -2390,30 +2412,39 @@ app.post("/api/admin/attachments/:id/:action", requireAdmin, async (req, res) =>
   if (!snap.exists) return res.status(404).json({ error: "Attachment not found." });
   const attachment = snap.data();
   const now = Timestamp.now();
-  await ref.update({
-    status: req.params.action === "approve" ? "APPROVED" : "REJECTED",
-    reviewedBy: req.admin.uid,
-    reviewedAt: now
-  });
   const chatRef = adminDb.doc("chats/" + attachment.chatId);
-  const chat = await chatRef.get();
+  const [, chat] = await Promise.all([
+    ref.update({
+      status: req.params.action === "approve" ? "APPROVED" : "REJECTED",
+      reviewedBy: req.admin.uid,
+      reviewedAt: now
+    }),
+    chatRef.get()
+  ]);
+  const tasks = [
+    writeLog(req.admin, "ATTACHMENT_" + req.params.action.toUpperCase(), "attachment", req.params.id, attachment.chatId || "").catch(() => {})
+  ];
   if (chat.exists) {
-    await chatRef.update({
-      attachmentsUpdatedAt: now,
-      updatedAt: now,
-      lastMessageAt: now,
-      lastMessagePreview: req.params.action === "approve" ? "An attachment was approved" : "An attachment was rejected"
-    });
-    await Promise.all((chat.data().participantIds || []).map(uid => adminDb.collection("notifications").add({
-      uid,
-      title: req.params.action === "approve" ? "Chat attachment approved" : "Chat attachment rejected",
-      message: req.params.action === "approve" ? "An attachment in your conversation is now available." : "An attachment in your conversation was rejected.",
-      read: false,
-      createdAt: now
-    })));
+    tasks.push(
+      chatRef.update({
+        attachmentsUpdatedAt: now,
+        updatedAt: now,
+        lastMessageAt: now,
+        lastMessagePreview: req.params.action === "approve" ? "An attachment was approved" : "An attachment was rejected"
+      }),
+      ...(chat.data().participantIds || []).map(uid => adminDb.collection("notifications").add({
+        uid,
+        title: req.params.action === "approve" ? "Chat attachment approved" : "Chat attachment rejected",
+        message: req.params.action === "approve" ? "An attachment in your conversation is now available." : "An attachment in your conversation was rejected.",
+        read: false,
+        createdAt: now
+      }))
+    );
   }
-  if (req.params.action === "reject") await adminStorage.bucket().file(attachment.path).delete({ ignoreNotFound: true });
-  await writeLog(req.admin, "ATTACHMENT_" + req.params.action.toUpperCase(), "attachment", req.params.id, attachment.chatId || "");
+  if (req.params.action === "reject") {
+    tasks.push(adminStorage.bucket().file(attachment.path).delete({ ignoreNotFound: true }).catch(() => {}));
+  }
+  await Promise.all(tasks);
   res.json({ ok: true });
 });
 
@@ -2555,30 +2586,30 @@ async function deliverEmailExpress(deliveryId, { force = false, siteUrlOverride 
 
 async function afterApprovalExpress(uid, user, siteUrlOverride = "") {
   const result = { status: "UNKNOWN" };
-  try {
-    await createNotificationOnce(`approved_${uid}`, {
+  const id = emailDeliveryId("approval", uid);
+  const to = String(user.email || "").trim();
+  const now = Timestamp.now();
+  await Promise.allSettled([
+    createNotificationOnce(`approved_${uid}`, {
       uid, type: "ACCOUNT_APPROVED", title: "Your account is approved",
       message: "Your full member dashboard is now available.", read: false, createdAt: Timestamp.now()
-    });
-  } catch { /* ignore notification failures */ }
-  try {
-    await resolveOpenReviewRequestExpress(uid);
-  } catch { /* ignore */ }
-  try {
-    const id = emailDeliveryId("approval", uid);
-    const to = String(user.email || "").trim();
-    const now = Timestamp.now();
-    await adminDb.doc(`${EMAIL_COLLECTION}/${id}`).create({
-      kind: "APPROVAL", uid, to, recipientName: String(user.fullName || "").slice(0, 80),
-      status: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) ? "QUEUED" : "FAILED_PERMANENT",
-      attempts: 0, createdAt: now, updatedAt: now
-    }).catch(() => {});
-    const outcome = await deliverEmailExpress(id, { siteUrlOverride });
-    result.status = outcome.status;
-    if (outcome.skipped) result.skipped = outcome.skipped;
-  } catch {
-    result.status = "ERROR";
-  }
+    }),
+    resolveOpenReviewRequestExpress(uid),
+    (async () => {
+      try {
+        await adminDb.doc(`${EMAIL_COLLECTION}/${id}`).create({
+          kind: "APPROVAL", uid, to, recipientName: String(user.fullName || "").slice(0, 80),
+          status: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) ? "QUEUED" : "FAILED_PERMANENT",
+          attempts: 0, createdAt: now, updatedAt: now
+        }).catch(() => {});
+        const outcome = await deliverEmailExpress(id, { siteUrlOverride });
+        result.status = outcome.status;
+        if (outcome.skipped) result.skipped = outcome.skipped;
+      } catch {
+        result.status = "ERROR";
+      }
+    })()
+  ]);
   return result;
 }
 
@@ -3537,7 +3568,33 @@ app.get("/api/me/rewards", requireApproved, async (req, res) => {
 
 app.get("/api/home/showcase", async (_req, res) => {
   if (!adminConfigured) {
-    return res.json({ ok: true, recentItems: [], returnStories: [], cities: [], stats: { activePosts: 0, verifiedReturns: 0, enabledCities: 0 }, unconfigured: true });
+    try {
+      const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents`;
+      const citiesRes = await fetch(`${base}/cities?pageSize=500`, {
+        signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(3000) : undefined
+      }).catch(() => null);
+      let cities = [];
+      if (citiesRes?.ok) {
+        const payload = await citiesRes.json().catch(() => ({}));
+        cities = (payload.documents || [])
+          .map(d => ({
+            id: String(d.name || "").split("/").pop(),
+            ...decodeRestFields(d.fields || {})
+          }))
+          .filter(c => c.enabled === true)
+          .map(c => ({ id: c.id, name: c.name || "", province: c.province || "", country: c.country || "Pakistan", kind: c.kind || "City" }));
+      }
+      return res.json({
+        ok: true,
+        recentItems: [],
+        returnStories: [],
+        cities,
+        stats: { activePosts: 0, verifiedReturns: 0, enabledCities: cities.length },
+        unconfigured: true
+      });
+    } catch {
+      return res.json({ ok: true, recentItems: [], returnStories: [], cities: [], stats: { activePosts: 0, verifiedReturns: 0, enabledCities: 0 }, unconfigured: true });
+    }
   }
   try {
     const now = Timestamp.now();

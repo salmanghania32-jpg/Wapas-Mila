@@ -10,37 +10,72 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       : [h("tr", {}, h("td", { colspan: String(cols), class: "hint" }, emptyText))]));
   };
 
+  const setBusy = (btn, busyText) => {
+    if (!btn) return () => {};
+    const prevText = btn.textContent;
+    const prevDisabled = btn.disabled;
+    btn.disabled = true;
+    if (busyText) btn.textContent = busyText;
+    return () => {
+      btn.disabled = prevDisabled;
+      btn.textContent = prevText;
+    };
+  };
+
   // ----- review requests -----
-  async function loadReviews() {
-    const { requests } = await api("/review-requests");
-    rows($("#reviewBody"), requests, request => {
+  let reviewRequestsCache = [];
+  function renderReviews() {
+    rows($("#reviewBody"), reviewRequestsCache, request => {
+      const replies = Array.isArray(request.replies) ? request.replies : [];
       const thread = h("div", {}, h("div", {}, request.message || "(no message)"),
-        ...request.replies.map(reply => h("div", { class: "hint" },
+        ...replies.map(reply => h("div", { class: "hint" },
           `${reply.from === "MEMBER" ? "Member" : "Admin"}: ${reply.message}`)));
       const reply = h("textarea", { rows: "2", maxlength: "1000", placeholder: "Reply to the member" });
-      const send = status => async () => {
+      const send = (status, btn) => async () => {
+        const msgText = reply.value.trim();
+        const restore = setBusy(btn, "Saving...");
         try {
-          await api(`/review-requests/${request.id}/reply`, "POST", { status, message: reply.value.trim() });
+          await api(`/review-requests/${request.id}/reply`, "POST", { status, message: msgText });
+          request.status = status;
+          if (msgText) {
+            request.replies = [...replies, { from: "ADMIN", message: msgText, at: Date.now() }];
+          }
+          renderReviews();
           toast("Reply saved. The member was notified.");
-          await loadReviews();
-        } catch (error) { toast(error.message, true); }
+        } catch (error) {
+          toast(error.message, true);
+          restore();
+        }
+      };
+      const makeAcctBtn = (label, cls, action) => {
+        const btn = h("button", { class: cls, type: "button" }, label);
+        btn.onclick = () => onUserDecision?.({ uid: request.uid, fullName: request.fullName, email: request.email }, action, btn);
+        return btn;
       };
       const accountBtns = h("div", { class: "acts", style: "margin-top:6px" },
-        h("button", { class: "btn btn-sm", type: "button", onclick: () => onUserDecision?.({ uid: request.uid, fullName: request.fullName, email: request.email }, "approve") }, "Approve account"),
-        h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => onUserDecision?.({ uid: request.uid, fullName: request.fullName, email: request.email }, "request-info") }, "Request info"),
-        h("button", { class: "btn btn-sm btn-warn", type: "button", onclick: () => onUserDecision?.({ uid: request.uid, fullName: request.fullName, email: request.email }, "reject") }, "Reject account")
+        makeAcctBtn("Approve account", "btn btn-sm", "approve"),
+        makeAcctBtn("Request info", "btn btn-sm btn-outline", "request-info"),
+        makeAcctBtn("Reject account", "btn btn-sm btn-warn", "reject")
       );
+      const inReviewBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, "Reply: in review");
+      inReviewBtn.onclick = send("IN_REVIEW", inReviewBtn);
+      const resolveBtn = h("button", { class: "btn btn-sm", type: "button" }, "Reply & resolve");
+      resolveBtn.onclick = send("RESOLVED", resolveBtn);
       return h("tr", {}, cell(h("b", {}, request.fullName || "-"), h("div", { class: "hint" }, request.email),
         h("div", { class: "hint" }, request.emailVerified ? "Email verified" : "Email NOT verified")),
         cell(when(request.createdAt)), cell(h("span", { class: "badge" }, request.status)), cell(thread),
         cell(request.status === "RESOLVED"
           ? h("span", { class: "hint" }, "Closed")
           : h("div", {}, reply,
-            h("div", { class: "acts", style: "margin-top:6px" },
-              h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: send("IN_REVIEW") }, "Reply: in review"),
-              h("button", { class: "btn btn-sm", type: "button", onclick: send("RESOLVED") }, "Reply & resolve")),
+            h("div", { class: "acts", style: "margin-top:6px" }, inReviewBtn, resolveBtn),
             accountBtns)));
     }, "No account review requests.", 5);
+  }
+
+  async function loadReviews(prefetched = null) {
+    const data = prefetched && Array.isArray(prefetched.requests) ? prefetched : await api("/review-requests");
+    reviewRequestsCache = Array.isArray(data.requests) ? data.requests : [];
+    renderReviews();
   }
 
   // ----- returned items -----
@@ -206,17 +241,29 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       } else {
         const btns = [];
         if (configured) {
-          btns.push(h("button", {
-            class: "btn btn-sm", type: "button", onclick: async () => {
-              try {
-                const result = await api(`/email-deliveries/${delivery.id}/retry`, "POST");
-                if (result.status === "SENT") toast("Approval email sent successfully.");
-                else if (result.status === "NOT_CONFIGURED") toast("Automated email provider is still not configured on the server.", true);
-                else toast(`Email status: ${result.status}`, true);
-                await loadEmails();
-              } catch (error) { toast(error.message, true); }
+          const retryBtn = h("button", { class: "btn btn-sm", type: "button" }, "Retry now");
+          retryBtn.onclick = async () => {
+            const restore = setBusy(retryBtn, "Sending...");
+            try {
+              const result = await api(`/email-deliveries/${delivery.id}/retry`, "POST");
+              delivery.status = result.status || delivery.status;
+              if (typeof result.attempts === "number") delivery.attempts = result.attempts;
+              if (result.status === "SENT") {
+                delivery.sentAt = Date.now();
+                toast("Approval email sent successfully.");
+              } else if (result.status === "NOT_CONFIGURED") {
+                toast("Automated email provider is still not configured on the server.", true);
+              } else {
+                toast(`Email status: ${result.status}`, true);
+              }
+              renderEmailHeaderAndStats();
+              renderEmailTable();
+            } catch (error) {
+              toast(error.message, true);
+              restore();
             }
-          }, "Retry now"));
+          };
+          btns.push(retryBtn);
         } else {
           const mailto = buildApprovalMailto(delivery);
           if (mailto) {
@@ -234,15 +281,22 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
             }
           }, "Copy Text"));
         }
-        btns.push(h("button", {
-          class: "btn btn-sm btn-outline", type: "button", onclick: async () => {
-            try {
-              await api(`/email-deliveries/${delivery.id}/mark-handled`, "POST", { notifyInApp: true });
-              toast("Marked as handled manually. In-app approval alert is active.");
-              await loadEmails();
-            } catch (error) { toast(error.message, true); }
+        const handledBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, "Mark Handled");
+        handledBtn.onclick = async () => {
+          const restore = setBusy(handledBtn, "Saving...");
+          try {
+            await api(`/email-deliveries/${delivery.id}/mark-handled`, "POST", { notifyInApp: true });
+            delivery.status = "HANDLED_MANUALLY";
+            delivery.handledAt = Date.now();
+            renderEmailHeaderAndStats();
+            renderEmailTable();
+            toast("Marked as handled manually. In-app approval alert is active.");
+          } catch (error) {
+            toast(error.message, true);
+            restore();
           }
-        }, "Mark Handled"));
+        };
+        btns.push(handledBtn);
         actionNode = h("div", { class: "acts admin-email-actions" }, ...btns);
       }
 
@@ -424,16 +478,24 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         }, tpl.label)
       );
 
-      const sendReply = status => async () => {
+      const sendReply = (status, btn) => async () => {
         const reply = replyInput.value.trim();
         if (reply.length < 3) return toast("Write a reply first (at least 3 characters).", true);
+        const restore = setBusy(btn, "Sending...");
         try {
           await api(`/contact-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { status, reply });
+          msg.adminReply = reply;
+          msg.status = status;
+          msg.repliedAt = Date.now();
+          updateContactInboxSummary(contactMessagesCache);
+          renderContactMessages();
           toast(status === "RESOLVED"
             ? "Reply saved and message marked Resolved."
             : "Reply saved and delivered to the user.");
-          await loadContactMessages();
-        } catch (error) { toast(error.message, true); }
+        } catch (error) {
+          toast(error.message, true);
+          restore();
+        }
       };
 
       const gmailSubject = `Re: ${msg.subject || "Wapas Mila Support"}`;
@@ -443,6 +505,11 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         const bodyNow = replyInput.value.trim() || gmailBody;
         return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(msg.senderEmail || "")}&su=${encodeURIComponent(gmailSubject)}&body=${encodeURIComponent(bodyNow)}`;
       };
+
+      const sendBtn = h("button", { class: "btn btn-sm", type: "button" }, msg.adminReply ? "Send Updated Reply" : "Send Reply");
+      sendBtn.onclick = sendReply("REPLIED", sendBtn);
+      const resolveBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, "Reply & Mark Resolved");
+      resolveBtn.onclick = sendReply("RESOLVED", resolveBtn);
 
       const card = h("article", { class: `admin-contact-card${msgStatus === "NEW" ? " is-new" : ""}` },
         h("div", { class: "admin-contact-card-head" },
@@ -481,8 +548,8 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           ),
           replyInput,
           h("div", { class: "admin-contact-actions" },
-            h("button", { class: "btn btn-sm", type: "button", onclick: sendReply("REPLIED") }, msg.adminReply ? "Send Updated Reply" : "Send Reply"),
-            h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: sendReply("RESOLVED") }, "Reply & Mark Resolved"),
+            sendBtn,
+            resolveBtn,
             msg.senderEmail
               ? h("a", {
                   class: "btn btn-sm btn-outline",
@@ -520,10 +587,10 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     });
   }
 
-  async function loadContactMessages() {
+  async function loadContactMessages(prefetched = null) {
     wireContactFilters();
-    const { messages } = await api("/contact-messages");
-    contactMessagesCache = Array.isArray(messages) ? messages : [];
+    const data = prefetched && Array.isArray(prefetched.messages) ? prefetched : await api("/contact-messages");
+    contactMessagesCache = Array.isArray(data.messages) ? data.messages : [];
     updateContactInboxSummary(contactMessagesCache);
     renderContactMessages();
   }
@@ -643,26 +710,43 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         }, tpl.label)
       );
 
-      const sendReply = async () => {
+      const sendBtn = h("button", { class: "btn btn-sm", type: "button" }, msg.adminReply ? "Update Official Reply" : "Publish Reply");
+      sendBtn.onclick = async () => {
         const reply = replyInput.value.trim();
         if (reply.length < 3) return toast("Write a reply first (at least 3 characters).", true);
+        const restore = setBusy(sendBtn, "Publishing...");
         try {
           await api(`/community-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { action: "REPLY", reply });
+          msg.adminReply = reply;
+          msg.status = "REPLIED";
+          msg.repliedAt = Date.now();
+          updateCommunitySummary(communityMessagesCache);
+          renderCommunityMessages();
           toast("Official Admin reply published to the Community page.");
-          await loadCommunityMessages();
-        } catch (error) { toast(error.message, true); }
+        } catch (error) {
+          toast(error.message, true);
+          restore();
+        }
       };
 
-      const toggleVisibility = async () => {
+      const visBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, msgStatus === "HIDDEN" ? "Show in Community" : "Hide from Community");
+      visBtn.onclick = async () => {
         const action = msgStatus === "HIDDEN" ? "SHOW" : "HIDE";
+        const restore = setBusy(visBtn, action === "HIDE" ? "Hiding..." : "Showing...");
         try {
           await api(`/community-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { action });
+          msg.status = action === "HIDE" ? "HIDDEN" : (msg.adminReply ? "REPLIED" : "VISIBLE");
+          updateCommunitySummary(communityMessagesCache);
+          renderCommunityMessages();
           toast(action === "HIDE" ? "Feedback hidden from member view." : "Feedback restored to member view.");
-          await loadCommunityMessages();
-        } catch (error) { toast(error.message, true); }
+        } catch (error) {
+          toast(error.message, true);
+          restore();
+        }
       };
 
-      const deleteFeedback = async () => {
+      const delBtn = h("button", { class: "btn btn-sm btn-warn", type: "button" }, "Delete");
+      delBtn.onclick = async () => {
         const ok = confirmAction
           ? await confirmAction({
             title: "Delete Community Feedback?",
@@ -672,11 +756,17 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           })
           : false;
         if (!ok) return;
+        const restore = setBusy(delBtn, "Deleting...");
         try {
           await api(`/community-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { action: "DELETE" });
+          communityMessagesCache = communityMessagesCache.filter(item => item.id !== msg.id);
+          updateCommunitySummary(communityMessagesCache);
+          renderCommunityMessages();
           toast("Community feedback deleted.");
-          await loadCommunityMessages();
-        } catch (error) { toast(error.message, true); }
+        } catch (error) {
+          toast(error.message, true);
+          restore();
+        }
       };
 
       return h("article", { class: `admin-contact-card${msgStatus === "VISIBLE" && !msg.adminReply ? " is-new" : ""}` },
@@ -718,9 +808,9 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           ),
           replyInput,
           h("div", { class: "admin-contact-actions" },
-            h("button", { class: "btn btn-sm", type: "button", onclick: sendReply }, msg.adminReply ? "Update Official Reply" : "Publish Reply"),
-            h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: toggleVisibility }, msgStatus === "HIDDEN" ? "Show in Community" : "Hide from Community"),
-            h("button", { class: "btn btn-sm btn-warn", type: "button", onclick: deleteFeedback }, "Delete")
+            sendBtn,
+            visBtn,
+            delBtn
           )
         )
       );
@@ -747,10 +837,10 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     });
   }
 
-  async function loadCommunityMessages() {
+  async function loadCommunityMessages(prefetched = null) {
     wireCommunityFilters();
-    const { messages } = await api("/community-messages");
-    communityMessagesCache = Array.isArray(messages) ? messages : [];
+    const data = prefetched && Array.isArray(prefetched.messages) ? prefetched : await api("/community-messages");
+    communityMessagesCache = Array.isArray(data.messages) ? data.messages : [];
     updateCommunitySummary(communityMessagesCache);
     renderCommunityMessages();
   }
@@ -764,11 +854,13 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       })
       : false;
     if (!ok) return;
+    const restore = setBusy($("#reconcileBtn"), "Closing out...");
     try {
       const result = await api("/returns/reconcile", "POST");
       toast(`Reconciled: ${result.closed} closed, ${result.alreadyReturned} already returned.`);
       await loadReturned();
     } catch (error) { toast(error.message, true); }
+    finally { restore(); }
   }
   $("#reconcileBtn")?.addEventListener("click", reconcile);
 

@@ -2,7 +2,7 @@
 // to the secure server, which verifies it and (on success) sets a time-limited admin claim.
 // All changes go through the server; Firestore rules only allow admin READS here.
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
-import { createAdminExtras } from "./admin-extras.js";
+import { createAdminExtras } from "./admin-extras.js?v=2";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
   GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut
@@ -131,6 +131,18 @@ const fmtDate = ts => {
 };
 const badge = s => h("span", { class: "badge badge-" + (s || "PENDING") }, s || "UNKNOWN");
 
+function setAdminBtnBusy(btn, busyText) {
+  if (!btn) return () => {};
+  const prevText = btn.textContent;
+  const prevDisabled = btn.disabled;
+  btn.disabled = true;
+  if (busyText) btn.textContent = busyText;
+  return () => {
+    btn.disabled = prevDisabled;
+    btn.textContent = prevText;
+  };
+}
+
 async function api(path, method = "GET", body) {
   if (!currentUser) throw new Error("Please sign in first.");
   const token = await currentUser.getIdToken();
@@ -146,7 +158,7 @@ async function api(path, method = "GET", body) {
 const extras = createAdminExtras({
   api, h, toast, apiBase: API_BASE,
   getToken: () => currentUser.getIdToken(),
-  onUserDecision: (u, action) => userAction(u, action),
+  onUserDecision: (u, action, btn) => userAction(u, action, btn),
   confirmAction: opts => adminConfirm(opts)
 });
 
@@ -509,15 +521,25 @@ function enterDashboard(unlockUntil) {
   refreshAll();
 }
 
+let bgRefreshTimer = null;
+function scheduleBackgroundRefresh(tasks) {
+  clearTimeout(bgRefreshTimer);
+  bgRefreshTimer = setTimeout(() => {
+    Promise.allSettled(tasks.map(fn => Promise.resolve().then(fn))).catch(() => {});
+  }, 50);
+}
+
 async function refreshAll() {
   const safe = p => Promise.resolve(p).catch(e => toast(e.message, true));
+  const contactReq = api("/contact-messages").catch(() => ({ messages: [] }));
+  const reviewReq = api("/review-requests").catch(() => ({ requests: [] }));
+  const communityReq = api("/community-messages").catch(() => ({ messages: [] }));
   await Promise.all([
-    safe(loadStats()),
+    safe(loadStats({ contactReq, reviewReq, communityReq })),
     safe(loadPending()),
-    extras.loadContactMessages ? safe(extras.loadContactMessages()) : Promise.resolve(),
-    extras.loadCommunityMessages ? safe(extras.loadCommunityMessages()) : Promise.resolve()
-  ]);
-  await Promise.all([
+    extras.loadContactMessages ? safe(contactReq.then(d => extras.loadContactMessages(d))) : Promise.resolve(),
+    extras.loadCommunityMessages ? safe(communityReq.then(d => extras.loadCommunityMessages(d))) : Promise.resolve(),
+    extras.loadReviews ? safe(reviewReq.then(d => extras.loadReviews(d))) : Promise.resolve(),
     safe(loadUsers()),
     safe(loadPosts()),
     safe(loadExpired()),
@@ -526,7 +548,6 @@ async function refreshAll() {
     safe(loadCities()),
     safe(loadSettings()),
     safe(loadLogs()),
-    extras.loadReviews ? safe(extras.loadReviews()) : Promise.resolve(),
     extras.loadReturned ? safe(extras.loadReturned()) : Promise.resolve(),
     extras.loadEmails ? safe(extras.loadEmails()) : Promise.resolve(),
     extras.loadWarnings ? safe(extras.loadWarnings()) : Promise.resolve()
@@ -647,7 +668,7 @@ function renderDailyStrategy({ todayUsers, todayPosts, todayReturns, todayMessag
 }
 
 async function count(q) { return (await getCountFromServer(q)).data().count; }
-async function loadStats() {
+async function loadStats(prefetched = {}) {
   const users = collection(db, "users");
   const posts = collection(db, "lost_found_posts");
   const returns = collection(db, "returns");
@@ -678,9 +699,9 @@ async function loadStats() {
     safeCount(query(posts, where("createdAt", ">=", startOfToday))),
     safeCount(query(returns, where("status", "==", "VERIFIED"), where("verifiedAt", ">=", startOfToday))),
     getDocs(query(posts, where("createdAt", ">=", sevenDaysAgo), orderBy("createdAt", "desc"), limit(250))).catch(() => ({ docs: [] })),
-    api("/contact-messages").catch(() => ({ messages: [] })),
-    api("/review-requests").catch(() => ({ requests: [] })),
-    api("/community-messages").catch(() => ({ messages: [] }))
+    prefetched.contactReq || api("/contact-messages").catch(() => ({ messages: [] })),
+    prefetched.reviewReq || api("/review-requests").catch(() => ({ requests: [] })),
+    prefetched.communityReq || api("/community-messages").catch(() => ({ messages: [] }))
   ]);
 
   const lostActive = lostActiveRaw ?? cityPostDocs.filter(d => d.data().postType === "LOST").length;
@@ -851,7 +872,19 @@ async function openMemberProfile(uid) {
 }
 $("#mdClose")?.addEventListener("click", () => $("#memberDetailDialog").close());
 
-async function userAction(u, action) {
+let pendingUsers = [];
+function renderPendingTables() {
+  const renderInto = body => {
+    if (!body) return;
+    body.innerHTML = "";
+    if (!pendingUsers.length) return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending users.")));
+    pendingUsers.forEach(u => userRow(u, body, false));
+  };
+  renderInto($("#pendingBody"));
+  renderInto($("#approvalsBody"));
+}
+
+async function userAction(u, action, btn = null) {
   let body = null;
   if (action === "reject") {
     const reason = await askReason({
@@ -882,8 +915,28 @@ async function userAction(u, action) {
     if (!(await adminConfirm({ title: `${label} Member`, text: `${label} ${u.fullName} (${u.email})?`, okText: label }))) return;
   }
 
+  const busyMap = { approve: "Approving...", reject: "Rejecting...", block: "Suspending...", unblock: "Unblocking...", "request-info": "Sending..." };
+  const restoreBtn = setAdminBtnBusy(btn, busyMap[action] || "Working...");
   try {
     const out = await api(`/users/${u.uid}/${action}`, "POST", body || undefined);
+    const nextStatus = out.status || { approve: "APPROVED", reject: "REJECTED", block: "BLOCKED", unblock: "APPROVED", "request-info": "PENDING" }[action] || u.status;
+    u.status = nextStatus;
+    if (action === "request-info") u.infoRequested = true;
+    if (action === "approve" || action === "unblock") {
+      u.infoRequested = false;
+      u.blockReason = "";
+      u.warningCount = 0;
+    }
+    if (action === "block" && body?.reason) u.blockReason = body.reason;
+
+    const targetInAll = allUsers.find(item => item.uid === u.uid);
+    if (targetInAll) Object.assign(targetInAll, { status: u.status, infoRequested: u.infoRequested, blockReason: u.blockReason, warningCount: u.warningCount });
+    pendingUsers = nextStatus === "PENDING"
+      ? pendingUsers.map(item => (item.uid === u.uid ? { ...item, ...u } : item))
+      : pendingUsers.filter(item => item.uid !== u.uid);
+    renderPendingTables();
+    renderUsers();
+
     const mail = action === "approve" && out.email ? ` (approval e-mail: ${out.email.status})` : "";
     const msgMap = {
       approve: `Approved: ${u.fullName}${mail}`,
@@ -893,13 +946,26 @@ async function userAction(u, action) {
       "request-info": `Additional info requested from ${u.fullName}`
     };
     toast(msgMap[action] || "Updated.");
-    await Promise.all([loadStats(), loadPending(), loadUsers(), loadLogs(), extras.loadAll()]);
-  } catch (e) { toast(e.message, true); }
+    scheduleBackgroundRefresh([
+      () => loadStats(),
+      () => loadLogs(),
+      () => (extras.loadReviews ? extras.loadReviews() : null),
+      () => (action === "approve" && extras.loadEmails ? extras.loadEmails() : null)
+    ]);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    restoreBtn();
+  }
 }
 
 function actionButtons(u) {
   if (u.role === "super_admin") return h("span", { class: "hint" }, "Super Admin");
-  const b = (action, text, cls) => h("button", { class: "btn btn-sm " + cls, type: "button", onclick: () => userAction(u, action) }, text);
+  const b = (action, text, cls) => {
+    const btn = h("button", { class: "btn btn-sm " + cls, type: "button" }, text);
+    btn.onclick = () => userAction(u, action, btn);
+    return btn;
+  };
   const out = [];
   if (u.status === "PENDING") {
     out.push(b("approve", "Approve", ""), b("request-info", "Req. Info", "btn-outline"), b("reject", "Reject", "btn-warn"), b("block", "Suspend", "btn-danger"));
@@ -931,15 +997,8 @@ function userRow(u, tbody, withStatus) {
 
 async function loadPending() {
   const docList = await safeWhereOrderedDocs(collection(db, "users"), "status", "PENDING", "createdAt", 100);
-  const docs = docList.map(d => ({ uid: d.id, ...d.data() }));
-  const renderInto = (body) => {
-    if (!body) return;
-    body.innerHTML = "";
-    if (!docs.length) return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending users.")));
-    docs.forEach(u => userRow(u, body, false));
-  };
-  renderInto($("#pendingBody"));
-  renderInto($("#approvalsBody"));
+  pendingUsers = docList.map(d => ({ uid: d.id, ...d.data() }));
+  renderPendingTables();
 }
 
 let allUsers = [];
@@ -1024,30 +1083,41 @@ $("#postEditForm").addEventListener("submit", async event => {
     eventDate: $("#editPostDate").value
   };
   const save = $("#savePostEdit");
-  save.disabled = true;
+  const restoreSave = setAdminBtnBusy(save, "Saving...");
   try {
     await api(`/posts/${encodeURIComponent(editingPostId)}/edit`, "POST", body);
+    const target = adminPosts.find(p => p.id === editingPostId);
+    if (target) Object.assign(target, body);
+    renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch"));
+    renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch"));
     $("#postEditDialog").close();
     toast("Post updated.");
-    await Promise.all([loadPosts(), loadExpired(), loadLogs()]);
+    scheduleBackgroundRefresh([() => loadExpired(), () => loadLogs()]);
   } catch (error) {
     notice($("#postEditMessage"), error.message, "error");
   } finally {
-    save.disabled = false;
+    restoreSave();
   }
 });
 
-async function postAction(id, action) {
+async function postAction(id, action, btn = null) {
   const label = action[0].toUpperCase() + action.slice(1);
   if (!(await adminConfirm({ title: `${label} Post`, text: `${label} this post?`, okText: label, danger: action === "remove" || action === "reject" }))) return;
+  const restoreBtn = setAdminBtnBusy(btn, "Working...");
   try {
     const result = await api(`/posts/${id}/${action}`, "POST");
+    const nextStatus = result.status || { approve: "APPROVED", reject: "REJECTED", remove: "REMOVED", restore: "APPROVED" }[action];
+    const target = adminPosts.find(p => p.id === id);
+    if (target && nextStatus) target.status = nextStatus;
+    renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch"));
+    renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch"));
     toast(result.notificationWarning || "Post action completed");
-    await Promise.all([loadPosts(), loadExpired(), loadLogs()]);
+    scheduleBackgroundRefresh([() => loadExpired(), () => loadStats(), () => loadLogs()]);
   }
   catch (e) { toast(e.message, true); }
+  finally { restoreBtn(); }
 }
-async function extendPost(id) {
+async function extendPost(id, btn = null) {
   const raw = await askReason({
     title: "Extend Listing Expiry",
     hint: "Enter the number of days to extend this post (1 to 90).",
@@ -1057,8 +1127,18 @@ async function extendPost(id) {
   });
   const days = Number(raw);
   if (!days || days < 1) return;
-  try { await api(`/posts/${id}/extend`, "POST", { days }); toast("Expiry extended"); await Promise.all([loadPosts(), loadExpired(), loadLogs()]); }
+  const restoreBtn = setAdminBtnBusy(btn, "Extending...");
+  try {
+    await api(`/posts/${id}/extend`, "POST", { days });
+    const target = adminPosts.find(p => p.id === id);
+    if (target) target.status = "APPROVED";
+    renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch"));
+    renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch"));
+    toast("Expiry extended");
+    scheduleBackgroundRefresh([() => loadExpired(), () => loadLogs()]);
+  }
   catch (e) { toast(e.message, true); }
+  finally { restoreBtn(); }
 }
 
 let adminPosts = [];
@@ -1097,11 +1177,19 @@ function renderTypedPosts(type, body, filterEl, searchEl) {
   if (!list.length) return body.append(h("tr", {}, h("td", { colspan: "7", class: "empty" }, `No ${type.toLowerCase()} posts found.`)));
   list.forEach(p => {
     const id = p.id;
-    const act = (action, text, cls = "") => h("button", { class: "btn btn-sm " + cls, type: "button", onclick: () => postAction(id, action) }, text);
+    const act = (action, text, cls = "") => {
+      const btn = h("button", { class: "btn btn-sm " + cls, type: "button" }, text);
+      btn.onclick = () => postAction(id, action, btn);
+      return btn;
+    };
     const acts = h("div", { class: "acts" });
     if (p.status !== "RETURNED") acts.append(h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openPostEditor(p) }, "Edit"));
     if (p.status === "PENDING") acts.append(act("approve", "Approve"), act("reject", "Reject", "btn-warn"));
-    if (p.status === "APPROVED") acts.append(act("remove", "Remove", "btn-danger"), h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => extendPost(id) }, "Extend"));
+    if (p.status === "APPROVED") {
+      const extBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, "Extend");
+      extBtn.onclick = () => extendPost(id, extBtn);
+      acts.append(act("remove", "Remove", "btn-danger"), extBtn);
+    }
     if (p.status === "REMOVED" || p.status === "EXPIRED" || p.status === "REJECTED") acts.append(act("restore", "Restore"));
     body.append(h("tr", {}, h("td", {}, buildPostThumb(p)), h("td", {}, p.title), h("td", {}, p.postType), h("td", {}, p.category),
       h("td", {}, p.cityName), h("td", {}, badge(p.status)), h("td", {}, acts)));
@@ -1135,12 +1223,14 @@ async function loadExpired() {
   if (snap.empty) return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No expired post history.")));
   snap.docs.forEach(d => {
     const p = d.data();
+    const extBtn = h("button", { class: "btn btn-sm", type: "button" }, "Extend");
+    extBtn.onclick = () => extendPost(p.postId, extBtn);
+    const resBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, "Restore");
+    resBtn.onclick = () => postAction(p.postId, "restore", resBtn);
     body.append(h("tr", {},
       h("td", {}, p.title), h("td", {}, p.city), h("td", {}, fmtDate(p.expiryDate)),
       h("td", {}, fmtDate(p.expiredTimestamp)),
-      h("td", {}, h("div", { class: "acts" },
-        h("button", { class: "btn btn-sm", type: "button", onclick: () => extendPost(p.postId) }, "Extend"),
-        h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => postAction(p.postId, "restore") }, "Restore")))));
+      h("td", {}, h("div", { class: "acts" }, extBtn, resBtn))));
   });
 }
 
@@ -1152,18 +1242,31 @@ async function loadSafety() {
   if (!pendingAttachments.length) attachmentsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending attachments.")));
   pendingAttachments.forEach(d => {
     const a = d.data();
-    const act = async action => {
-      try { await api(`/attachments/${d.id}/${action}`, "POST"); toast("Attachment reviewed"); loadSafety(); }
-      catch (e) { toast(e.message, true); }
+    const row = h("tr", {});
+    const act = async (action, btn) => {
+      const restoreBtn = setAdminBtnBusy(btn, "Working...");
+      try {
+        await api(`/attachments/${d.id}/${action}`, "POST");
+        row.remove();
+        if (!attachmentsBody.children.length) {
+          attachmentsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No pending attachments.")));
+        }
+        toast("Attachment reviewed");
+        scheduleBackgroundRefresh([() => loadLogs()]);
+      }
+      catch (e) { toast(e.message, true); restoreBtn(); }
     };
-    attachmentsBody.append(h("tr", {},
+    const appBtn = h("button", { class: "btn btn-sm", type: "button" }, "Approve");
+    const rejBtn = h("button", { class: "btn btn-sm btn-danger", type: "button" }, "Reject");
+    appBtn.onclick = () => act("approve", appBtn);
+    rejBtn.onclick = () => act("reject", rejBtn);
+    row.append(
       h("td", {}, a.chatId),
       h("td", {}, a.uploaderId),
       h("td", {}, badge(a.scanStatus || "RULES_FALLBACK"), a.scanReason ? h("div", { class: "hint" }, a.scanReason) : null),
       h("td", {}, badge(a.status)),
-      h("td", {}, h("div", { class: "acts" },
-        h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve"),
-        h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => act("reject") }, "Reject")))));
+      h("td", {}, h("div", { class: "acts" }, appBtn, rejBtn)));
+    attachmentsBody.append(row);
   });
   const reportDocs = await safeWhereOrderedDocs(collection(db, "reports"), "status", "OPEN", "createdAt", 200);
   const reportsBody = $("#reportsBody"); reportsBody.innerHTML = "";
@@ -1185,25 +1288,42 @@ async function loadSafety() {
     const matchedUser = allUsers.find(u => u.uid === a.uid);
     const displayUser = a.fullName || matchedUser?.fullName || a.uid;
     const displayEmail = a.email || matchedUser?.email || "";
-    const act = async action => {
+    const statusTd = h("td", {}, badge(a.status));
+    const actionTd = h("td", {});
+    const act = async (action, btn) => {
       if (!(await adminConfirm({ title: "Review Appeal", text: `${action === "approve" ? "Approve appeal and restore account access" : "Reject appeal"} for ${displayUser}?`, okText: action === "approve" ? "Approve & Unblock" : "Reject", danger: action === "reject" }))) return;
+      const restoreBtn = setAdminBtnBusy(btn, "Working...");
       try {
         await api(`/appeals/${d.id}/${action}`, "POST");
+        const nextStatus = action === "approve" ? "APPROVED" : "REJECTED";
+        statusTd.replaceChildren(badge(nextStatus));
+        actionTd.replaceChildren(h("span", { class: "hint" }, "Reviewed"));
+        if (action === "approve" && matchedUser) {
+          matchedUser.status = "APPROVED";
+          matchedUser.warningCount = 0;
+          matchedUser.blockReason = "";
+          renderUsers();
+        }
         toast(action === "approve" ? "Appeal approved & member account restored." : "Appeal rejected.");
-        await Promise.all([loadStats(), loadPending(), loadUsers(), loadSafety(), loadLogs(), extras.loadAll()]);
+        scheduleBackgroundRefresh([() => loadStats(), () => loadPending(), () => loadUsers(), () => loadLogs()]);
       }
-      catch (e) { toast(e.message, true); }
+      catch (e) { toast(e.message, true); restoreBtn(); }
     };
     const isPending = (a.status || "PENDING") === "PENDING";
+    if (isPending) {
+      const appBtn = h("button", { class: "btn btn-sm", type: "button" }, "Approve & Unblock");
+      const rejBtn = h("button", { class: "btn btn-sm btn-warn", type: "button" }, "Reject");
+      appBtn.onclick = () => act("approve", appBtn);
+      rejBtn.onclick = () => act("reject", rejBtn);
+      actionTd.append(h("div", { class: "acts" }, appBtn, rejBtn));
+    } else {
+      actionTd.append(h("span", { class: "hint" }, "Reviewed"));
+    }
     appealsBody.append(h("tr", {},
       h("td", {}, h("strong", {}, displayUser), displayEmail ? h("div", { class: "hint" }, displayEmail) : null),
       h("td", {}, h("div", {}, a.reason || "-"), a.blockReason ? h("div", { class: "hint", style: "color:#b3261e" }, `Block reason: ${a.blockReason}`) : null),
-      h("td", {}, badge(a.status)),
-      h("td", {}, isPending
-        ? h("div", { class: "acts" },
-            h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve & Unblock"),
-            h("button", { class: "btn btn-sm btn-warn", type: "button", onclick: () => act("reject") }, "Reject"))
-        : h("span", { class: "hint" }, "Reviewed"))));
+      statusTd,
+      actionTd));
   });
 }
 
@@ -1237,8 +1357,15 @@ async function loadAdminHeroes() {
 $("#approveReward").addEventListener("click", async () => {
   const uid = $("#heroUid").value.trim();
   if (!uid) return toast("Enter a user UID.", true);
-  try { await api(`/rewards/${uid}/approve`, "POST"); toast("Monthly reward approved"); loadLogs(); }
+  const btn = $("#approveReward");
+  const restoreBtn = setAdminBtnBusy(btn, "Approving...");
+  try {
+    await api(`/rewards/${uid}/approve`, "POST");
+    toast("Monthly reward approved");
+    scheduleBackgroundRefresh([() => loadLogs()]);
+  }
   catch (e) { toast(e.message, true); }
+  finally { restoreBtn(); }
 });
 
 // ---------- notifications broadcaster ----------
@@ -1287,24 +1414,36 @@ function renderCities() {
       && (!st || (st === "on") === !!c.enabled))
     .sort((a, b) => (b.enabled - a.enabled) || (a.province || "").localeCompare(b.province || "") || (a.name || "").localeCompare(b.name || ""));
   if (!list.length) return body.append(h("tr", {}, h("td", { colspan: "6", class: "empty" }, "No cities or universities added yet. Click '+ Add City / University' to add and enable your first location.")));
-  list.forEach(c => body.append(h("tr", {},
-    h("td", {}, c.name),
-    h("td", {}, badge(c.kind || "City")),
-    h("td", {}, c.province),
-    h("td", {}, c.country),
-    h("td", {}, badge(c.enabled ? "ENABLED" : "DISABLED")),
-    h("td", {}, h("div", { class: "acts" },
-      h("button", { class: "btn btn-sm " + (c.enabled ? "btn-warn" : ""), type: "button", onclick: () => toggleCity(c) }, c.enabled ? "Disable" : "Enable"),
-      h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openCityDialog(c) }, "Edit"))))));
+  list.forEach(c => {
+    const toggleBtn = h("button", { class: "btn btn-sm " + (c.enabled ? "btn-warn" : ""), type: "button" }, c.enabled ? "Disable" : "Enable");
+    toggleBtn.onclick = () => toggleCity(c, toggleBtn);
+    body.append(h("tr", {},
+      h("td", {}, c.name),
+      h("td", {}, badge(c.kind || "City")),
+      h("td", {}, c.province),
+      h("td", {}, c.country),
+      h("td", {}, badge(c.enabled ? "ENABLED" : "DISABLED")),
+      h("td", {}, h("div", { class: "acts" },
+        toggleBtn,
+        h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => openCityDialog(c) }, "Edit")))));
+  });
 }
 ["#cityKind", "#cityProvince", "#cityState"].forEach(s => $(s)?.addEventListener("change", renderCities));
 $("#citySearch").addEventListener("input", renderCities);
 
-async function toggleCity(c) {
+async function toggleCity(c, btn = null) {
   const action = c.enabled ? "Disable" : "Enable";
   if (!(await adminConfirm({ title: `${action} Location`, text: `${action} ${c.name}?`, okText: action, danger: c.enabled }))) return;
-  try { await api(`/cities/${c.id}/toggle`, "POST", { enabled: !c.enabled }); toast(`${c.name} ${c.enabled ? "disabled" : "enabled"}`); await Promise.all([loadCities(), loadStats(), loadLogs()]); }
+  const restoreBtn = setAdminBtnBusy(btn, "Saving...");
+  try {
+    await api(`/cities/${c.id}/toggle`, "POST", { enabled: !c.enabled });
+    c.enabled = !c.enabled;
+    renderCities();
+    toast(`${c.name} ${c.enabled ? "enabled" : "disabled"}`);
+    scheduleBackgroundRefresh([() => loadStats(), () => loadLogs()]);
+  }
   catch (e) { toast(e.message, true); }
+  finally { restoreBtn(); }
 }
 const dlg = $("#cityDialog");
 function openCityDialog(c) {
@@ -1337,10 +1476,24 @@ $("#cSave").addEventListener("click", async () => {
     kind: $("#cKind")?.value || "City",
     enabled: $("#cEnabled") ? $("#cEnabled").checked : false
   };
+  const saveBtn = $("#cSave");
+  const restoreBtn = setAdminBtnBusy(saveBtn, "Saving...");
   try {
-    if (editingCityId) await api(`/cities/${editingCityId}`, "PUT", body); else await api("/cities", "POST", body);
-    dlg.close(); toast("Location saved"); await Promise.all([loadCities(), loadStats(), loadLogs()]);
+    if (editingCityId) {
+      await api(`/cities/${editingCityId}`, "PUT", body);
+      const existing = cities.find(c => c.id === editingCityId);
+      if (existing) Object.assign(existing, body);
+      renderCities();
+    } else {
+      const created = await api("/cities", "POST", body);
+      if (created?.id) cities.push({ id: created.id, ...body });
+      renderCities();
+    }
+    dlg.close();
+    toast("Location saved");
+    scheduleBackgroundRefresh([() => loadCities(), () => loadStats(), () => loadLogs()]);
   } catch (e) { notice($("#cityDialogMsg"), e.message, "error"); }
+  finally { restoreBtn(); }
 });
 
 const OFFICIAL_PAKISTAN_IDS = (() => {
@@ -1400,10 +1553,14 @@ renderCities = function () {
     if (other) other.disabled = true;
     try {
       const res = await api("/cities/all-pakistan", "POST", { enabled: nextState });
+      cities.forEach(c => {
+        if (OFFICIAL_PAKISTAN_IDS.has(c.id)) c.enabled = nextState;
+      });
+      renderCities();
       toast(nextState
         ? `Location turned ON for All Pakistan (${res.count || OFFICIAL_PAKISTAN_IDS.size} cities)`
         : "Standard Pakistani cities disabled");
-      await Promise.all([loadCities(), loadSettings(), loadStats(), loadLogs()]);
+      scheduleBackgroundRefresh([() => loadCities(), () => loadSettings(), () => loadStats(), () => loadLogs()]);
     } catch (e) {
       syncAllPakistanUI();
       toast(e.message, true);
@@ -1455,7 +1612,7 @@ async function persistWebsiteSettings(successToast = "Settings saved") {
   await api("/settings", "PUT", collectWebsiteSettingsPayload());
   syncAutoApproveBadges();
   toast(successToast);
-  loadLogs();
+  scheduleBackgroundRefresh([() => loadLogs()]);
 }
 async function loadSettings() {
   let s = null;
