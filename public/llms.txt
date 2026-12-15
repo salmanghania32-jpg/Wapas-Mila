@@ -1,0 +1,28 @@
+# Wapas Mila
+
+> Pakistan's trusted Lost & Found community platform for reporting lost belongings, returning found items safely, and reconnecting owners through verified members and private moderated chat.
+
+Wapas Mila ("returned" in Urdu) helps people across Pakistan recover lost wallets, mobile phones, CNICs, keys, bags, laptops, watches, and documents without exposing personal phone numbers or home addresses publicly.
+
+## Key Pages
+
+- [Home](https://wapas-mila.salmanghania32.workers.dev/): Overview, live search, safety guidelines, active cities across Pakistan, and support center.
+- [About Wapas Mila](https://wapas-mila.salmanghania32.workers.dev/about.html): Mission, how Wapas Mila works in 4 safe steps, and community safety rules.
+- [Lost & Found Board](https://wapas-mila.salmanghania32.workers.dev/lost-found.html): Browse and filter approved lost and found item reports by city, category, and keywords.
+- [Hero Wall](https://wapas-mila.salmanghania32.workers.dev/heroes.html): Community recognition wall honoring verified helpers who returned lost items.
+- [Create Account](https://wapas-mila.salmanghania32.workers.dev/signup.html): Free member registration across supported cities, universities, and campuses in Pakistan.
+- [Login](https://wapas-mila.salmanghania32.workers.dev/login.html): Member sign-in for reporting items, chatting privately, and tracking verified returns.
+
+## How Wapas Mila Keeps Users Safe
+
+- Email-verified and admin-approved members.
+- Moderated public listings before publication.
+- Private in-app chat that blocks phone numbers, external links, and extortion attempts.
+- Guidance to verify exact ownership clues privately and meet in busy, well-lit public places during daylight.
+- Free community service (`PKR 0`) — never pay advance delivery or finder fees.
+
+## Contact
+
+- Founder & Administrator: Salman Ghani (`salmanghania32@gmail.com`)
+- Website: https://wapas-mila.salmanghania32.workers.dev/
+- Sitemap: https://wapas-mila.salmanghania32.workers.dev/sitemap.xml

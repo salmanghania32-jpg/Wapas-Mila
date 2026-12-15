@@ -1,3 +1,43 @@
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+Disallow: /workspace.html
+Disallow: /pending.html
+Disallow: /profile.html
+Disallow: /chat.html
+Disallow: /certificate.html
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+
+User-agent: Meta-ExternalAgent
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /wm-ops-7x9k
+
 User-agent: *
 Allow: /
 Disallow: /api/
