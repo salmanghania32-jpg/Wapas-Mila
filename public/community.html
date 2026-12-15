@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Wapas Mila Member Community — Share your honest feedback, tell us what changes we should make, and read official Admin replies in a privacy-protected space.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=35">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15803D">
+<title>Member Community Feedback — Wapas Mila</title>
+</head>
+<body data-page="community">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a>
+  <button class="btn btn-install btn-sm install-top" data-install-app type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button>
+  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
+  <nav id="navLinks" class="nav-links" aria-label="Main navigation">
+    <a href="index.html">Home</a>
+    <a href="about.html">About</a>
+    <a href="lost-found.html">Lost &amp; Found</a>
+    <a href="heroes.html">Heroes</a>
+    <a href="community.html" aria-current="page">Community</a>
+    <a class="btn btn-outline btn-sm" href="login.html">Login</a>
+    <a class="btn btn-sm" href="signup.html">Sign up</a>
+  </nav>
+</header>
+
+<main class="section-shell wm-comm-page-wrap">
+  <div id="commPreviewBar" class="wm-comm-preview-bar" hidden>
+    <strong>Community Feedback Preview Mode (Sample Data)</strong>
+    <a class="btn btn-outline btn-sm" href="workspace.html?preview=1#community">Open inside Workspace →</a>
+  </div>
+
+  <div id="commLoading" class="wm-comm-empty">Checking your sign-in session...</div>
+
+  <section id="commAuthGate" class="wm-comm-gate" hidden aria-labelledby="commGateTitle">
+    <span class="wm-comm-kicker">Member Community Feedback</span>
+    <h1 id="commGateTitle">Share Your Feedback — Tell Us What Changes We Should Make</h1>
+    <p class="wm-comm-lead">How is Wapas Mila working for you? Sign in or create a free account to share your suggestions, tell us what features or changes we should make next, and read feedback from fellow members along with official Admin replies.</p>
+    <div class="wm-comm-gate-box">
+      <strong>Privacy-First Member Access</strong>
+      <p>To keep every member safe and spam-free, community messages are visible only to signed-in Wapas Mila accounts. Email addresses, phone numbers, and private profile details are never shown.</p>
+      <div class="wm-comm-gate-actions">
+        <a class="btn" href="login.html?next=community.html">Login to Community</a>
+        <a class="btn btn-outline" href="signup.html?next=community.html">Create Free Account</a>
+      </div>
+    </div>
+  </section>
+
+  <div id="commMemberBar" class="wm-comm-member-bar" hidden>
+    <div>
+      <strong id="commMemberLabel">Signed-in Member</strong>
+      <small id="commMemberSub">Every logged-in member can read and post feedback safely.</small>
+    </div>
+    <div class="wm-comm-member-actions">
+      <a class="btn btn-outline btn-sm" id="commReturnLink" href="workspace.html">Open User Workspace</a>
+      <button class="btn btn-outline btn-sm" id="commLogoutBtn" type="button">Logout</button>
+    </div>
+  </div>
+
+  <div id="commBoardMount" hidden></div>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted community that helps people recover lost belongings and recognizes honest helpers.</p></div>
+    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a><a href="community.html">Community Feedback</a></div>
+    <div class="footer-col"><h4>Workspace</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html">User Workspace</a><a href="pending.html">Account review status</a></div>
+    <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
+  </div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.</span></div>
+</footer>
+
+<script src="site.js?v=4" defer></script>
+<script type="module" src="community.js?v=1"></script>
+<script type="module" src="pwa.js"></script>
+<script type="module" src="i18n.js"></script>
+</body>
+</html>

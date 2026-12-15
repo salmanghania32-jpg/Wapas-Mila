@@ -43,7 +43,8 @@ onAuthStateChanged(auth, async user => {
     makeNavLink("about.html", "About"),
     makeNavLink("lost-found.html", "Lost & Found"),
     makeNavLink("heroes.html", "Heroes", true),
-    makeNavLink("workspace.html", "My Account"),
+    makeNavLink("community.html", "Community"),
+    makeNavLink("workspace.html", "User Workspace"),
     outBtn
   );
   loadHeroes();

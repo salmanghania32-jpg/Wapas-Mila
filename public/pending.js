@@ -353,7 +353,7 @@ async function handleApprovedTransition() {
   if (emailPollTimer) { clearInterval(emailPollTimer); emailPollTimer = null; }
   const badge = $("#statusBadge");
   if (badge) {
-    badge.textContent = "Approved — Opening My Account";
+    badge.textContent = "Approved — Opening User Workspace";
     badge.className = "pending-badge done";
   }
   if ($("#stepAdmin")) $("#stepAdmin").className = "pending-step done";
@@ -363,7 +363,7 @@ async function handleApprovedTransition() {
     if (doneSub) doneSub.textContent = "Unlocked! Shifting...";
   }
   if ($("#liveSyncNote")) $("#liveSyncNote").hidden = true;
-  say("Account approved by Admin! Shifting you to My Account automatically...", "success");
+  say("Account approved by Admin! Shifting you to User Workspace automatically...", "success");
   try {
     await currentUser.reload();
     await currentUser.getIdToken(true);
@@ -643,6 +643,8 @@ if (isPreview) {
   if ($("#pendingPreviewBar")) $("#pendingPreviewBar").hidden = false;
   if ($("#topLogoutBtn")) $("#topLogoutBtn").textContent = "Exit Preview";
   if ($("#logoutBtn")) $("#logoutBtn").textContent = "Exit Preview";
+  if ($("#pendingCommunityBtn")) $("#pendingCommunityBtn").href = "community.html?preview=1";
+  if ($("#pendingCommunityCardBtn")) $("#pendingCommunityCardBtn").href = "community.html?preview=1";
   currentUser = {
     uid: "preview-pending",
     email: previewState.profile.email,

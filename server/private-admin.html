@@ -16,7 +16,7 @@
 <link rel="modulepreload" href="/admin.js?v=19">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js">
-<link rel="stylesheet" href="/style.css?v=28">
+<link rel="stylesheet" href="/style.css?v=36">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -164,8 +164,9 @@
     <button class="tab" data-tab="rewards">Rewards Management</button>
     <button class="tab" data-tab="cities">Cities &amp; Universities</button>
     <button class="tab" data-tab="contact-messages"><span class="admin-tab-label">Contact Messages</span> <span class="admin-tab-count" id="contactTabBadge" hidden>0</span></button>
+    <button class="tab" data-tab="community-messages"><span class="admin-tab-label">Community Feedback</span> <span class="admin-tab-count" id="communityTabBadge" hidden>0</span></button>
     <button class="tab" data-tab="notifications">Notifications</button>
-    <button class="tab" data-tab="emails">Email Management</button>
+    <button class="tab" data-tab="emails"><span class="admin-tab-label">Email Management</span> <span class="admin-tab-count" id="emailTabBadge" hidden>0</span></button>
 
     <div class="admin-nav-group">System</div>
     <button class="tab" data-tab="logs">Audit Logs</button>
@@ -216,6 +217,7 @@
             <button class="btn btn-sm" type="button" data-jump-tab="approvals">Review Pending</button>
             <button class="btn btn-outline btn-sm" type="button" data-jump-tab="lost">Moderate Items</button>
             <button class="btn btn-outline btn-sm" type="button" data-jump-tab="contact-messages">Contact Inbox</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="community-messages">Community Feedback</button>
             <button class="btn btn-outline btn-sm" id="exportOverview" type="button">Export CSV</button>
           </div>
         </div>
@@ -446,6 +448,36 @@
       <div id="contactMessagesList" class="admin-contact-list"></div>
     </section>
 
+    <!-- 12b. Community Feedback Messages -->
+    <section id="tab-community-messages" hidden>
+      <div class="admin-contact-head">
+        <div>
+          <h2>Community Feedback &amp; Suggestions</h2>
+          <p class="hint">All feedback posted by signed-in members on the Community page appears here. Reply to publish an official response under their message, or hide/delete inappropriate feedback.</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="communityReloadBtn" type="button">Refresh Community</button>
+      </div>
+      <div class="admin-contact-stats" id="communityInboxStats"></div>
+      <div class="toolbar">
+        <select id="communityStatusFilter" aria-label="Filter community feedback by status">
+          <option value="">All messages</option>
+          <option value="VISIBLE">Needs Reply (Visible)</option>
+          <option value="REPLIED">Replied</option>
+          <option value="HIDDEN">Hidden</option>
+        </select>
+        <select id="communityCategoryFilter" aria-label="Filter community feedback by topic">
+          <option value="">All Topics</option>
+          <option value="Suggested Changes">Suggested Changes</option>
+          <option value="Website Experience">Website Experience</option>
+          <option value="New Feature Idea">New Feature Idea</option>
+          <option value="Design & Ease of Use">Design &amp; Ease of Use</option>
+          <option value="Bug / Issue">Bug / Issue</option>
+        </select>
+        <input id="communitySearchInput" type="search" placeholder="Search member name, email, city or feedback...">
+      </div>
+      <div id="communityMessagesList" class="admin-contact-list"></div>
+    </section>
+
     <!-- 13. Notifications -->
     <section id="tab-notifications" hidden>
       <h2>Send Notifications</h2>
@@ -469,9 +501,30 @@
 
     <!-- 14. Email Management -->
     <section id="tab-emails" hidden>
-      <h2>Email Management</h2>
-      <p class="hint">Monitor automated approval emails and safely retry failed deliveries.</p>
-      <div class="table-wrap"><table><thead><tr><th>Recipient</th><th>Type</th><th>Status</th><th>Attempts</th><th>Last error</th><th>Sent / next retry</th><th>Action</th></tr></thead><tbody id="emailBody"></tbody></table></div>
+      <div class="admin-contact-head">
+        <div>
+          <h2>Email Management</h2>
+          <p class="hint">Monitor automated approval emails, check server setup status, and send or mark pending notifications.</p>
+        </div>
+        <div class="acts">
+          <button class="btn btn-outline btn-sm" id="emailRetryAllBtn" type="button">Retry All Pending</button>
+          <button class="btn btn-outline btn-sm" id="emailReloadBtn" type="button">Refresh</button>
+        </div>
+      </div>
+      <div id="emailConfigBanner" class="admin-email-banner" hidden></div>
+      <div class="admin-contact-stats" id="emailStatsStrip"></div>
+      <div class="toolbar">
+        <select id="emailStatusFilter" aria-label="Filter email status">
+          <option value="ALL">All Email Records</option>
+          <option value="ATTENTION">Needs Attention</option>
+          <option value="NOT_CONFIGURED">Setup Pending</option>
+          <option value="FAILED">Failed</option>
+          <option value="SENT">Sent Automatically</option>
+          <option value="HANDLED_MANUALLY">Handled Manually</option>
+        </select>
+        <input id="emailSearchInput" type="search" placeholder="Search recipient name or email..." style="min-width:240px;flex:1">
+      </div>
+      <div class="table-wrap"><table class="admin-email-table"><thead><tr><th>Recipient</th><th>Type</th><th>Status</th><th>Attempts</th><th>Details</th><th>Sent / Next Retry</th><th>Action</th></tr></thead><tbody id="emailBody"></tbody></table></div>
     </section>
 
     <!-- 15. Audit Logs -->

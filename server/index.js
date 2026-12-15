@@ -21,7 +21,8 @@ import {
   evaluateReviewEligibility, emailDeliveryId, approvalEmail, retryDelayMs, shouldAttempt,
   itemSnapshotFrom, isReturnedPost, canMarkReturned, buildMemberReturnedItem, heroSummary,
   detectProhibitedShare, extractAsciiAndPdfStrings, extractPdfInspectableText,
-  findNearestPakistanCity, evaluateVpnSignals, analyzeLostFoundQuery
+  findNearestPakistanCity, evaluateVpnSignals, analyzeLostFoundQuery,
+  COMMUNITY_CATEGORIES, normalizeCommunityCategory, formatCommunityAuthorName, sanitizeCommunityPostForMember
 } from "../cloudflare-workers/workspace-logic.js";
 import { toMs, unreadCount } from "../public/chat-receipts.js";
 import { fetchDailyOnlineWelcomePhotos } from "../public/welcome-feed.js";
@@ -57,19 +58,61 @@ const RATE_LIMIT_HMAC_KEY = String(process.env.RATE_LIMIT_HMAC_KEY || "").length
 if (String(process.env.RATE_LIMIT_HMAC_KEY || "").length < 32) {
   console.warn("INFO: RATE_LIMIT_HMAC_KEY not configured (min 32 chars); using ephemeral in-memory rate-limit key.");
 }
-const EMAIL_FROM = String(process.env.EMAIL_FROM || "");
+const EMAIL_FROM = String(process.env.EMAIL_FROM || "").trim();
+const EMAIL_API_KEY = String(process.env.EMAIL_API_KEY || "").trim();
+const EMAIL_API_URL = String(process.env.EMAIL_API_URL || "https://api.resend.com/emails").trim();
 const PUBLIC_SITE_URL = String(process.env.PUBLIC_SITE_URL || "").replace(/\/+$/, "");
 let mailTransport = null;
-if (process.env.EMAIL_SMTP_URL && EMAIL_FROM && PUBLIC_SITE_URL) {
+if (process.env.EMAIL_SMTP_URL && EMAIL_FROM) {
   try {
     mailTransport = nodemailer.createTransport(process.env.EMAIL_SMTP_URL);
   } catch (error) {
-    console.warn("INFO: Invalid EMAIL_SMTP_URL; email alerts disabled:", error.message);
+    console.warn("INFO: Invalid EMAIL_SMTP_URL; SMTP alerts disabled:", error.message);
   }
 }
-const emailAlertsEnabled = Boolean(mailTransport && EMAIL_FROM && PUBLIC_SITE_URL);
+const emailAlertsEnabled = Boolean((mailTransport || EMAIL_API_KEY) && EMAIL_FROM && PUBLIC_SITE_URL);
 
-if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL, EMAIL_FROM and PUBLIC_SITE_URL are configured.");
+function resolveSiteUrlExpress(req, fallback = "") {
+  const configuredUrl = String(PUBLIC_SITE_URL || fallback || "").trim().replace(/\/+$/, "");
+  if (configuredUrl) {
+    try {
+      const parsed = new URL(configuredUrl);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.origin;
+    } catch { /* ignore invalid */ }
+  }
+  if (req) {
+    const host = String(req.get?.("host") || "").trim();
+    const proto = String(req.protocol || "https").toLowerCase();
+    if (host && (proto === "https" || proto === "http")) {
+      try {
+        return new URL(`${proto}://${host}`).origin;
+      } catch { /* ignore invalid */ }
+    }
+  }
+  return "";
+}
+
+function getEmailConfigStatusExpress(req) {
+  const hasSmtp = Boolean(mailTransport);
+  const hasResend = Boolean(EMAIL_API_KEY);
+  const hasFrom = Boolean(EMAIL_FROM);
+  const resolvedSite = resolveSiteUrlExpress(req);
+  const hasSiteUrl = Boolean(resolvedSite);
+  const missing = [];
+  if (!hasSmtp && !hasResend) missing.push("EMAIL_SMTP_URL or EMAIL_API_KEY");
+  if (!hasFrom) missing.push("EMAIL_FROM");
+  if (!hasSiteUrl) missing.push("PUBLIC_SITE_URL");
+  return {
+    configured: Boolean((hasSmtp || hasResend) && hasFrom && hasSiteUrl),
+    provider: hasSmtp ? "SMTP" : hasResend ? "RESEND" : "NONE",
+    hasProvider: hasSmtp || hasResend,
+    hasFrom,
+    hasSiteUrl,
+    missing
+  };
+}
+
+if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL (or EMAIL_API_KEY), EMAIL_FROM and PUBLIC_SITE_URL are configured.");
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
@@ -540,7 +583,7 @@ app.post("/api/admin/users/:uid/:action", requireAdmin, async (req, res) => {
 
     let email;
     if (req.params.action === "approve") {
-      email = await afterApprovalExpress(req.params.uid, u);
+      email = await afterApprovalExpress(req.params.uid, u, resolveSiteUrlExpress(req));
     } else if (req.params.action === "unblock" && update.status === "APPROVED") {
       await createNotificationOnce(`unblocked_${req.params.uid}_${Date.now()}`, {
         uid: req.params.uid, type: "ACCOUNT_UNBLOCKED", title: "Account Unblocked & Restored",
@@ -843,7 +886,7 @@ async function filterPublicPosts(documents) {
   );
 }
 
-function publicPost(postId, data) {
+function publicPost(postId, data, viewerUid = "") {
   const coordinates = data.approxCoordinates;
   return {
     id: postId,
@@ -865,7 +908,8 @@ function publicPost(postId, data) {
     eventDate: data.eventDate,
     photoCount: Math.min(5, Math.max(0, Number(data.photoCount) || 0)),
     publishedAt: data.publishedAt || data.createdAt,
-    expiryDate: data.expiryDate
+    expiryDate: data.expiryDate,
+    ...(viewerUid ? { isOwner: data.ownerId === viewerUid } : {})
   };
 }
 
@@ -1362,7 +1406,7 @@ app.get("/api/public/posts/:id", requireApproved, async (req, res) => {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const snap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
     if (!snap.exists || !(await isPublicPost(snap.id, snap.data()))) return res.status(404).json({ error: "Post not found." });
-    const post = publicPost(snap.id, snap.data());
+    const post = publicPost(snap.id, snap.data(), req.member.uid);
     post.photos = [];
     if (post.photoCount > 0) {
       const prefix = `lost-found/${snap.data().ownerId}/${snap.id}/`;
@@ -1393,7 +1437,7 @@ app.get("/api/public/posts", requireApproved, async (req, res) => {
       .get();
     const visibleDocuments = await filterPublicPosts(snapshot.docs);
     const posts = visibleDocuments
-      .map(document => publicPost(document.id, document.data()))
+      .map(document => publicPost(document.id, document.data(), req.member.uid))
       .sort((a, b) => toMs(b.publishedAt) - toMs(a.publishedAt));
     res.json({
       ok: true,
@@ -2429,7 +2473,33 @@ async function resolveOpenReviewRequestExpress(uid) {
   });
 }
 
-async function deliverEmailExpress(deliveryId, { force = false } = {}) {
+async function sendEmailExpress({ to, subject, text, html, idempotencyKey }) {
+  if (mailTransport && EMAIL_FROM) {
+    await mailTransport.sendMail({ from: EMAIL_FROM, to, subject, text, html });
+    return;
+  }
+  if (EMAIL_API_KEY && EMAIL_FROM) {
+    const res = await fetch(EMAIL_API_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${EMAIL_API_KEY}`,
+        "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {})
+      },
+      body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject, text, html }),
+      signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(10_000) : undefined
+    });
+    if (!res.ok) {
+      const err = new Error(`HTTP_${res.status}`);
+      err.code = `HTTP_${res.status}`;
+      throw err;
+    }
+    return;
+  }
+  throw new Error("NOT_CONFIGURED");
+}
+
+async function deliverEmailExpress(deliveryId, { force = false, siteUrlOverride = "" } = {}) {
   const ref = adminDb.doc(`${EMAIL_COLLECTION}/${deliveryId}`);
   const startedAt = Date.now();
   const claim = await adminDb.runTransaction(async tx => {
@@ -2449,7 +2519,8 @@ async function deliverEmailExpress(deliveryId, { force = false } = {}) {
   });
   if (claim.skipped) return { status: claim.delivery?.status || "MISSING", skipped: claim.skipped };
   const delivery = claim.delivery;
-  if (!mailTransport || !emailAlertsEnabled || !PUBLIC_SITE_URL) {
+  const siteUrl = resolveSiteUrlExpress(null, siteUrlOverride);
+  if ((!mailTransport && !EMAIL_API_KEY) || !EMAIL_FROM || !siteUrl) {
     const now = Timestamp.now();
     await ref.update({
       status: "NOT_CONFIGURED", lastError: "NOT_CONFIGURED", lastAttemptAt: now,
@@ -2459,9 +2530,9 @@ async function deliverEmailExpress(deliveryId, { force = false } = {}) {
   }
   const previousAttempts = Number(delivery.attempts || 0);
   try {
-    const loginUrl = new URL("/login.html", PUBLIC_SITE_URL).href;
+    const loginUrl = new URL("/login.html", siteUrl).href;
     const content = approvalEmail({ name: delivery.recipientName, loginUrl });
-    await mailTransport.sendMail({ from: EMAIL_FROM, to: delivery.to, subject: content.subject, text: content.text, html: content.html });
+    await sendEmailExpress({ to: delivery.to, idempotencyKey: deliveryId, ...content });
     const finishedAt = Timestamp.now();
     await ref.update({
       status: "SENT", attempts: previousAttempts + 1, sentAt: finishedAt, lastAttemptAt: finishedAt,
@@ -2482,7 +2553,7 @@ async function deliverEmailExpress(deliveryId, { force = false } = {}) {
   }
 }
 
-async function afterApprovalExpress(uid, user) {
+async function afterApprovalExpress(uid, user, siteUrlOverride = "") {
   const result = { status: "UNKNOWN" };
   try {
     await createNotificationOnce(`approved_${uid}`, {
@@ -2502,7 +2573,7 @@ async function afterApprovalExpress(uid, user) {
       status: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) ? "QUEUED" : "FAILED_PERMANENT",
       attempts: 0, createdAt: now, updatedAt: now
     }).catch(() => {});
-    const outcome = await deliverEmailExpress(id);
+    const outcome = await deliverEmailExpress(id, { siteUrlOverride });
     result.status = outcome.status;
     if (outcome.skipped) result.skipped = outcome.skipped;
   } catch {
@@ -2827,7 +2898,7 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     }
     if (autoApproveUsers) {
       Promise.allSettled([
-        afterApprovalExpress(uid, userDoc),
+        afterApprovalExpress(uid, userDoc, resolveSiteUrlExpress(req)),
         writeLog({ uid, email }, "USER_AUTO_APPROVED", "user", uid, `${fullName} <${email}>: auto-approved`)
       ]).catch(() => {});
     }
@@ -2843,6 +2914,9 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     res.status(500).json({ error: "Could not save your account details. Please try again." });
   }
 });
+
+const geoReverseCache = new Map();
+const GEO_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 app.post("/api/location/verify", async (req, res) => {
   try {
@@ -2868,43 +2942,56 @@ app.post("/api/location/verify", async (req, res) => {
 
     let location = null;
     if (hasCoords) {
+      const fallback = findNearestPakistanCity(lat, lng);
+      const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+      const cachedGeo = geoReverseCache.get(cacheKey);
       let city = "";
       let area = "";
       let province = "";
       let country = "";
       let source = "gps_nearest";
       let hasExactAddrCity = false;
-      try {
-        const nomUrl = new URL("https://nominatim.openstreetmap.org/reverse");
-        nomUrl.searchParams.set("format", "jsonv2");
-        nomUrl.searchParams.set("lat", lat.toFixed(5));
-        nomUrl.searchParams.set("lon", lng.toFixed(5));
-        nomUrl.searchParams.set("zoom", "14");
-        nomUrl.searchParams.set("addressdetails", "1");
-        nomUrl.searchParams.set("accept-language", "en");
-        const geoRes = await fetch(nomUrl.href, {
-          headers: {
-            "User-Agent": "WapasMila/1.0 (+https://wapas-mila.com)",
-            Accept: "application/json",
-            "Accept-Language": "en"
-          },
-          signal: AbortSignal.timeout(2500)
-        });
-        if (geoRes.ok) {
-          const geoJson = await geoRes.json();
-          const addr = geoJson?.address || {};
-          hasExactAddrCity = Boolean(addr.city);
-          city = cleanText(addr.city || addr.town || addr.municipality || addr.state_district || addr.county || "", 0, 80) || "";
-          if (!/^[A-Za-z0-9\s.'-]+$/.test(city)) city = "";
-          city = city.replace(/\s+(?:District|Tehsil)$/i, "").trim();
-          area = cleanText(addr.suburb || addr.neighbourhood || addr.quarter || addr.road || "", 0, 100) || "";
-          province = cleanText(addr.state || addr.region || "", 0, 80) || "";
-          country = cleanText(addr.country || "", 0, 80) || "";
-          if (city || country) source = "gps_geocoded";
-        }
-      } catch { /* fallback to local PK matcher */ }
 
-      const fallback = findNearestPakistanCity(lat, lng);
+      if (cachedGeo && Date.now() - cachedGeo.at < GEO_CACHE_TTL_MS) {
+        ({ city, area, province, country, source, hasExactAddrCity } = cachedGeo);
+      } else {
+        try {
+          const nomUrl = new URL("https://nominatim.openstreetmap.org/reverse");
+          nomUrl.searchParams.set("format", "jsonv2");
+          nomUrl.searchParams.set("lat", lat.toFixed(5));
+          nomUrl.searchParams.set("lon", lng.toFixed(5));
+          nomUrl.searchParams.set("zoom", "14");
+          nomUrl.searchParams.set("addressdetails", "1");
+          nomUrl.searchParams.set("accept-language", "en");
+          const nomTimeout = fallback && fallback.distanceKm <= 25 ? 850 : 1800;
+          const geoRes = await fetch(nomUrl.href, {
+            headers: {
+              "User-Agent": "WapasMila/1.0 (+https://wapas-mila.com)",
+              Accept: "application/json",
+              "Accept-Language": "en"
+            },
+            signal: AbortSignal.timeout(nomTimeout)
+          });
+          if (geoRes.ok) {
+            const geoJson = await geoRes.json();
+            const addr = geoJson?.address || {};
+            hasExactAddrCity = Boolean(addr.city);
+            city = cleanText(addr.city || addr.town || addr.municipality || addr.state_district || addr.county || "", 0, 80) || "";
+            if (!/^[A-Za-z0-9\s.'-]+$/.test(city)) city = "";
+            city = city.replace(/\s+(?:District|Tehsil)$/i, "").trim();
+            area = cleanText(addr.suburb || addr.neighbourhood || addr.quarter || addr.road || "", 0, 100) || "";
+            province = cleanText(addr.state || addr.region || "", 0, 80) || "";
+            country = cleanText(addr.country || "", 0, 80) || "";
+            if (city || country) source = "gps_geocoded";
+          }
+        } catch { /* fallback to local PK matcher */ }
+
+        if (city || fallback) {
+          if (geoReverseCache.size > 1000) geoReverseCache.clear();
+          geoReverseCache.set(cacheKey, { at: Date.now(), city, area, province, country, source, hasExactAddrCity });
+        }
+      }
+
       if (fallback) {
         if (!city || (fallback.distanceKm <= 25 && (!hasExactAddrCity || city.toLowerCase().includes(fallback.city.toLowerCase())))) {
           city = fallback.city;
@@ -2925,21 +3012,19 @@ app.post("/api/location/verify", async (req, res) => {
 
     const token = bearer(req);
     if (token && adminConfigured) {
-      try {
-        const decoded = await adminAuth.verifyIdToken(token, false);
-        if (decoded?.uid) {
-          const userUpdate = { vpnDetected: vpn.vpnDetected, updatedAt: FieldValue.serverTimestamp() };
-          if (location) userUpdate.detectedLocation = location;
-          await adminDb.doc(`users/${decoded.uid}`).update(userUpdate).catch(() => {});
-          if (location?.city) {
-            await adminDb.doc(`profile_cards/${decoded.uid}`).set({
-              uid: decoded.uid,
-              cityName: location.city,
-              updatedAt: FieldValue.serverTimestamp()
-            }, { merge: true }).catch(() => {});
-          }
+      void adminAuth.verifyIdToken(token, false).then(async decoded => {
+        if (!decoded?.uid) return;
+        const userUpdate = { vpnDetected: vpn.vpnDetected, updatedAt: FieldValue.serverTimestamp() };
+        if (location) userUpdate.detectedLocation = location;
+        await adminDb.doc(`users/${decoded.uid}`).update(userUpdate).catch(() => {});
+        if (location?.city) {
+          await adminDb.doc(`profile_cards/${decoded.uid}`).set({
+            uid: decoded.uid,
+            cityName: location.city,
+            updatedAt: FieldValue.serverTimestamp()
+          }, { merge: true }).catch(() => {});
         }
-      } catch { /* anonymous or expired token on public page */ }
+      }).catch(() => {});
     }
 
     res.json({
@@ -3011,7 +3096,7 @@ app.post("/api/admin/review-requests/:id/reply", requireAdmin, async (req, res) 
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not save the reply." }); }
 });
 
-app.get("/api/admin/email-deliveries", requireAdmin, async (_req, res) => {
+app.get("/api/admin/email-deliveries", requireAdmin, async (req, res) => {
   try {
     const snap = await adminDb.collection(EMAIL_COLLECTION).limit(200).get();
     const deliveries = snap.docs.map(d => {
@@ -3019,21 +3104,89 @@ app.get("/api/admin/email-deliveries", requireAdmin, async (_req, res) => {
       return {
         id: d.id, kind: x.kind, uid: x.uid, to: x.to, recipientName: x.recipientName || "",
         status: x.status, attempts: Number(x.attempts || 0), lastError: x.lastError || "",
-        createdAt: toMs(x.createdAt), sentAt: toMs(x.sentAt), lastAttemptAt: toMs(x.lastAttemptAt), nextRetryAt: toMs(x.nextRetryAt)
+        createdAt: toMs(x.createdAt), sentAt: toMs(x.sentAt), handledAt: toMs(x.handledAt),
+        handledBy: x.handledBy || "", lastAttemptAt: toMs(x.lastAttemptAt), nextRetryAt: toMs(x.nextRetryAt)
       };
     }).sort((a, b) => b.createdAt - a.createdAt);
-    res.json({ ok: true, deliveries });
+    res.json({ ok: true, deliveries, emailConfig: getEmailConfigStatusExpress(req) });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not load e-mail deliveries." }); }
+});
+
+app.post("/api/admin/email-deliveries/retry-all", requireAdmin, async (req, res) => {
+  try {
+    const emailConfig = getEmailConfigStatusExpress(req);
+    if (!emailConfig.configured) {
+      return res.status(400).json({
+        error: `Automated email sending is not configured yet (missing: ${emailConfig.missing.join(", ")}).`,
+        emailConfig
+      });
+    }
+    const snap = await adminDb.collection(EMAIL_COLLECTION).limit(200).get();
+    const pendingIds = snap.docs
+      .filter(d => ["NOT_CONFIGURED", "FAILED", "QUEUED"].includes(String(d.data()?.status || "")))
+      .slice(0, 25)
+      .map(d => d.id);
+    const siteUrlOverride = resolveSiteUrlExpress(req);
+    let attempted = 0;
+    let sent = 0;
+    let failed = 0;
+    for (const id of pendingIds) {
+      const outcome = await deliverEmailExpress(id, { force: true, siteUrlOverride });
+      if (!outcome.skipped) {
+        attempted++;
+        if (outcome.status === "SENT") sent++;
+        else failed++;
+      }
+    }
+    await writeLog(req.admin, "EMAIL_RETRY_ALL", "email_delivery", "batch", `attempted ${attempted}, sent ${sent}, failed ${failed}`);
+    res.json({ ok: true, attempted, sent, failed, emailConfig });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not retry pending e-mails." }); }
 });
 
 app.post("/api/admin/email-deliveries/:id/retry", requireAdmin, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Delivery not found." });
-    const outcome = await deliverEmailExpress(req.params.id, { force: true });
+    const emailConfig = getEmailConfigStatusExpress(req);
+    const outcome = await deliverEmailExpress(req.params.id, { force: true, siteUrlOverride: resolveSiteUrlExpress(req) });
     if (outcome.skipped === "MISSING") return res.status(404).json({ error: "Delivery not found." });
     await writeLog(req.admin, "EMAIL_RETRY", "email_delivery", req.params.id, `result ${outcome.status}`);
-    res.json({ ok: true, ...outcome });
+    res.json({ ok: true, ...outcome, emailConfig });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not retry this e-mail." }); }
+});
+
+app.post("/api/admin/email-deliveries/:id/mark-handled", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Delivery not found." });
+    const ref = adminDb.doc(`${EMAIL_COLLECTION}/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Delivery not found." });
+    const current = snap.data();
+    if (current.status === "SENT") {
+      return res.json({ ok: true, status: "SENT", alreadySent: true });
+    }
+    const now = Timestamp.now();
+    await ref.update({
+      status: "HANDLED_MANUALLY",
+      handledAt: now,
+      handledBy: req.admin.uid,
+      lastError: FieldValue.delete(),
+      leaseUntil: FieldValue.delete(),
+      nextRetryAt: FieldValue.delete(),
+      updatedAt: now
+    });
+    if (current.uid && req.body?.notifyInApp !== false) {
+      await createNotificationOnce(`approved_${current.uid}`, {
+        uid: current.uid,
+        type: "ACCOUNT_APPROVED",
+        title: "Your account is approved",
+        message: "Your full member dashboard is now available.",
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    }
+    await writeLog(req.admin, "EMAIL_HANDLED_MANUALLY", "email_delivery", req.params.id, `marked handled for ${current.to || current.uid}`);
+    res.json({ ok: true, status: "HANDLED_MANUALLY", handledAt: now.toMillis() });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not mark delivery as handled." }); }
 });
 
 app.get("/api/admin/warnings", requireAdmin, async (req, res) => {
@@ -3877,6 +4030,163 @@ app.post("/api/admin/contact-messages/:id/reply", requireAdmin, async (req, res)
     await writeLog(req.admin, "CONTACT_MESSAGE_REPLIED", "contact_message", id, `${status}: ${msg.senderEmail || msg.uid}`);
     res.json({ ok: true, status });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not save reply." }); }
+});
+
+// ---------- Community Feedback & Suggestions Board ----------
+const COMMUNITY_COLLECTION = "community_messages";
+
+app.get("/api/community/messages", requireSignedIn, async (req, res) => {
+  try {
+    const snap = await adminDb.collection(COMMUNITY_COLLECTION).orderBy("createdAt", "desc").limit(200).get();
+    const visible = snap.docs
+      .filter(d => String(d.data()?.status || "VISIBLE") !== "HIDDEN")
+      .map(d => sanitizeCommunityPostForMember(d.id, d.data(), req.authUser.uid, toMs))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const repliedCount = visible.filter(m => Boolean(m.adminReply)).length;
+    res.json({
+      ok: true,
+      categories: COMMUNITY_CATEGORIES,
+      messages: visible.slice(0, 120),
+      stats: { totalVisible: visible.length, repliedCount }
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load community messages." }); }
+});
+
+app.post("/api/community/messages", requireSignedIn, rateLimit(12, 15 * 60 * 1000, "community-post"), async (req, res) => {
+  try {
+    if (req.authUser.profile?.status === "BLOCKED") {
+      return res.status(403).json({ error: "Blocked accounts cannot post to Community Feedback." });
+    }
+    const message = cleanText(req.body?.message, 5, 1200);
+    if (!message) {
+      return res.status(400).json({ error: "Please write your feedback between 5 and 1200 characters." });
+    }
+    if (contactViolation(message)) {
+      return res.status(400).json({ error: "For your privacy, do not include phone numbers, email addresses, CNIC numbers, or personal contact info." });
+    }
+    if (suspiciousContent(message)) {
+      return res.status(400).json({ error: "External links, abusive language, or payment requests are not allowed in Community Feedback." });
+    }
+    const category = normalizeCommunityCategory(req.body?.category);
+    const rawRating = Number(req.body?.rating);
+    const rating = Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : null;
+    const authorDisplayName = formatCommunityAuthorName(req.authUser.profile, req.authUser.displayName);
+    const authorCity = String(req.authUser.profile?.cityName || "Pakistan").replace(/\s+/g, " ").trim().slice(0, 60) || "Pakistan";
+    const accountStatus = String(req.authUser.profile?.status || "PENDING").slice(0, 30);
+    const now = Timestamp.now();
+    const record = {
+      uid: req.authUser.uid,
+      authorFullName: String(req.authUser.displayName || "").slice(0, 100),
+      authorEmail: String(req.authUser.email || "").slice(0, 254),
+      authorDisplayName,
+      authorCity,
+      accountStatus,
+      category,
+      rating,
+      message,
+      status: "VISIBLE",
+      adminReply: "",
+      repliedBy: "",
+      repliedAt: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    const docRef = await adminDb.collection(COMMUNITY_COLLECTION).add(record);
+    const item = sanitizeCommunityPostForMember(docRef.id, record, req.authUser.uid, toMs);
+    res.status(201).json({ ok: true, id: docRef.id, item });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not publish your feedback." }); }
+});
+
+app.delete("/api/community/messages/:id", requireSignedIn, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid feedback id." });
+    const ref = adminDb.doc(`${COMMUNITY_COLLECTION}/${id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Feedback message not found." });
+    if (snap.data()?.uid !== req.authUser.uid) {
+      return res.status(403).json({ error: "You can only delete your own community feedback." });
+    }
+    await ref.delete();
+    res.json({ ok: true });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not delete your feedback." }); }
+});
+
+app.get("/api/admin/community-messages", requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb.collection(COMMUNITY_COLLECTION).orderBy("createdAt", "desc").limit(200).get();
+    res.json({
+      ok: true,
+      categories: COMMUNITY_CATEGORIES,
+      messages: snap.docs.map(d => {
+        const m = d.data();
+        return {
+          id: d.id,
+          uid: m.uid || "",
+          authorFullName: m.authorFullName || "",
+          authorEmail: m.authorEmail || "",
+          authorDisplayName: m.authorDisplayName || formatCommunityAuthorName(null, m.authorFullName),
+          authorCity: m.authorCity || "Pakistan",
+          accountStatus: m.accountStatus || "PENDING",
+          category: normalizeCommunityCategory(m.category),
+          rating: Number.isInteger(Number(m.rating)) ? Number(m.rating) : null,
+          message: m.message || "",
+          status: m.status || "VISIBLE",
+          adminReply: m.adminReply || "",
+          createdAt: toMs(m.createdAt),
+          repliedAt: toMs(m.repliedAt)
+        };
+      })
+    });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not load community feedback." }); }
+});
+
+app.post("/api/admin/community-messages/:id/reply", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid feedback id." });
+    const ref = adminDb.doc(`${COMMUNITY_COLLECTION}/${id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Feedback message not found." });
+    const msg = snap.data();
+    const action = String(req.body?.action || "REPLY").toUpperCase();
+    const now = Timestamp.now();
+
+    if (action === "DELETE") {
+      await ref.delete();
+      await writeLog(req.admin, "COMMUNITY_MESSAGE_DELETED", "community_message", id, `${msg.authorEmail || msg.uid}`);
+      return res.json({ ok: true, deleted: true });
+    }
+
+    if (action === "HIDE" || action === "SHOW") {
+      const nextStatus = action === "HIDE" ? "HIDDEN" : (msg.adminReply ? "REPLIED" : "VISIBLE");
+      await ref.update({ status: nextStatus, updatedAt: now });
+      await writeLog(req.admin, `COMMUNITY_MESSAGE_${action}`, "community_message", id, `${nextStatus}: ${msg.authorEmail || msg.uid}`);
+      return res.json({ ok: true, status: nextStatus });
+    }
+
+    const reply = cleanText(req.body?.reply, 3, 1000);
+    if (!reply) return res.status(400).json({ error: "Please write a reply message (3+ characters)." });
+    await ref.update({
+      adminReply: reply,
+      status: "REPLIED",
+      repliedBy: req.admin.uid,
+      repliedAt: now,
+      updatedAt: now
+    });
+    if (msg.uid) {
+      await adminDb.collection("notifications").add({
+        uid: msg.uid,
+        type: "COMMUNITY_REPLY",
+        title: "Admin replied to your Community feedback",
+        message: reply,
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    }
+    await writeLog(req.admin, "COMMUNITY_MESSAGE_REPLIED", "community_message", id, `REPLIED: ${msg.authorEmail || msg.uid}`);
+    res.json({ ok: true, status: "REPLIED", adminReply: reply });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not update community feedback." }); }
 });
 
 // ---------- Gemini AI Lost & Found assistant ----------

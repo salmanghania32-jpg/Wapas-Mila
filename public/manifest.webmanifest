@@ -20,7 +20,7 @@
   ],
   "shortcuts": [
     { "name": "Lost & Found", "short_name": "Lost & Found", "url": "/lost-found.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "My Workspace", "short_name": "Account", "url": "/workspace.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "User Workspace", "short_name": "Workspace", "url": "/workspace.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
     { "name": "Private Chat", "short_name": "Chat", "url": "/chat.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

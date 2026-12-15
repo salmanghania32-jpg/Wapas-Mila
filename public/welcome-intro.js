@@ -56,15 +56,43 @@
     updateGreeting("");
   }
 
+  const INTRO_CYCLE_KEY = "wm_intro_cycle_v1";
+  const SKIPS_BETWEEN_LOGOS = 5;
+
+  function readCycleRemaining() {
+    for (const store of [() => localStorage, () => sessionStorage]) {
+      try {
+        const raw = store().getItem(INTRO_CYCLE_KEY);
+        if (raw !== null && raw !== "") {
+          const parsed = Number.parseInt(raw, 10);
+          return Number.isFinite(parsed) ? parsed : 0;
+        }
+      } catch { /* ignore */ }
+    }
+    return null;
+  }
+
+  function writeCycleRemaining(val) {
+    const clean = String(Math.max(0, Math.floor(val)));
+    try { localStorage.setItem(INTRO_CYCLE_KEY, clean); } catch { /* ignore */ }
+    try { sessionStorage.setItem(INTRO_CYCLE_KEY, clean); } catch { /* ignore */ }
+  }
+
   function shouldSkipOnArrival() {
     const ua = navigator.userAgent || "";
     if (/Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(ua)) {
       return true;
     }
     const params = new URLSearchParams(window.location.search);
+    if (params.get("welcome") === "1") return false;
     if (params.get("welcome") === "0" || params.get("skipIntro") === "1") return true;
     const hash = window.location.hash || "";
     if (hash && hash.length > 1) return true;
+    const remaining = readCycleRemaining();
+    if (remaining !== null && remaining > 0) {
+      writeCycleRemaining(remaining - 1);
+      return true;
+    }
     return false;
   }
 
@@ -206,6 +234,7 @@
 
   function openIntro() {
     dismissed = false;
+    writeCycleRemaining(SKIPS_BETWEEN_LOGOS);
     lastShownSec = -1;
     startTime = performance.now();
     curtain.hidden = false;

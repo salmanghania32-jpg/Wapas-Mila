@@ -1,6 +1,9 @@
 import { auth, API_BASE } from "./firebase-config.js";
 
 const CACHE_KEY = "wm_detected_loc_v1";
+const SESSION_KEY = "wm_loc_verified_session_v1";
+const CACHE_FRESH_MS = 6 * 60 * 60 * 1000;
+const SESSION_FRESH_MS = 15 * 60 * 1000;
 const GATE_ID = "wmLocationGate";
 let lastOptions = { requireLocation: true, onUpdate: null };
 let verifyPromise = null;
@@ -30,6 +33,32 @@ function saveCachedLocation(location) {
   } catch { /* ignore storage quota errors */ }
 }
 
+function getSessionVerification() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Number.isFinite(parsed.at) || Date.now() - parsed.at > SESSION_FRESH_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionVerification(data) {
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+      at: Date.now(),
+      vpnDetected: Boolean(data?.vpnDetected),
+      cfCountry: data?.cfCountry || ""
+    }));
+  } catch { /* ignore */ }
+}
+
+function clearSessionVerification() {
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+}
+
 export function formatDetectedLocation(loc) {
   if (!loc || typeof loc !== "object") return "Not detected yet (Turn ON Location)";
   const parts = [loc.area, loc.city, loc.province, loc.country].filter(Boolean);
@@ -41,7 +70,10 @@ export function formatDetectedLocation(loc) {
 async function queryGeoPermission() {
   try {
     if (!navigator.permissions?.query) return "prompt";
-    const status = await navigator.permissions.query({ name: "geolocation" });
+    const status = await Promise.race([
+      navigator.permissions.query({ name: "geolocation" }),
+      new Promise(resolve => setTimeout(() => resolve(null), 300))
+    ]);
     return status?.state || "prompt";
   } catch {
     return "prompt";
@@ -54,9 +86,17 @@ function requestBrowserPosition() {
       resolve({ coords: null, geoError: "unsupported" });
       return;
     }
+    let settled = false;
+    const finish = payload => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guardTimer);
+      resolve(payload);
+    };
+    const guardTimer = setTimeout(() => finish({ coords: null, geoError: "timeout" }), 3700);
     navigator.geolocation.getCurrentPosition(
       pos => {
-        resolve({
+        finish({
           coords: {
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
@@ -69,9 +109,9 @@ function requestBrowserPosition() {
         let geoError = "unavailable";
         if (err?.code === 1) geoError = "denied";
         else if (err?.code === 3) geoError = "timeout";
-        resolve({ coords: null, geoError });
+        finish({ coords: null, geoError });
       },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+      { enableHighAccuracy: false, timeout: 3500, maximumAge: 300000 }
     );
   });
 }
@@ -163,14 +203,13 @@ function renderGate({ mode, reason, onRetry }) {
   gate.append(card);
 }
 
-async function runLocationVerify(options = {}) {
-  if (new URLSearchParams(location.search).get("preview") === "1") {
-    return { ok: true, skipped: true, vpnDetected: false, location: null };
-  }
-  const opts = { ...lastOptions, ...options };
-  lastOptions = opts;
+function emitResult(opts, result) {
+  try { opts.onUpdate?.(result); } catch { /* ignore listener errors */ }
+  try { window.dispatchEvent(new CustomEvent("wm:location-updated", { detail: result })); } catch { /* ignore */ }
+  return result;
+}
 
-  let permissionState = await queryGeoPermission();
+async function performLiveVerify(opts, permissionState, cachedLoc) {
   let coords = null;
   let geoError = "";
 
@@ -196,10 +235,13 @@ async function runLocationVerify(options = {}) {
   } catch { /* ignore */ }
 
   let data = null;
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const fetchTimer = controller ? setTimeout(() => controller.abort(), 3800) : null;
   try {
     const response = await fetch(`${API_BASE}/api/location/verify`, {
       method: "POST",
       headers,
+      signal: controller?.signal,
       body: JSON.stringify({
         ...(coords ? { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy } : {}),
         timezone,
@@ -209,11 +251,21 @@ async function runLocationVerify(options = {}) {
     data = await response.json().catch(() => null);
   } catch {
     data = null;
+  } finally {
+    if (fetchTimer) clearTimeout(fetchTimer);
   }
 
   const vpnDetected = Boolean(data?.vpnDetected);
-  const location = data?.location || null;
-  if (location) saveCachedLocation(location);
+  const hasFreshCached = Boolean(
+    cachedLoc && (cachedLoc.city || cachedLoc.country)
+    && Number.isFinite(cachedLoc.detectedAt)
+    && Date.now() - cachedLoc.detectedAt < 24 * 60 * 60 * 1000
+    && geoError !== "denied"
+  );
+  const location = data?.location || (hasFreshCached ? cachedLoc : null);
+  if (data?.location) saveCachedLocation(data.location);
+  if (data && !vpnDetected) saveSessionVerification(data);
+  else if (vpnDetected) clearSessionVerification();
 
   if (vpnDetected) {
     renderGate({
@@ -221,7 +273,7 @@ async function runLocationVerify(options = {}) {
       reason: data?.vpnReason || "VPN or proxy network detected.",
       onRetry: () => refreshLocationVerification(opts)
     });
-  } else if (opts.requireLocation && (!location || geoError)) {
+  } else if (opts.requireLocation && (!location || (geoError && !hasFreshCached))) {
     renderGate({
       mode: "gps",
       reason: geoError || (data?.permissionRequired ? "denied" : "unavailable"),
@@ -231,7 +283,7 @@ async function runLocationVerify(options = {}) {
     closeGate();
   }
 
-  const result = {
+  return emitResult(opts, {
     ok: !vpnDetected && (!opts.requireLocation || Boolean(location)),
     vpnDetected,
     vpnReason: data?.vpnReason || "",
@@ -239,11 +291,46 @@ async function runLocationVerify(options = {}) {
     location,
     permissionState,
     geoError
-  };
+  });
+}
 
-  try { opts.onUpdate?.(result); } catch { /* ignore listener errors */ }
-  try { window.dispatchEvent(new CustomEvent("wm:location-updated", { detail: result })); } catch { /* ignore */ }
-  return result;
+async function runLocationVerify(options = {}) {
+  if (new URLSearchParams(location.search).get("preview") === "1") {
+    return { ok: true, skipped: true, vpnDetected: false, location: null };
+  }
+  const opts = { force: false, ...lastOptions, ...options };
+  lastOptions = opts;
+
+  const cached = getCachedLocation();
+  const hasFreshLoc = Boolean(
+    cached && (cached.city || cached.country)
+    && Number.isFinite(cached.detectedAt)
+    && Date.now() - cached.detectedAt < CACHE_FRESH_MS
+  );
+  const permissionState = await queryGeoPermission();
+  const sessionVerify = getSessionVerification();
+
+  if (!opts.force && hasFreshLoc && permissionState !== "denied") {
+    closeGate();
+    const fastResult = emitResult(opts, {
+      ok: true,
+      vpnDetected: false,
+      vpnReason: "",
+      cfCountry: sessionVerify?.cfCountry || "",
+      location: cached,
+      permissionState,
+      geoError: "",
+      cached: true
+    });
+    if (sessionVerify && !sessionVerify.vpnDetected) {
+      return fastResult;
+    }
+    // Refresh in background without blocking the user on mobile
+    performLiveVerify(opts, permissionState, cached).catch(() => {});
+    return fastResult;
+  }
+
+  return performLiveVerify(opts, permissionState, cached);
 }
 
 export function initLocationVpnGuard(options = {}) {
@@ -260,7 +347,8 @@ export function initLocationVpnGuard(options = {}) {
 }
 
 export function refreshLocationVerification(options = {}) {
-  lastOptions = { ...lastOptions, ...options };
+  clearSessionVerification();
+  lastOptions = { ...lastOptions, ...options, force: true };
   verifyPromise = runLocationVerify(lastOptions).finally(() => {
     verifyPromise = null;
   });

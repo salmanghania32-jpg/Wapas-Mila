@@ -502,11 +502,31 @@ test("only the Admin can list or retry e-mail deliveries", async () => {
   const world = buildWorld();
   assert.equal((await call(world, "GET", "/api/admin/email-deliveries", "owner")).status, 403);
   assert.equal((await call(world, "POST", "/api/admin/email-deliveries/approval_u-pending/retry", "owner")).status, 403);
+  assert.equal((await call(world, "POST", "/api/admin/email-deliveries/approval_u-pending/mark-handled", "owner")).status, 403);
+  assert.equal((await call(world, "POST", "/api/admin/email-deliveries/retry-all", "owner")).status, 403);
   assert.equal((await call(world, "GET", "/api/admin/email-deliveries", null)).status, 401);
   await call(world, "POST", "/api/admin/users/u-pending/approve", "admin");
   const list = await call(world, "GET", "/api/admin/email-deliveries", "admin");
   assert.equal(list.body.deliveries[0].status, "SENT");
   assert.equal(list.body.deliveries[0].to, "pat.pending@gmail.test");
+  assert.equal(list.body.emailConfig.configured, true);
+  assert.equal(list.body.emailConfig.provider, "RESEND");
+
+  // When email provider is not configured, admin can inspect missing config & mark pending records as handled manually
+  const unconfigured = buildWorld({ emailConfigured: false });
+  await call(unconfigured, "POST", "/api/admin/users/u-pending/approve", "admin");
+  const unconfList = await call(unconfigured, "GET", "/api/admin/email-deliveries", "admin");
+  assert.equal(unconfList.body.emailConfig.configured, false);
+  assert.ok(unconfList.body.emailConfig.missing.includes("EMAIL_API_KEY"));
+
+  const batchBlocked = await call(unconfigured, "POST", "/api/admin/email-deliveries/retry-all", "admin");
+  assert.equal(batchBlocked.status, 400);
+
+  const handled = await call(unconfigured, "POST", "/api/admin/email-deliveries/approval_u-pending/mark-handled", "admin", { notifyInApp: true });
+  assert.equal(handled.status, 200);
+  assert.equal(handled.body.status, "HANDLED_MANUALLY");
+  assert.equal(unconfigured.db.get("email_deliveries/approval_u-pending").status, "HANDLED_MANUALLY");
+  assert.equal((await runEmailRetrySweep(unconfigured.env, { adapter: unconfigured.db })).attempted, 0);
 });
 
 // ===========================================================================
@@ -832,3 +852,102 @@ test("new Admin routes reject members and anonymous callers; account routes need
   world.db.tokens.set("ghost-token", { uid: "ghost", email: "g@example.test", email_verified: true });
   assert.equal((await call(world, "GET", "/api/account/status", "ghost")).status, 403, "a signed-in user without a profile has no account area");
 });
+
+// ===========================================================================
+// 9. Member Community Feedback & Admin Moderation
+// ===========================================================================
+test("member community lets pending and approved members share feedback without leaking PII and lets Admin reply or hide", async () => {
+  const world = buildWorld();
+
+  // Signed-out visitors cannot read or post community messages
+  assert.equal((await call(world, "GET", "/api/community/messages", null)).status, 401);
+  assert.equal((await call(world, "POST", "/api/community/messages", null, { category: "Website Review", message: "Great community portal!" })).status, 401);
+
+  // Blocked accounts cannot post
+  world.db.seed("users/u-blocked", {
+    fullName: "Blocked Member", email: "blocked@gmail.test", status: "BLOCKED", cityName: "Lahore"
+  });
+  world.db.tokens.set("blocked-token", { uid: "u-blocked", email: "blocked@gmail.test", email_verified: true });
+  assert.equal((await call(world, "POST", "/api/community/messages", "blocked", { category: "Website Review", message: "Please unblock me here." })).status, 403);
+
+  // Contact numbers, emails, and links are rejected to protect member privacy
+  assert.equal((await call(world, "POST", "/api/community/messages", "owner", {
+    category: "Suggested Changes", message: "Call me on 03001234567 about website design."
+  })).status, 400);
+  assert.equal((await call(world, "POST", "/api/community/messages", "owner", {
+    category: "Suggested Changes", message: "Visit https://spam.example/promo for details."
+  })).status, 400);
+
+  // Pending user (right after account creation) AND Approved user can both post and read all visible messages
+  const pendingPost = await call(world, "POST", "/api/community/messages", "pending", {
+    category: "Suggested Changes",
+    rating: 5,
+    message: "Easy signup flow! Please also add Urdu labels inside workspace buttons."
+  });
+  assert.equal(pendingPost.status, 201, JSON.stringify(pendingPost.body));
+  const pendingMsg = pendingPost.body.item;
+  assert.equal(pendingMsg.uid, undefined, "member response must never expose uid");
+  assert.equal(pendingMsg.authorEmail, undefined, "member response must never expose email");
+  assert.equal(pendingMsg.authorFullName, undefined, "member response must never expose full legal name");
+  assert.equal(pendingMsg.isMine, true);
+
+  world.db.seed("users/u-ayesha", {
+    fullName: "Ayesha Khan", email: "ayesha.private@gmail.test", status: "APPROVED", cityName: "Karachi"
+  });
+  world.db.tokens.set("ayesha-token", { uid: "u-ayesha", email: "ayesha.private@gmail.test", email_verified: true });
+  const ayeshaPost = await call(world, "POST", "/api/community/messages", "ayesha", {
+    category: "Website Review",
+    rating: 4,
+    message: "The dark emerald layout is very clean and easy to use on mobile."
+  });
+  assert.equal(ayeshaPost.status, 201);
+  assert.equal(ayeshaPost.body.item.authorName, "Ayesha K.");
+
+  // Another logged-in member (owner) sees both posts without any email/uid leaks
+  const feedForOwner = await call(world, "GET", "/api/community/messages", "owner");
+  assert.equal(feedForOwner.status, 200);
+  assert.equal(feedForOwner.body.messages.length, 2);
+  const serialized = JSON.stringify(feedForOwner.body);
+  assert.ok(!serialized.includes("ayesha.private@gmail.test"));
+  assert.ok(!serialized.includes("pat.pending@gmail.test"));
+  assert.ok(!serialized.includes("u-ayesha"));
+  assert.ok(!serialized.includes("u-pending"));
+  assert.equal(feedForOwner.body.messages[0].isMine, false);
+
+  // Non-author cannot delete someone else's feedback
+  const ayeshaId = ayeshaPost.body.item.id;
+  assert.equal((await call(world, "DELETE", `/api/community/messages/${ayeshaId}`, "owner")).status, 403);
+  assert.equal((await call(world, "GET", "/api/admin/community-messages", "owner")).status, 403);
+  assert.equal((await call(world, "POST", `/api/admin/community-messages/${ayeshaId}/reply`, "owner", { action: "REPLY", reply: "Fake admin" })).status, 403);
+
+  // Admin sees full sender identity and can publish an official reply (which also notifies the author)
+  const adminList = await call(world, "GET", "/api/admin/community-messages", "admin");
+  assert.equal(adminList.status, 200);
+  assert.equal(adminList.body.messages.length, 2);
+  assert.ok(adminList.body.messages.some(m => m.authorEmail === "ayesha.private@gmail.test"));
+
+  const replyRes = await call(world, "POST", `/api/admin/community-messages/${ayeshaId}/reply`, "admin", {
+    action: "REPLY",
+    reply: "Thank you Ayesha! We have noted your feedback for our next update."
+  });
+  assert.equal(replyRes.status, 200);
+  assert.ok(world.db.list("notifications").some(([, n]) => n.uid === "u-ayesha" && n.type === "COMMUNITY_REPLY"));
+
+  // Logged-in members see the official Admin reply without seeing the admin's private email
+  const feedAfterReply = await call(world, "GET", "/api/community/messages", "pending");
+  const repliedItem = feedAfterReply.body.messages.find(m => m.id === ayeshaId);
+  assert.equal(repliedItem.adminReply, "Thank you Ayesha! We have noted your feedback for our next update.");
+  assert.equal(repliedItem.repliedBy, undefined);
+
+  // Admin can hide a message from member feed while still seeing it in Admin dashboard
+  const hideRes = await call(world, "POST", `/api/admin/community-messages/${ayeshaId}/reply`, "admin", { action: "HIDE" });
+  assert.equal(hideRes.status, 200);
+  assert.equal((await call(world, "GET", "/api/community/messages", "owner")).body.messages.length, 1);
+  assert.equal((await call(world, "GET", "/api/admin/community-messages", "admin")).body.messages.length, 2);
+
+  // Author can delete their own message
+  const pendingId = pendingMsg.id;
+  assert.equal((await call(world, "DELETE", `/api/community/messages/${pendingId}`, "pending")).status, 200);
+  assert.equal((await call(world, "GET", "/api/community/messages", "owner")).body.messages.length, 0);
+});
+

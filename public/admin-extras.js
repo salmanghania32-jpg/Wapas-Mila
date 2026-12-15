@@ -64,16 +64,239 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
   }
 
   // ----- e-mail deliveries -----
+  let emailDeliveriesCache = [];
+  let emailConfigCache = { configured: false, provider: "NONE", missing: [] };
+  let emailControlsWired = false;
+
+  const EMAIL_STATUS_UI = {
+    SENT: { label: "Sent", cls: "badge-APPROVED" },
+    HANDLED_MANUALLY: { label: "Handled Manually", cls: "badge-APPROVED" },
+    NOT_CONFIGURED: { label: "Setup Pending", cls: "badge-PENDING" },
+    QUEUED: { label: "Queued", cls: "badge-PENDING" },
+    SENDING: { label: "Sending", cls: "badge-PENDING" },
+    FAILED: { label: "Failed (Will Retry)", cls: "badge-REJECTED" },
+    FAILED_PERMANENT: { label: "Failed (Stopped)", cls: "badge-REJECTED" }
+  };
+
+  function friendlyEmailError(delivery) {
+    if (delivery.status === "SENT") return "Delivered automatically";
+    if (delivery.status === "HANDLED_MANUALLY") return "Confirmed manually by Admin";
+    const err = String(delivery.lastError || "").trim();
+    if (!err || err === "NOT_CONFIGURED") {
+      return emailConfigCache?.configured
+        ? "Waiting for scheduled retry"
+        : "Server email provider not configured yet";
+    }
+    if (err === "INVALID_RECIPIENT") return "Invalid recipient email address";
+    if (err === "NETWORK") return "Temporary network error";
+    if (err === "SMTP_ERROR") return "SMTP delivery error";
+    return err;
+  }
+
+  function buildApprovalMailText(delivery) {
+    const name = String(delivery.recipientName || "Member").trim() || "Member";
+    const loginUrl = `${location.origin}/login.html`;
+    return [
+      `Assalam-o-Alaikum ${name},`,
+      "",
+      "Good news! Your Wapas Mila account has been approved by the Admin team.",
+      "Your full member workspace is now active — you can report lost or found items and message other members safely.",
+      "",
+      `Log in here: ${loginUrl}`,
+      "",
+      "— Salman Ghani, Wapas Mila Team"
+    ].join("\n");
+  }
+
+  function buildApprovalMailto(delivery) {
+    const to = String(delivery.to || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) return "";
+    const subject = encodeURIComponent("Your Wapas Mila account has been approved");
+    const body = encodeURIComponent(buildApprovalMailText(delivery));
+    return `mailto:${encodeURIComponent(to)}?subject=${subject}&body=${body}`;
+  }
+
+  function renderEmailHeaderAndStats() {
+    const banner = $("#emailConfigBanner");
+    const retryAllBtn = $("#emailRetryAllBtn");
+    const configured = Boolean(emailConfigCache?.configured);
+    const missing = Array.isArray(emailConfigCache?.missing) ? emailConfigCache.missing : [];
+    const attentionCount = emailDeliveriesCache.filter(d => !["SENT", "HANDLED_MANUALLY"].includes(d.status)).length;
+
+    if (retryAllBtn) {
+      retryAllBtn.hidden = !configured || attentionCount === 0;
+      retryAllBtn.textContent = attentionCount ? `Retry All Pending (${attentionCount})` : "Retry All Pending";
+    }
+
+    const tabBadge = $("#emailTabBadge");
+    if (tabBadge) {
+      tabBadge.hidden = attentionCount === 0;
+      tabBadge.textContent = String(attentionCount);
+    }
+
+    if (banner) {
+      banner.hidden = false;
+      banner.className = `admin-email-banner ${configured ? "is-ok" : "is-setup"}`;
+      if (configured) {
+        banner.replaceChildren(
+          h("div", { class: "admin-email-banner-copy" },
+            h("strong", {}, `Automated Email Delivery Active (${emailConfigCache.provider || "Configured"})`),
+            h("p", {}, "Approved accounts automatically receive an email notification along with their instant in-app approval alert."))
+        );
+      } else {
+        const missingList = missing.length ? missing.join(", ") : "EMAIL_SMTP_URL or EMAIL_API_KEY, EMAIL_FROM, PUBLIC_SITE_URL";
+        banner.replaceChildren(
+          h("div", { class: "admin-email-banner-copy" },
+            h("strong", {}, "Automated Email Setup Pending (In-App Approval Alerts Are Active)"),
+            h("p", {}, "Members already receive instant in-app approval notifications and can log in immediately. To also send automated emails from the server, configure: ", h("code", {}, missingList), "."),
+            h("p", { class: "hint", style: "margin:4px 0 0" }, "Until configured, you can notify members using 'Email App', 'Copy Text', or 'Mark Handled' below."))
+        );
+      }
+    }
+
+    const statsEl = $("#emailStatsStrip");
+    if (statsEl) {
+      const sentCount = emailDeliveriesCache.filter(d => d.status === "SENT").length;
+      const handledCount = emailDeliveriesCache.filter(d => d.status === "HANDLED_MANUALLY").length;
+      const pendingCount = emailDeliveriesCache.filter(d => ["NOT_CONFIGURED", "QUEUED", "SENDING"].includes(d.status)).length;
+      const failedCount = emailDeliveriesCache.filter(d => ["FAILED", "FAILED_PERMANENT"].includes(d.status)).length;
+      statsEl.replaceChildren(
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(emailDeliveriesCache.length)), h("span", {}, "Total Records")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(sentCount)), h("span", {}, "Sent Automatically")),
+        h("div", { class: `admin-contact-stat${pendingCount > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingCount)), h("span", {}, "Waiting Setup / Queue")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(failedCount)), h("span", {}, "Failed")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(handledCount)), h("span", {}, "Handled Manually"))
+      );
+    }
+  }
+
+  function renderEmailTable() {
+    const statusFilter = $("#emailStatusFilter")?.value || "ALL";
+    const search = ($("#emailSearchInput")?.value || "").trim().toLowerCase();
+    const filtered = emailDeliveriesCache.filter(d => {
+      if (statusFilter === "ATTENTION" && ["SENT", "HANDLED_MANUALLY"].includes(d.status)) return false;
+      if (statusFilter === "FAILED" && !["FAILED", "FAILED_PERMANENT"].includes(d.status)) return false;
+      if (!["ALL", "ATTENTION", "FAILED"].includes(statusFilter) && d.status !== statusFilter) return false;
+      if (search) {
+        const hay = `${d.recipientName || ""} ${d.to || ""} ${d.kind || ""}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    });
+
+    const configured = Boolean(emailConfigCache?.configured);
+    rows($("#emailBody"), filtered, delivery => {
+      const badgeMeta = EMAIL_STATUS_UI[delivery.status] || { label: delivery.status || "Unknown", cls: "badge-PENDING" };
+      const kindLabel = delivery.kind === "APPROVAL" ? "Approval" : (delivery.kind || "-");
+      const timeLabel = delivery.status === "SENT"
+        ? when(delivery.sentAt)
+        : delivery.status === "HANDLED_MANUALLY"
+          ? `Handled ${when(delivery.handledAt || delivery.sentAt)}`
+          : delivery.status === "NOT_CONFIGURED" && !configured
+            ? "Paused until setup"
+            : delivery.nextRetryAt
+              ? `Retry ${when(delivery.nextRetryAt)}`
+              : "-";
+
+      let actionNode;
+      if (delivery.status === "SENT") {
+        actionNode = h("span", { class: "hint" }, "Delivered");
+      } else if (delivery.status === "HANDLED_MANUALLY") {
+        actionNode = h("span", { class: "hint" }, "Handled");
+      } else {
+        const btns = [];
+        if (configured) {
+          btns.push(h("button", {
+            class: "btn btn-sm", type: "button", onclick: async () => {
+              try {
+                const result = await api(`/email-deliveries/${delivery.id}/retry`, "POST");
+                if (result.status === "SENT") toast("Approval email sent successfully.");
+                else if (result.status === "NOT_CONFIGURED") toast("Automated email provider is still not configured on the server.", true);
+                else toast(`Email status: ${result.status}`, true);
+                await loadEmails();
+              } catch (error) { toast(error.message, true); }
+            }
+          }, "Retry now"));
+        } else {
+          const mailto = buildApprovalMailto(delivery);
+          if (mailto) {
+            btns.push(h("a", { class: "btn btn-sm", href: mailto }, "Email App"));
+          }
+          btns.push(h("button", {
+            class: "btn btn-sm btn-outline", type: "button", onclick: async () => {
+              const text = buildApprovalMailText(delivery);
+              try {
+                await navigator.clipboard.writeText(text);
+                toast(`Copied approval message for ${delivery.recipientName || delivery.to}.`);
+              } catch {
+                toast("Could not copy automatically. Use 'Email App' instead.", true);
+              }
+            }
+          }, "Copy Text"));
+        }
+        btns.push(h("button", {
+          class: "btn btn-sm btn-outline", type: "button", onclick: async () => {
+            try {
+              await api(`/email-deliveries/${delivery.id}/mark-handled`, "POST", { notifyInApp: true });
+              toast("Marked as handled manually. In-app approval alert is active.");
+              await loadEmails();
+            } catch (error) { toast(error.message, true); }
+          }
+        }, "Mark Handled"));
+        actionNode = h("div", { class: "acts admin-email-actions" }, ...btns);
+      }
+
+      return h("tr", {},
+        cell(h("strong", {}, delivery.recipientName || "-"), h("span", { class: "admin-email-addr" }, delivery.to || "-")),
+        cell(kindLabel),
+        cell(h("span", { class: `badge ${badgeMeta.cls}` }, badgeMeta.label)),
+        cell(String(delivery.attempts)),
+        cell(h("span", { class: "hint" }, friendlyEmailError(delivery))),
+        cell(timeLabel),
+        cell(actionNode));
+    }, emailDeliveriesCache.length ? "No email records match this filter." : "No approval emails recorded yet.", 7);
+  }
+
+  function wireEmailControls() {
+    if (emailControlsWired) return;
+    emailControlsWired = true;
+    $("#emailStatusFilter")?.addEventListener("change", renderEmailTable);
+    $("#emailSearchInput")?.addEventListener("input", renderEmailTable);
+    $("#emailReloadBtn")?.addEventListener("click", async () => {
+      const btn = $("#emailReloadBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Refreshing..."; }
+      try {
+        await loadEmails();
+        toast("Email delivery status refreshed.");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Refresh"; }
+      }
+    });
+    $("#emailRetryAllBtn")?.addEventListener("click", async () => {
+      const btn = $("#emailRetryAllBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Sending..."; }
+      try {
+        const result = await api("/email-deliveries/retry-all", "POST");
+        toast(`Batch complete: ${result.sent} sent, ${result.failed} remaining.`);
+        await loadEmails();
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+        renderEmailHeaderAndStats();
+      }
+    });
+  }
+
   async function loadEmails() {
-    const { deliveries } = await api("/email-deliveries");
-    rows($("#emailBody"), deliveries, delivery => h("tr", {},
-      cell(delivery.recipientName || "-", h("div", { class: "hint" }, delivery.to)), cell(delivery.kind),
-      cell(h("span", { class: "badge" }, delivery.status)), cell(String(delivery.attempts)),
-      cell(delivery.lastError || "-"), cell(delivery.sentAt ? when(delivery.sentAt) : delivery.nextRetryAt ? `Retry ${when(delivery.nextRetryAt)}` : "-"),
-      cell(delivery.status === "SENT" ? h("span", { class: "hint" }, "Delivered") : h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: async () => {
-        try { const result = await api(`/email-deliveries/${delivery.id}/retry`, "POST"); toast(`E-mail status: ${result.status}`); await loadEmails(); }
-        catch (error) { toast(error.message, true); }
-      } }, "Retry now"))), "No approval e-mails yet.", 7);
+    wireEmailControls();
+    const data = await api("/email-deliveries");
+    emailDeliveriesCache = Array.isArray(data.deliveries) ? data.deliveries : [];
+    emailConfigCache = data.emailConfig || { configured: false, provider: "NONE", missing: [] };
+    renderEmailHeaderAndStats();
+    renderEmailTable();
   }
 
   // ----- warning history -----
@@ -305,6 +528,233 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     renderContactMessages();
   }
 
+  // ----- community feedback messages -----
+  let communityMessagesCache = [];
+  let communityFiltersWired = false;
+
+  const COMMUNITY_REPLY_TEMPLATES = [
+    {
+      label: "Thank You & Noted",
+      build: name => `Assalam-o-Alaikum ${name}, thank you for sharing your feedback with the Wapas Mila community! We have noted your suggestion for our improvement roadmap.`
+    },
+    {
+      label: "Planned Next Update",
+      build: name => `Assalam-o-Alaikum ${name}, great suggestion! Our team is working on this improvement and will include it in an upcoming Wapas Mila release.`
+    },
+    {
+      label: "Fixed / Updated",
+      build: name => `Assalam-o-Alaikum ${name}, thank you for reporting this. We have updated the website experience—please refresh and let us know how it feels now.`
+    },
+    {
+      label: "Need More Info",
+      build: name => `Assalam-o-Alaikum ${name}, thank you for the feedback. Could you share a bit more detail on which screen or device you noticed this so we can improve it faster?`
+    }
+  ];
+
+  function updateCommunitySummary(allMessages) {
+    const needsReplyCount = allMessages.filter(m => (m.status || "VISIBLE") === "VISIBLE" && !m.adminReply).length;
+    const repliedCount = allMessages.filter(m => Boolean(m.adminReply) || m.status === "REPLIED").length;
+    const hiddenCount = allMessages.filter(m => m.status === "HIDDEN").length;
+
+    const badgeEl = $("#communityTabBadge");
+    if (badgeEl) {
+      badgeEl.hidden = needsReplyCount === 0;
+      badgeEl.textContent = String(needsReplyCount);
+    }
+
+    const statsEl = $("#communityInboxStats");
+    if (statsEl) {
+      statsEl.replaceChildren(
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(allMessages.length)), h("span", {}, "Total Feedback")),
+        h("div", { class: `admin-contact-stat${needsReplyCount > 0 ? " is-urgent" : ""}` }, h("b", {}, String(needsReplyCount)), h("span", {}, "Needs Reply")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(repliedCount)), h("span", {}, "Admin Replied")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(hiddenCount)), h("span", {}, "Hidden"))
+      );
+    }
+  }
+
+  function renderCommunityMessages() {
+    const listEl = $("#communityMessagesList");
+    if (!listEl) return;
+
+    const statusFilter = $("#communityStatusFilter")?.value || "";
+    const categoryFilter = $("#communityCategoryFilter")?.value || "";
+    const needle = ($("#communitySearchInput")?.value || "").trim().toLowerCase();
+
+    const filtered = communityMessagesCache.filter(msg => {
+      const msgStatus = msg.status || "VISIBLE";
+      if (statusFilter && msgStatus !== statusFilter) return false;
+      if (categoryFilter && msg.category !== categoryFilter) return false;
+      if (needle) {
+        const haystack = [
+          msg.authorFullName,
+          msg.authorDisplayName,
+          msg.authorEmail,
+          msg.authorCity,
+          msg.category,
+          msg.message,
+          msg.adminReply
+        ].join(" ").toLowerCase();
+        if (!haystack.includes(needle)) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      listEl.replaceChildren(
+        h("div", { class: "admin-contact-empty" },
+          communityMessagesCache.length
+            ? "No community feedback matches your current filters."
+            : "No community feedback posted yet. Signed-in members can post suggestions on the Community page.")
+      );
+      return;
+    }
+
+    listEl.replaceChildren(...filtered.map(msg => {
+      const firstName = (msg.authorFullName || msg.authorDisplayName || "Friend").trim().split(/\s+/)[0] || "Friend";
+      const msgStatus = msg.status || "VISIBLE";
+      const badgeClass = msgStatus === "HIDDEN"
+        ? "badge-REJECTED"
+        : msg.adminReply || msgStatus === "REPLIED"
+          ? "badge-APPROVED"
+          : "badge-PENDING";
+      const statusLabel = msgStatus === "HIDDEN"
+        ? "HIDDEN"
+        : (msg.adminReply || msgStatus === "REPLIED")
+          ? "REPLIED"
+          : "NEEDS REPLY";
+
+      const replyInput = h("textarea", {
+        rows: "3",
+        maxlength: "1000",
+        class: "admin-contact-textarea",
+        placeholder: `Write an official reply to ${msg.authorDisplayName || firstName} (visible on Community page)...`
+      });
+      if (msg.adminReply) replyInput.value = msg.adminReply;
+
+      const templateBtns = COMMUNITY_REPLY_TEMPLATES.map(tpl =>
+        h("button", {
+          type: "button",
+          class: "admin-template-btn",
+          onclick: () => {
+            replyInput.value = tpl.build(firstName);
+            replyInput.focus();
+          }
+        }, tpl.label)
+      );
+
+      const sendReply = async () => {
+        const reply = replyInput.value.trim();
+        if (reply.length < 3) return toast("Write a reply first (at least 3 characters).", true);
+        try {
+          await api(`/community-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { action: "REPLY", reply });
+          toast("Official Admin reply published to the Community page.");
+          await loadCommunityMessages();
+        } catch (error) { toast(error.message, true); }
+      };
+
+      const toggleVisibility = async () => {
+        const action = msgStatus === "HIDDEN" ? "SHOW" : "HIDE";
+        try {
+          await api(`/community-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { action });
+          toast(action === "HIDE" ? "Feedback hidden from member view." : "Feedback restored to member view.");
+          await loadCommunityMessages();
+        } catch (error) { toast(error.message, true); }
+      };
+
+      const deleteFeedback = async () => {
+        const ok = confirmAction
+          ? await confirmAction({
+            title: "Delete Community Feedback?",
+            text: `Permanently delete this feedback message from ${msg.authorFullName || msg.authorDisplayName || "member"}?`,
+            okText: "Delete Feedback",
+            danger: true
+          })
+          : false;
+        if (!ok) return;
+        try {
+          await api(`/community-messages/${encodeURIComponent(msg.id)}/reply`, "POST", { action: "DELETE" });
+          toast("Community feedback deleted.");
+          await loadCommunityMessages();
+        } catch (error) { toast(error.message, true); }
+      };
+
+      return h("article", { class: `admin-contact-card${msgStatus === "VISIBLE" && !msg.adminReply ? " is-new" : ""}` },
+        h("div", { class: "admin-contact-card-head" },
+          h("div", { class: "admin-contact-sender" },
+            h("div", { class: "admin-contact-sender-row" },
+              h("strong", {}, msg.authorFullName || msg.authorDisplayName || "Member"),
+              h("span", { class: "admin-contact-type" }, `Public alias: ${msg.authorDisplayName || "Member"}`),
+              h("span", { class: "admin-contact-topic" }, msg.category || "Suggested Changes"),
+              msg.rating ? h("span", { class: "admin-contact-delivery" }, `${msg.rating}/5 ★`) : null
+            ),
+            h("div", { class: "admin-contact-meta" },
+              [
+                msg.authorEmail || "No email",
+                msg.authorCity || "Pakistan",
+                msg.accountStatus || "PENDING",
+                when(msg.createdAt)
+              ].join(" · ")
+            )
+          ),
+          h("div", { class: "admin-contact-badges" },
+            h("span", { class: `badge ${badgeClass}` }, statusLabel)
+          )
+        ),
+        h("p", { class: "admin-contact-body" }, msg.message || "-"),
+        msg.adminReply
+          ? h("div", { class: "admin-contact-replied-box" },
+              h("div", { class: "admin-contact-replied-head" },
+                h("strong", {}, "Published Official Reply (Wapas Mila Admin)"),
+                msg.repliedAt ? h("span", {}, when(msg.repliedAt)) : null
+              ),
+              h("p", {}, msg.adminReply)
+            )
+          : null,
+        h("div", { class: "admin-contact-composer" },
+          h("div", { class: "admin-reply-templates" },
+            h("span", { class: "admin-template-label" }, "Quick reply:"),
+            ...templateBtns
+          ),
+          replyInput,
+          h("div", { class: "admin-contact-actions" },
+            h("button", { class: "btn btn-sm", type: "button", onclick: sendReply }, msg.adminReply ? "Update Official Reply" : "Publish Reply"),
+            h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: toggleVisibility }, msgStatus === "HIDDEN" ? "Show in Community" : "Hide from Community"),
+            h("button", { class: "btn btn-sm btn-warn", type: "button", onclick: deleteFeedback }, "Delete")
+          )
+        )
+      );
+    }));
+  }
+
+  function wireCommunityFilters() {
+    if (communityFiltersWired) return;
+    communityFiltersWired = true;
+    $("#communityStatusFilter")?.addEventListener("change", renderCommunityMessages);
+    $("#communityCategoryFilter")?.addEventListener("change", renderCommunityMessages);
+    $("#communitySearchInput")?.addEventListener("input", renderCommunityMessages);
+    $("#communityReloadBtn")?.addEventListener("click", async () => {
+      const btn = $("#communityReloadBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Refreshing..."; }
+      try {
+        await loadCommunityMessages();
+        toast("Community feedback refreshed.");
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Refresh Community"; }
+      }
+    });
+  }
+
+  async function loadCommunityMessages() {
+    wireCommunityFilters();
+    const { messages } = await api("/community-messages");
+    communityMessagesCache = Array.isArray(messages) ? messages : [];
+    updateCommunitySummary(communityMessagesCache);
+    renderCommunityMessages();
+  }
+
   async function reconcile() {
     const ok = confirmAction
       ? await confirmAction({
@@ -323,7 +773,8 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
   $("#reconcileBtn")?.addEventListener("click", reconcile);
 
   const loadAll = () => Promise.all([
-    loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages()
+    loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages(), loadCommunityMessages()
   ].map(p => p.catch(e => toast(e.message, true))));
-  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages };
+  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages, loadCommunityMessages };
 }
+

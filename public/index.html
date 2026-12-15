@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=34">
-<script src="welcome-init.js?v=4"></script>
+<script src="welcome-init.js?v=5"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -156,7 +156,7 @@
 </script>
 </head>
 <body data-page="home">
-<div id="wmIntroCurtain" class="wm-intro-curtain" role="dialog" aria-modal="true" aria-labelledby="wmIntroTitle" tabindex="-1">
+<div id="wmIntroCurtain" class="wm-intro-curtain" role="dialog" aria-modal="true" aria-labelledby="wmIntroTitle" tabindex="-1" hidden>
   <canvas id="wmIntroCanvas" class="wm-intro-canvas" aria-hidden="true"></canvas>
   <div class="wm-intro-top">
     <span class="wm-intro-brand-mark"><img src="assets/logo.svg" alt="" width="28" height="28"><span>Wapas Mila</span></span>
@@ -245,6 +245,10 @@
       <a class="home-side-link" href="#safety" data-mobile-nav="safety">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
         <span>Safety Guidelines</span>
+      </a>
+      <a class="home-side-link" href="community.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Community Feedback</span>
       </a>
       <a class="home-side-link" href="#contact" data-mobile-nav="contact">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/></svg>
@@ -567,9 +571,9 @@
               <p style="margin-top:10px"><a class="text-link" href="about.html#safety">Review Reporting Rules →</a></p>
             </article>
             <article class="feature-card">
-              <h3>My Account</h3>
+              <h3>User Workspace</h3>
               <p>Approved, email-verified members manage lost/found posts, chat threads, notifications and returns in one place.</p>
-              <p style="margin-top:10px"><a class="text-link" href="workspace.html" data-requires-auth="1">Open My Account →</a></p>
+              <p style="margin-top:10px"><a class="text-link" href="workspace.html" data-requires-auth="1">Open User Workspace →</a></p>
             </article>
           </div>
         </div>
@@ -586,8 +590,8 @@
     <footer class="site-footer">
       <div class="footer-main section-shell">
         <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted Lost &amp; Found platform for Pakistan that reunites owners with belongings and celebrates honest helpers.</p></div>
-        <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html" data-requires-auth="1">Lost &amp; Found</a><a href="heroes.html" data-requires-auth="1">Hero Wall</a></div>
-        <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html" data-requires-auth="1">My Account</a><a href="pending.html" data-requires-auth="1">Approval Status</a></div>
+        <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html" data-requires-auth="1">Lost &amp; Found</a><a href="heroes.html" data-requires-auth="1">Hero Wall</a><a href="community.html">Community Feedback</a></div>
+        <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html" data-requires-auth="1">User Workspace</a><a href="pending.html" data-requires-auth="1">Approval Status</a></div>
         <div class="footer-col"><h4>Contact &amp; safety</h4><p>Administrator: Salman Ghani (<a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a>)</p><a href="#contact">Contact Us</a><a href="#safety">Safety guidelines</a></div>
       </div>
       <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.</span></div>
@@ -620,7 +624,7 @@
     </div>
   </div>
 </dialog>
-<script src="welcome-intro.js?v=5" defer></script>
+<script src="welcome-intro.js?v=6" defer></script>
 <script src="site.js?v=7" defer></script>
 <script type="module" src="support-composer.js?v=1"></script>
 <script type="module" src="app.js?v=9"></script>

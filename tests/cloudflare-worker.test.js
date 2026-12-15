@@ -31,8 +31,8 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 87);
-  assert.equal(apiRouteInventory.length, 86);
+  assert.equal(body.migratedRoutes.length, 94);
+  assert.equal(apiRouteInventory.length, 93);
   assert.ok(body.migratedRoutes.includes("GET /api/admin/settings"));
   assert.ok(body.migratedRoutes.includes("POST /api/admin/cities/all-pakistan"));
   assert.ok(body.migratedRoutes.includes("GET /api/public/welcome-photos"));
@@ -46,6 +46,11 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.ok(body.migratedRoutes.includes("POST /api/contact"));
   assert.ok(body.migratedRoutes.includes("POST /api/public/contact"));
   assert.ok(body.migratedRoutes.includes("GET /api/me/contact-messages"));
+  assert.ok(body.migratedRoutes.includes("POST /api/admin/email-deliveries/retry-all"));
+  assert.ok(body.migratedRoutes.includes("POST /api/admin/email-deliveries/:id/mark-handled"));
+  assert.ok(body.migratedRoutes.includes("GET /api/community/messages"));
+  assert.ok(body.migratedRoutes.includes("POST /api/community/messages"));
+  assert.ok(body.migratedRoutes.includes("POST /api/admin/community-messages/:id/reply"));
   assert.ok(body.migratedRoutes.includes("POST /api/chats/:chatId/messages"));
   assert.ok(body.migratedRoutes.includes("POST /api/attachments/:id/scan"));
   assert.ok(body.migratedRoutes.includes("POST /api/location/verify"));

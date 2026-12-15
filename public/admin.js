@@ -514,7 +514,8 @@ async function refreshAll() {
   await Promise.all([
     safe(loadStats()),
     safe(loadPending()),
-    extras.loadContactMessages ? safe(extras.loadContactMessages()) : Promise.resolve()
+    extras.loadContactMessages ? safe(extras.loadContactMessages()) : Promise.resolve(),
+    extras.loadCommunityMessages ? safe(extras.loadCommunityMessages()) : Promise.resolve()
   ]);
   await Promise.all([
     safe(loadUsers()),
@@ -570,18 +571,18 @@ async function safeWhereOrderedDocs(colRef, field, value, orderField, limitCount
   }
 }
 
-function renderDailyStrategy({ todayUsers, todayPosts, todayReturns, todayMessages, pendingUsers, pendingPosts, openReports, openMessages, openReviews, recentReturns, sevenDayDocs }) {
+function renderDailyStrategy({ todayUsers, todayPosts, todayReturns, todayMessages, pendingUsers, pendingPosts, openReports, openMessages, openReviews, openCommunity = 0, recentReturns, sevenDayDocs }) {
   const pulse = $("#dailyPulseStats");
   if (pulse) {
     pulse.replaceChildren(
       h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayUsers)), h("span", {}, "Today's Signups"), h("small", {}, "Registered since midnight")),
       h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayPosts)), h("span", {}, "Today's Reports"), h("small", {}, "New Lost & Found posts")),
       h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayReturns)), h("span", {}, "Today's Returns"), h("small", {}, "Verified owner handovers")),
-      h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayMessages)), h("span", {}, "Today's Inquiries"), h("small", {}, "Contact & review requests"))
+      h("div", { class: "daily-pulse-card" }, h("b", {}, String(todayMessages)), h("span", {}, "Today's Inquiries"), h("small", {}, "Contact, community & reviews"))
     );
   }
 
-  const totalActionItems = pendingUsers + pendingPosts + openReports + openMessages + openReviews;
+  const totalActionItems = pendingUsers + pendingPosts + openReports + openMessages + openReviews + openCommunity;
   if ($("#dailyHealthBadge")) {
     $("#dailyHealthBadge").textContent = totalActionItems > 0 ? `${totalActionItems} Action Item(s) Today` : "All Queues Clear Today";
     $("#dailyHealthBadge").className = "badge " + (totalActionItems > 0 ? "badge-PENDING" : "badge-APPROVED");
@@ -609,6 +610,11 @@ function renderDailyStrategy({ todayUsers, todayPosts, todayReturns, todayMessag
         title: `Direct Support & Contact Inbox (${openMessages + openReviews} waiting)`,
         desc: (openMessages + openReviews) ? "Reply to member review requests and Contact Us messages for Salman Ghani." : "All member messages and reviews are answered.",
         tab: "contact-messages", btn: "Open Inbox", high: (openMessages + openReviews) > 0
+      },
+      {
+        title: `Member Community Feedback (${openCommunity} awaiting reply)`,
+        desc: openCommunity ? "Read member website suggestions and publish official Admin replies." : "All visible community feedback has been replied to.",
+        tab: "community-messages", btn: "Open Community", high: openCommunity > 0
       },
       {
         title: `Monthly Returns & Community Heroes (${recentReturns} returns in 30d)`,
@@ -652,7 +658,7 @@ async function loadStats() {
   const [
     total, approved, pending, rejected, blocked, activeCities, activePosts, lostActiveRaw, foundActiveRaw,
     verifiedReturns, openReports, cityPostDocs, recentReturns,
-    pendingPostsCount, todayUsers, todayPosts, todayReturns, recentPostsSnap, contactRes, reviewRes
+    pendingPostsCount, todayUsers, todayPosts, todayReturns, recentPostsSnap, contactRes, reviewRes, communityRes
   ] = await Promise.all([
     safeCount(users),
     safeCount(query(users, where("status", "==", "APPROVED"))),
@@ -673,7 +679,8 @@ async function loadStats() {
     safeCount(query(returns, where("status", "==", "VERIFIED"), where("verifiedAt", ">=", startOfToday))),
     getDocs(query(posts, where("createdAt", ">=", sevenDaysAgo), orderBy("createdAt", "desc"), limit(250))).catch(() => ({ docs: [] })),
     api("/contact-messages").catch(() => ({ messages: [] })),
-    api("/review-requests").catch(() => ({ requests: [] }))
+    api("/review-requests").catch(() => ({ requests: [] })),
+    api("/community-messages").catch(() => ({ messages: [] }))
   ]);
 
   const lostActive = lostActiveRaw ?? cityPostDocs.filter(d => d.data().postType === "LOST").length;
@@ -681,11 +688,14 @@ async function loadStats() {
 
   const contactMessages = contactRes?.messages || [];
   const reviewRequests = reviewRes?.requests || [];
+  const communityMessages = communityRes?.messages || [];
   const todayStartMs = startOfToday.getTime();
   const todayMessages = contactMessages.filter(m => Number(m.createdAt) >= todayStartMs).length
-    + reviewRequests.filter(r => Number(r.createdAt) >= todayStartMs).length;
+    + reviewRequests.filter(r => Number(r.createdAt) >= todayStartMs).length
+    + communityMessages.filter(c => Number(c.createdAt) >= todayStartMs).length;
   const openMessages = contactMessages.filter(m => m.status !== "RESOLVED").length;
   const openReviews = reviewRequests.filter(r => r.status !== "RESOLVED").length;
+  const openCommunity = communityMessages.filter(c => (c.status || "VISIBLE") === "VISIBLE" && !c.adminReply).length;
 
   renderDailyStrategy({
     todayUsers,
@@ -697,6 +707,7 @@ async function loadStats() {
     openReports,
     openMessages,
     openReviews,
+    openCommunity,
     recentReturns,
     sevenDayDocs: recentPostsSnap.docs.map(d => tsMillis(d.data().createdAt))
   });

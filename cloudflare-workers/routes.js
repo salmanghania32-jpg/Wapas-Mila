@@ -33,7 +33,11 @@ import {
   isReturnedPost,
   itemSnapshotFrom,
   retryDelayMs,
-  shouldAttempt
+  shouldAttempt,
+  COMMUNITY_CATEGORIES,
+  normalizeCommunityCategory,
+  formatCommunityAuthorName,
+  sanitizeCommunityPostForMember
 } from "./workspace-logic.js";
 import { unreadCount } from "../public/chat-receipts.js";
 import { fetchDailyOnlineWelcomePhotos } from "../public/welcome-feed.js";
@@ -334,7 +338,7 @@ async function issueUserModerationStrikeWorker(db, { uid, chatId, type, snippet,
   return { warnings, blocked };
 }
 
-function publicPost(id, data) {
+function publicPost(id, data, viewerUid = "") {
   const coordinates = data.approxCoordinates;
   return {
     id,
@@ -356,7 +360,8 @@ function publicPost(id, data) {
     eventDate: data.eventDate,
     photoCount: Math.min(5, Math.max(0, Number(data.photoCount) || 0)),
     publishedAt: data.publishedAt || data.createdAt,
-    expiryDate: data.expiryDate
+    expiryDate: data.expiryDate,
+    isOwner: Boolean(viewerUid && data.ownerId === viewerUid)
   };
 }
 
@@ -864,7 +869,7 @@ register("POST", "/api/admin/unlock", "public", async context => {
   }
 });
 
-register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, body, admin, db, env }) => {
+register("POST", "/api/admin/users/:uid/:action", "admin", async ({ request, params, body, admin, db, env }) => {
   const transitions = {
     approve: { from: ["PENDING", "REJECTED", "BLOCKED"], to: "APPROVED", log: "USER_APPROVED" },
     reject: { from: ["PENDING"], to: "REJECTED", log: "USER_REJECTED" },
@@ -938,7 +943,7 @@ register("POST", "/api/admin/users/:uid/:action", "admin", async ({ params, body
     let email = null;
     if (params.action === "approve") {
       // The approval itself is already saved; follow-up work must never turn it into an error.
-      email = await afterApproval(db, env, params.uid, user);
+      email = await afterApproval(db, env, params.uid, user, resolveSiteUrlWorker(env, request));
     } else if (params.action === "unblock" && update.status === "APPROVED") {
       try {
         await createNotificationOnce(db, {
@@ -1251,12 +1256,12 @@ register("POST", "/api/posts/:id/upload-url", "member", async ({ params, body, m
   }
 });
 
-register("GET", "/api/public/posts/:id", "member", async ({ params, db }) => {
+register("GET", "/api/public/posts/:id", "member", async ({ params, member, db }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const data = await readDocument(db, `lost_found_posts/${params.id}`);
     if (!data || !isPublicPost(data)) return apiError("Post not found.", 404);
-    const post = publicPost(params.id, data);
+    const post = publicPost(params.id, data, member?.uid || "");
     post.photos = [];
     if (post.photoCount > 0) {
       const files = await db.listStorageFiles(`lost-found/${data.ownerId}/${params.id}/`);
@@ -1276,7 +1281,7 @@ register("GET", "/api/public/posts/:id", "member", async ({ params, db }) => {
   }
 });
 
-register("GET", "/api/public/posts", "member", async ({ db }) => {
+register("GET", "/api/public/posts", "member", async ({ member, db }) => {
   try {
     const documents = await db.queryCollection("lost_found_posts", {
       filters: [
@@ -1286,11 +1291,12 @@ register("GET", "/api/public/posts", "member", async ({ db }) => {
       orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
       limit: 100
     });
+    const viewerUid = member?.uid || "";
     return json({
       ok: true,
       posts: documents
         .filter(document => isPublicPost(document.fields))
-        .map(document => publicPost(uidFromDocument(document), document.fields))
+        .map(document => publicPost(uidFromDocument(document), document.fields, viewerUid))
         .sort((left, right) => toMillis(right.publishedAt) - toMillis(left.publishedAt))
     });
   } catch (error) {
@@ -2372,7 +2378,42 @@ async function sendEmail(db, env, message) {
   return { ok: true, providerMessageId };
 }
 
-async function deliverEmail(db, env, deliveryId, { force = false } = {}) {
+function resolveSiteUrlWorker(env, request, fallback = "") {
+  const configuredUrl = String(env.PUBLIC_SITE_URL || fallback || "").trim().replace(/\/+$/, "");
+  if (configuredUrl) {
+    try {
+      const parsed = new URL(configuredUrl);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.origin;
+    } catch { /* ignore */ }
+  }
+  if (request?.url) {
+    try {
+      const parsed = new URL(request.url);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.origin;
+    } catch { /* ignore */ }
+  }
+  return "";
+}
+
+function getEmailConfigStatusWorker(env, request) {
+  const hasApiKey = Boolean(String(env.EMAIL_API_KEY || "").trim());
+  const hasFrom = Boolean(String(env.EMAIL_FROM || "").trim());
+  const hasSiteUrl = Boolean(resolveSiteUrlWorker(env, request));
+  const missing = [];
+  if (!hasApiKey) missing.push("EMAIL_API_KEY");
+  if (!hasFrom) missing.push("EMAIL_FROM");
+  if (!hasSiteUrl) missing.push("PUBLIC_SITE_URL");
+  return {
+    configured: Boolean(hasApiKey && hasFrom && hasSiteUrl),
+    provider: hasApiKey ? "RESEND" : "NONE",
+    hasProvider: hasApiKey,
+    hasFrom,
+    hasSiteUrl,
+    missing
+  };
+}
+
+async function deliverEmail(db, env, deliveryId, { force = false, siteUrlOverride = "" } = {}) {
   const path = `${EMAIL_COLLECTION}/${deliveryId}`;
   const startedAt = Date.now();
   const claim = await db.runTransaction(async tx => {
@@ -2397,7 +2438,7 @@ async function deliverEmail(db, env, deliveryId, { force = false } = {}) {
     return { status: claim.delivery?.status || "MISSING", skipped: claim.skipped };
   }
   const delivery = claim.delivery;
-  const siteUrl = String(env.PUBLIC_SITE_URL || "").trim();
+  const siteUrl = resolveSiteUrlWorker(env, null, siteUrlOverride);
   let loginUrl = "";
   try {
     loginUrl = new URL("/login.html", siteUrl).href;
@@ -2448,7 +2489,7 @@ async function deliverEmail(db, env, deliveryId, { force = false } = {}) {
   return { status, attempts };
 }
 
-async function queueApprovalEmail(db, env, uid, user) {
+async function queueApprovalEmail(db, env, uid, user, siteUrlOverride = "") {
   const id = emailDeliveryId("approval", uid);
   const to = String(user.email || "").trim();
   const now = FirestoreTimestamp.now();
@@ -2465,7 +2506,7 @@ async function queueApprovalEmail(db, env, uid, user) {
     // ALREADY_EXISTS means this member was approved before; deliverEmail() will skip a SENT one.
     if (!(error?.code === "ALREADY_EXISTS" || error?.status === 409)) throw error;
   }
-  return deliverEmail(db, env, id);
+  return deliverEmail(db, env, id, { siteUrlOverride });
 }
 
 async function resolveOpenReviewRequest(db, uid) {
@@ -2486,7 +2527,7 @@ async function resolveOpenReviewRequest(db, uid) {
   });
 }
 
-async function afterApproval(db, env, uid, user) {
+async function afterApproval(db, env, uid, user, siteUrlOverride = "") {
   const result = { status: "UNKNOWN" };
   try {
     await createNotificationOnce(db, {
@@ -2502,7 +2543,7 @@ async function afterApproval(db, env, uid, user) {
     cleanError(error, "Resolve review request on approval");
   }
   try {
-    const outcome = await queueApprovalEmail(db, env, uid, user);
+    const outcome = await queueApprovalEmail(db, env, uid, user, siteUrlOverride);
     result.status = outcome.status;
     if (outcome.skipped) result.skipped = outcome.skipped;
   } catch (error) {
@@ -2732,7 +2773,7 @@ register("POST", "/api/admin/review-requests/:id/reply", "admin", async ({ param
 // ---------------------------------------------------------------------------
 // Admin: e-mail delivery tracking, warning history
 // ---------------------------------------------------------------------------
-register("GET", "/api/admin/email-deliveries", "admin", async ({ db }) => {
+register("GET", "/api/admin/email-deliveries", "admin", async ({ request, db, env }) => {
   try {
     const documents = await db.queryCollection(EMAIL_COLLECTION, { limit: 200 });
     const deliveries = documents
@@ -2743,25 +2784,102 @@ register("GET", "/api/admin/email-deliveries", "admin", async ({ db }) => {
         recipientName: delivery.recipientName || "", status: delivery.status,
         attempts: Number(delivery.attempts || 0), lastError: delivery.lastError || "",
         createdAt: toMillis(delivery.createdAt), sentAt: toMillis(delivery.sentAt),
+        handledAt: toMillis(delivery.handledAt), handledBy: delivery.handledBy || "",
         lastAttemptAt: toMillis(delivery.lastAttemptAt), nextRetryAt: toMillis(delivery.nextRetryAt)
       }));
-    return json({ ok: true, deliveries });
+    return json({ ok: true, deliveries, emailConfig: getEmailConfigStatusWorker(env, request) });
   } catch (error) {
     cleanError(error, "Admin e-mail delivery list");
     return apiError("Could not load e-mail deliveries.");
   }
 });
 
-register("POST", "/api/admin/email-deliveries/:id/retry", "admin", async ({ params, admin, db, env }) => {
+register("POST", "/api/admin/email-deliveries/retry-all", "admin", async ({ request, admin, db, env }) => {
+  try {
+    const emailConfig = getEmailConfigStatusWorker(env, request);
+    if (!emailConfig.configured) {
+      return json({
+        error: `Automated email sending is not configured yet (missing: ${emailConfig.missing.join(", ")}).`,
+        emailConfig
+      }, 400);
+    }
+    const documents = await db.queryCollection(EMAIL_COLLECTION, { limit: 200 });
+    const pendingIds = documents
+      .filter(d => ["NOT_CONFIGURED", "FAILED", "QUEUED"].includes(String(d.fields?.status || "")))
+      .slice(0, 25)
+      .map(uidFromDocument);
+    const siteUrlOverride = resolveSiteUrlWorker(env, request);
+    let attempted = 0;
+    let sent = 0;
+    let failed = 0;
+    for (const id of pendingIds) {
+      const outcome = await deliverEmail(db, env, id, { force: true, siteUrlOverride });
+      if (!outcome.skipped) {
+        attempted++;
+        if (outcome.status === "SENT") sent++;
+        else failed++;
+      }
+    }
+    await writeLog(db, admin, "EMAIL_RETRY_ALL", "email_delivery", "batch", `attempted ${attempted}, sent ${sent}, failed ${failed}`);
+    return json({ ok: true, attempted, sent, failed, emailConfig });
+  } catch (error) {
+    cleanError(error, "Admin e-mail retry all");
+    return apiError("Could not retry pending e-mails.");
+  }
+});
+
+register("POST", "/api/admin/email-deliveries/:id/retry", "admin", async ({ request, params, admin, db, env }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Delivery not found.", 404);
-    const outcome = await deliverEmail(db, env, params.id, { force: true });
+    const emailConfig = getEmailConfigStatusWorker(env, request);
+    const outcome = await deliverEmail(db, env, params.id, { force: true, siteUrlOverride: resolveSiteUrlWorker(env, request) });
     if (outcome.skipped === "MISSING") return apiError("Delivery not found.", 404);
     await writeLog(db, admin, "EMAIL_RETRY", "email_delivery", params.id, `result ${outcome.status}`);
-    return json({ ok: true, ...outcome });
+    return json({ ok: true, ...outcome, emailConfig });
   } catch (error) {
     cleanError(error, "Admin e-mail retry");
     return apiError("Could not retry this e-mail.");
+  }
+});
+
+register("POST", "/api/admin/email-deliveries/:id/mark-handled", "admin", async ({ params, body, admin, db }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Delivery not found.", 404);
+    const path = `${EMAIL_COLLECTION}/${params.id}`;
+    const current = await readDocument(db, path);
+    if (!current) return apiError("Delivery not found.", 404);
+    if (current.status === "SENT") {
+      return json({ ok: true, status: "SENT", alreadySent: true });
+    }
+    const now = FirestoreTimestamp.now();
+    await db.updateDocument(path, {
+      status: "HANDLED_MANUALLY",
+      handledAt: now,
+      handledBy: admin.uid,
+      lastError: FirestoreFieldValue.delete(),
+      leaseUntil: FirestoreFieldValue.delete(),
+      nextRetryAt: FirestoreFieldValue.delete(),
+      updatedAt: now
+    });
+    if (current.uid && body?.notifyInApp !== false) {
+      try {
+        await createNotificationOnce(db, {
+          uid: current.uid,
+          type: "ACCOUNT_APPROVED",
+          title: "Your account is approved",
+          message: "Your full member dashboard is now available.",
+          read: false,
+          createdAt: now
+        }, `approved_${current.uid}`);
+      } catch (err) {
+        cleanError(err, "Email mark-handled notification");
+      }
+    }
+    await writeLog(db, admin, "EMAIL_HANDLED_MANUALLY", "email_delivery", params.id, `marked handled for ${current.to || current.uid}`);
+    return json({ ok: true, status: "HANDLED_MANUALLY", handledAt: now.toMillis() });
+  } catch (error) {
+    cleanError(error, "Admin e-mail mark handled");
+    return apiError("Could not mark delivery as handled.");
   }
 });
 
@@ -3380,7 +3498,7 @@ register("POST", "/api/account/profile", "account", async ({ account, body, db }
   }
 });
 
-register("POST", "/api/account/register", "auth", async ({ authUser, body, db }) => {
+register("POST", "/api/account/register", "auth", async ({ request, authUser, body, db, env }) => {
   try {
     const uid = authUser.uid;
     const email = String(authUser.email || "").trim().toLowerCase();
@@ -3466,7 +3584,7 @@ register("POST", "/api/account/register", "auth", async ({ authUser, body, db })
     });
     if (autoApproveUsers) {
       await Promise.allSettled([
-        afterApproval(db, db.env, uid, userDoc),
+        afterApproval(db, db.env, uid, userDoc, resolveSiteUrlWorker(env, request)),
         writeLog(db, { uid, email }, "USER_AUTO_APPROVED", "user", uid, `${fullName} <${email}>: auto-approved`)
       ]);
     }
@@ -3504,6 +3622,7 @@ register("POST", "/api/location/verify", "public", async ({ request, body, db })
 
     let location = null;
     if (hasCoords) {
+      const fallback = findNearestPakistanCity(lat, lng);
       let city = "";
       let area = "";
       let province = "";
@@ -3519,7 +3638,8 @@ register("POST", "/api/location/verify", "public", async ({ request, body, db })
         nomUrl.searchParams.set("addressdetails", "1");
         nomUrl.searchParams.set("accept-language", "en");
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2500);
+        const nomTimeoutMs = fallback && fallback.distanceKm <= 25 ? 900 : 1800;
+        const timer = setTimeout(() => controller.abort(), nomTimeoutMs);
         try {
           const geoRes = await fetch(nomUrl.href, {
             headers: {
@@ -3546,7 +3666,6 @@ register("POST", "/api/location/verify", "public", async ({ request, body, db })
         }
       } catch { /* fallback to local PK matcher */ }
 
-      const fallback = findNearestPakistanCity(lat, lng);
       if (fallback) {
         if (!city || (fallback.distanceKm <= 25 && (!hasExactAddrCity || city.toLowerCase().includes(fallback.city.toLowerCase())))) {
           city = fallback.city;
@@ -4101,6 +4220,175 @@ register("POST", "/api/admin/contact-messages/:id/reply", "admin", async ({ para
   }
 });
 
+const COMMUNITY_COLLECTION = "community_messages";
+
+register("GET", "/api/community/messages", "auth", async ({ authUser, db }) => {
+  try {
+    const docs = await db.queryCollection(COMMUNITY_COLLECTION, {
+      orderBy: [{ field: "createdAt", direction: "desc" }],
+      limit: 200
+    });
+    const visible = docs
+      .filter(d => String(d.fields?.status || "VISIBLE") !== "HIDDEN")
+      .map(d => sanitizeCommunityPostForMember(uidFromDocument(d), d.fields, authUser.uid, toMillis))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const repliedCount = visible.filter(m => Boolean(m.adminReply)).length;
+    return json({
+      ok: true,
+      categories: COMMUNITY_CATEGORIES,
+      messages: visible.slice(0, 120),
+      stats: { totalVisible: visible.length, repliedCount }
+    });
+  } catch (error) {
+    cleanError(error, "Community messages load");
+    return apiError("Could not load community messages.");
+  }
+});
+
+register("POST", "/api/community/messages", "auth", async ({ authUser, body, db }) => {
+  try {
+    if (authUser.profile?.status === "BLOCKED") {
+      return apiError("Blocked accounts cannot post to Community Feedback.", 403);
+    }
+    const message = text(body.message, 5, 1200);
+    if (!message) {
+      return apiError("Please write your feedback between 5 and 1200 characters.", 400);
+    }
+    if (contentViolation(message)) {
+      return apiError("For your privacy, do not include phone numbers, email addresses, CNIC numbers, or personal contact info.", 400);
+    }
+    if (suspiciousContent(message)) {
+      return apiError("External links, abusive language, or payment requests are not allowed in Community Feedback.", 400);
+    }
+    const category = normalizeCommunityCategory(body.category);
+    const rawRating = Number(body.rating);
+    const rating = Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : null;
+    const authorDisplayName = formatCommunityAuthorName(authUser.profile, authUser.displayName);
+    const authorCity = String(authUser.profile?.cityName || "Pakistan").replace(/\s+/g, " ").trim().slice(0, 60) || "Pakistan";
+    const accountStatus = String(authUser.profile?.status || "PENDING").slice(0, 30);
+    const now = FirestoreTimestamp.now();
+    const record = {
+      uid: authUser.uid,
+      authorFullName: String(authUser.displayName || "").slice(0, 100),
+      authorEmail: String(authUser.email || "").slice(0, 254),
+      authorDisplayName,
+      authorCity,
+      accountStatus,
+      category,
+      rating,
+      message,
+      status: "VISIBLE",
+      adminReply: "",
+      repliedBy: "",
+      repliedAt: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    const id = await db.addDocument(COMMUNITY_COLLECTION, record);
+    const item = sanitizeCommunityPostForMember(id, record, authUser.uid, toMillis);
+    return json({ ok: true, id, item }, 201);
+  } catch (error) {
+    cleanError(error, "Community feedback post");
+    return apiError("Could not publish your feedback.");
+  }
+});
+
+register("DELETE", "/api/community/messages/:id", "auth", async ({ params, authUser, db }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Invalid feedback id.", 400);
+    const msg = await readDocument(db, `${COMMUNITY_COLLECTION}/${params.id}`);
+    if (!msg) return apiError("Feedback message not found.", 404);
+    if (msg.uid !== authUser.uid) {
+      return apiError("You can only delete your own community feedback.", 403);
+    }
+    await db.deleteDocument(`${COMMUNITY_COLLECTION}/${params.id}`);
+    return json({ ok: true });
+  } catch (error) {
+    cleanError(error, "Community feedback delete");
+    return apiError("Could not delete your feedback.");
+  }
+});
+
+register("GET", "/api/admin/community-messages", "admin", async ({ db }) => {
+  try {
+    const docs = await db.queryCollection(COMMUNITY_COLLECTION, {
+      orderBy: [{ field: "createdAt", direction: "desc" }],
+      limit: 200
+    });
+    return json({
+      ok: true,
+      categories: COMMUNITY_CATEGORIES,
+      messages: docs.map(d => ({
+        id: uidFromDocument(d),
+        uid: d.fields.uid || "",
+        authorFullName: d.fields.authorFullName || "",
+        authorEmail: d.fields.authorEmail || "",
+        authorDisplayName: d.fields.authorDisplayName || formatCommunityAuthorName(null, d.fields.authorFullName),
+        authorCity: d.fields.authorCity || "Pakistan",
+        accountStatus: d.fields.accountStatus || "PENDING",
+        category: normalizeCommunityCategory(d.fields.category),
+        rating: Number.isInteger(Number(d.fields.rating)) ? Number(d.fields.rating) : null,
+        message: d.fields.message || "",
+        status: d.fields.status || "VISIBLE",
+        adminReply: d.fields.adminReply || "",
+        createdAt: toMillis(d.fields.createdAt),
+        repliedAt: toMillis(d.fields.repliedAt)
+      }))
+    });
+  } catch (error) {
+    cleanError(error, "Admin community messages");
+    return apiError("Could not load community feedback.");
+  }
+});
+
+register("POST", "/api/admin/community-messages/:id/reply", "admin", async ({ params, body, admin, db }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Invalid feedback id.", 400);
+    const msg = await readDocument(db, `${COMMUNITY_COLLECTION}/${params.id}`);
+    if (!msg) return apiError("Feedback message not found.", 404);
+    const action = String(body.action || "REPLY").toUpperCase();
+    const now = FirestoreTimestamp.now();
+
+    if (action === "DELETE") {
+      await db.deleteDocument(`${COMMUNITY_COLLECTION}/${params.id}`);
+      await writeLog(db, admin, "COMMUNITY_MESSAGE_DELETED", "community_message", params.id, `${msg.authorEmail || msg.uid}`);
+      return json({ ok: true, deleted: true });
+    }
+
+    if (action === "HIDE" || action === "SHOW") {
+      const nextStatus = action === "HIDE" ? "HIDDEN" : (msg.adminReply ? "REPLIED" : "VISIBLE");
+      await db.updateDocument(`${COMMUNITY_COLLECTION}/${params.id}`, { status: nextStatus, updatedAt: now });
+      await writeLog(db, admin, `COMMUNITY_MESSAGE_${action}`, "community_message", params.id, `${nextStatus}: ${msg.authorEmail || msg.uid}`);
+      return json({ ok: true, status: nextStatus });
+    }
+
+    const reply = text(body.reply, 3, 1000);
+    if (!reply) return apiError("Please write a reply message (3+ characters).", 400);
+    await db.updateDocument(`${COMMUNITY_COLLECTION}/${params.id}`, {
+      adminReply: reply,
+      status: "REPLIED",
+      repliedBy: admin.uid,
+      repliedAt: now,
+      updatedAt: now
+    });
+    if (msg.uid) {
+      await db.addDocument("notifications", {
+        uid: msg.uid,
+        type: "COMMUNITY_REPLY",
+        title: "Admin replied to your Community feedback",
+        message: reply,
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    }
+    await writeLog(db, admin, "COMMUNITY_MESSAGE_REPLIED", "community_message", params.id, `REPLIED: ${msg.authorEmail || msg.uid}`);
+    return json({ ok: true, status: "REPLIED", adminReply: reply });
+  } catch (error) {
+    cleanError(error, "Admin community reply");
+    return apiError("Could not update community feedback.");
+  }
+});
+
 register("POST", "/api/account/review-request", "account", async ({ account, body, db }) => {
   try {
     if (account.profile.status !== "PENDING") {
@@ -4383,6 +4671,10 @@ export async function handleRequest(request, env = {}, options = {}) {
     if (url.pathname === "/api/public/contact") {
       const contactLimit = await rateLimit(request, db, env, 10, 15 * 60 * 1000, "public-contact");
       if (contactLimit) return applyHeaders(contactLimit, request, env);
+    }
+    if (url.pathname === "/api/community/messages" && request.method === "POST") {
+      const communityLimit = await rateLimit(request, db, env, 12, 15 * 60 * 1000, "community-post");
+      if (communityLimit) return applyHeaders(communityLimit, request, env);
     }
   }
 

@@ -20,15 +20,15 @@
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=30">
-<link rel="stylesheet" href="workspace.css?v=13">
+<link rel="stylesheet" href="workspace.css?v=14">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
-<title>My Account - Wapas Mila</title>
+<title>User Workspace - Wapas Mila</title>
 </head>
 <body data-page="workspace" class="ws-body">
 <div id="configBanner" class="config-banner" hidden></div>
-<section id="loading" class="ws-opening-curtain" aria-live="polite" aria-label="Opening your workspace">
+<section id="loading" class="ws-opening-curtain is-compact" aria-live="polite" aria-label="Opening your workspace">
   <div class="ws-open-top">
     <span class="ws-open-brand"><img src="assets/logo.svg" alt="" width="28" height="28"><span>Wapas Mila</span></span>
     <button id="wsOpenSkipBtn" class="ws-open-skip" type="button" hidden>Continue →</button>
@@ -48,21 +48,21 @@
       </div>
     </div>
     <div class="ws-open-copy">
-      <span id="wsOpenKicker" class="ws-open-kicker">Preparing Your Member Space</span>
+      <span id="wsOpenKicker" class="ws-open-kicker">Preparing User Workspace</span>
       <p id="wsOpenGreeting" class="ws-open-greeting">Assalam-o-Alaikum · خوش آمدید</p>
-      <h1 id="wsOpenTitle" class="ws-open-title">Opening Your Workspace</h1>
+      <h1 id="wsOpenTitle" class="ws-open-title">Opening User Workspace</h1>
       <p id="wsOpenUrdu" class="ws-open-urdu ur" lang="ur">کسی کی کھوئی ہوئی امانت اور مسکراہٹ لوٹانا، سب سے خوبصورت نیکی ہے</p>
       <p id="wsOpenSub" class="ws-open-sub">Aap ke ek nek qadam se kisi ke ghar mein umeed aur khushi laut sakti hai. 100% free — sirf logon ki madad ke liye.</p>
     </div>
     <ol class="ws-open-steps" id="wsOpenSteps" aria-label="Workspace preparation steps">
-      <li class="ws-open-step is-active" data-open-step="1"><span class="ws-open-step-num">1</span><span>Verifying Account</span></li>
+      <li class="ws-open-step is-active" data-open-step="1"><span class="ws-open-step-num">1</span><span>Verifying Member</span></li>
       <li class="ws-open-step" data-open-step="2"><span class="ws-open-step-num">2</span><span>Syncing City &amp; Matches</span></li>
       <li class="ws-open-step" data-open-step="3"><span class="ws-open-step-num">3</span><span>Workspace Ready</span></li>
     </ol>
   </div>
   <div class="ws-open-foot">
     <button id="wsOpenEnterBtn" class="ws-open-enter" type="button" hidden>
-      <span>Enter My Workspace</span>
+      <span>Enter User Workspace</span>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
     </button>
     <div id="wsOpenErrorActions" class="ws-open-error-actions" hidden>
@@ -74,8 +74,11 @@
   </div>
 </section>
 <div class="ws" id="ws" hidden>
-  <aside class="ws-side" id="side" aria-label="Workspace navigation">
-    <a class="ws-brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span>Wapas Mila</span></a>
+  <aside class="ws-side" id="side" aria-label="User Workspace navigation">
+    <a class="ws-brand" href="index.html">
+      <img src="assets/logo.svg" alt="" width="34" height="34">
+      <span class="ws-brand-text"><strong>Wapas Mila</strong><small>User Workspace</small></span>
+    </a>
     <nav class="ws-nav" id="nav"></nav>
     <a class="ws-side-user" href="#profile" id="sideUserCard" hidden data-i18n-ignore>
       <span class="ws-avatar" id="sideUserAvatar"></span>
@@ -88,30 +91,35 @@
   <div class="ws-scrim" id="scrim"></div>
   <div class="ws-main">
     <div id="wsPreviewBar" class="ws-preview-bar" hidden>
-      <strong><span class="ws-preview-tag">Preview</span> Approved Member Workspace (Interactive Demo)</strong>
+      <strong><span class="ws-preview-tag">Preview</span> User Workspace (Interactive Demo)</strong>
       <div class="ws-preview-actions">
         <a class="ws-preview-btn solid" href="pending.html?preview=1">Switch to Pending Page →</a>
         <a class="ws-preview-btn" href="index.html">Back to Home</a>
       </div>
     </div>
-    <header class="ws-top">
-      <button class="ws-menu" id="menuBtn" type="button" aria-label="Open menu" aria-controls="side">&#9776;</button>
+    <header class="ws-top" id="wsTopBar">
+      <button class="ws-menu" id="menuBtn" type="button" aria-label="Open menu" aria-controls="side">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <span class="ws-top-section" id="wsTopSectionLabel">User Workspace</span>
       <form class="ws-search" id="searchForm" role="search">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="globalSearch" type="search" placeholder="Search lost &amp; found items" aria-label="Search items">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="globalSearch" type="search" placeholder="Search lost &amp; found items..." aria-label="Search items">
       </form>
-      <select class="ws-city" id="cityFilter" aria-label="City"><option value="">All cities</option></select>
+      <select class="ws-city" id="cityFilter" aria-label="Filter by city"><option value="">All cities</option></select>
       <div class="ws-top-right">
+        <button class="ws-icon-btn ws-mob-search-btn" id="wsMobSearchBtn" type="button" aria-label="Search items" aria-expanded="false" aria-controls="searchForm">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
         <button class="btn btn-install btn-sm ws-top-install" type="button" data-install-app id="wsTopInstallBtn" aria-label="Install Wapas Mila App">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
           <span>Install</span>
         </button>
-        <span class="ws-approved" id="approvedBadge">&#10003; Approved account</span>
         <button class="ws-bell" id="bellBtn" type="button" aria-label="Notifications">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
           <span class="ws-pill" id="bellCount" hidden>0</span>
         </button>
-        <a href="#account" class="ws-top-profile" id="topProfileLink" aria-label="My account" data-i18n-ignore>
+        <a href="#account" class="ws-top-profile" id="topProfileLink" aria-label="User Profile and Settings" data-i18n-ignore>
           <span class="ws-avatar" id="topAvatar"></span>
           <span class="ws-top-profile-meta">
             <strong id="topUserName">Member</strong>
@@ -134,21 +142,64 @@
             <input id="dashPhotoInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
           </label>
         </div>
+
         <div class="ws-card ws-welcome">
           <div class="ws-welcome-main">
             <div class="ws-avatar ws-avatar-xl" id="dashAvatar" aria-hidden="true"></div>
-            <div>
+            <div class="ws-welcome-copy">
+              <span class="ws-welcome-kicker">User Workspace</span>
               <h1 id="welcome">Welcome</h1>
               <p id="approvalLine"></p>
             </div>
           </div>
           <div class="ws-actions">
-            <a class="wbtn" href="lost-found.html?create=1&amp;type=LOST">Report Lost Item</a>
-            <a class="wbtn ghost" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
-            <a class="wbtn ghost" href="#ai" id="dashQuickAiBtn">Ask Smart Assistant</a>
+            <a class="wbtn" href="lost-found.html?create=1&amp;type=LOST">+ Report Lost Item</a>
+            <a class="wbtn ghost" href="lost-found.html?create=1&amp;type=FOUND">+ Report Found Item</a>
+            <a class="wbtn ghost" href="#allposts">All Website Posts</a>
+            <a class="wbtn ghost" href="#community">Community Feedback</a>
           </div>
         </div>
-        <section class="ws-card ws-first-welcome" id="wsFirstWelcomeCard" hidden aria-labelledby="wsFirstWelcomeTitle" style="margin-top:16px">
+
+        <nav class="ws-quick-tiles" aria-label="Quick workspace actions">
+          <a class="ws-qtile" href="#allposts">
+            <span class="ws-qtile-ico is-green" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+            </span>
+            <div>
+              <strong>All Lost &amp; Found</strong>
+              <small>Separate Lost &amp; Found boards</small>
+            </div>
+          </a>
+          <a class="ws-qtile" href="#messages">
+            <span class="ws-qtile-ico is-blue" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"/></svg>
+            </span>
+            <div>
+              <strong>Private Chat</strong>
+              <small>Message members safely</small>
+            </div>
+          </a>
+          <a class="ws-qtile" href="#ai" id="dashQuickAiBtn">
+            <span class="ws-qtile-ico is-amber" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.6 6.4 19.6l2.1-6.8L3 8.8h6.8Z"/></svg>
+            </span>
+            <div>
+              <strong>Smart Assistant</strong>
+              <small>Draft post in Urdu or English</small>
+            </div>
+          </a>
+          <a class="ws-qtile" href="#posts">
+            <span class="ws-qtile-ico is-slate" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>
+            </span>
+            <div>
+              <strong>My Posts &amp; Returns</strong>
+              <small>Edit, track or close items</small>
+            </div>
+          </a>
+        </nav>
+
+        <section class="ws-card ws-first-welcome" id="wsFirstWelcomeCard" hidden aria-labelledby="wsFirstWelcomeTitle">
           <div class="ws-first-welcome-head">
             <div>
               <span class="ws-first-welcome-kicker">Khush Amdeed · First-Day Guide</span>
@@ -173,41 +224,9 @@
           </div>
         </section>
 
-        <section class="ws-card ws-ai-card" id="wsAiCard" aria-labelledby="wsAiTitle" style="margin-top:16px">
-          <div class="ws-ai-head">
-            <div class="ws-ai-head-top">
-              <span class="ws-ai-kicker">FREE SMART ASSISTANT · NO API NEEDED</span>
-              <span class="ws-ai-pill">Instant Post Drafts &amp; Live Match Check</span>
-            </div>
-            <h2 id="wsAiTitle">Describe what you lost or found — Free Smart Assistant drafts your post &amp; checks live matches</h2>
-            <p class="ws-sub">100% free built-in assistant. Write in English, Urdu, or Roman Urdu on mobile or desktop.</p>
-          </div>
-          <form class="ws-ai-form" id="wsAiAssistForm">
-            <div class="ws-ai-seg" role="group" aria-label="Select item direction">
-              <button type="button" class="ws-ai-seg-btn active" data-ws-ai-type="" aria-pressed="true">Auto-detect</button>
-              <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="LOST" aria-pressed="false">I Lost Item</button>
-              <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="FOUND" aria-pressed="false">I Found Item</button>
-            </div>
-            <textarea id="wsAiInput" rows="3" maxlength="600" placeholder="e.g. Mera brown leather wallet Gulberg Lahore mein gir gaya hai, ya NUST university campus mein black laptop bag mila hai..." aria-label="Describe lost or found item for smart assistant"></textarea>
-            <div class="ws-ai-examples" aria-label="Quick examples">
-              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Mera brown leather wallet Gulberg Lahore mein kho gaya hai, bank card aur metro card inside.">Lost wallet · Lahore</button>
-              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found a black Samsung smartphone near Clifton Block 4 Karachi park bench.">Found phone · Karachi</button>
-              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="University campus library mein green backpack aur laptop charger reh gaya hai.">Lost bag · University Campus</button>
-              <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found silver Honda bike keys with green keychain near Islamabad Sector F-7.">Found keys · Islamabad</button>
-            </div>
-            <div class="ws-ai-actions">
-              <div class="ws-ai-action-btns">
-                <button class="wbtn ws-ai-submit" id="wsAiSubmitBtn" type="submit">Analyze &amp; Draft Post →</button>
-                <button class="wbtn ghost small" id="wsAiClearBtn" type="button" hidden>Clear</button>
-              </div>
-              <small class="ws-ai-tip">Do not enter CNIC numbers or personal phone numbers.</small>
-            </div>
-            <div id="wsAiMsg" class="ws-msg" hidden role="status"></div>
-          </form>
-          <div id="wsAiResult" class="ws-ai-result" hidden aria-live="polite"></div>
-        </section>
+        <div class="ws-grid ws-stats ws-stats-7" id="stats"></div>
 
-        <div class="ws-card ws-hero-progress" id="heroProgressCard" style="margin-top:16px">
+        <div class="ws-card ws-hero-progress" id="heroProgressCard">
           <div class="ws-hero-progress-head">
             <div>
               <strong id="heroProgressTitle">Community Helper Progress</strong>
@@ -220,65 +239,175 @@
           </div>
         </div>
 
-        <div class="ws-grid ws-stats ws-stats-7" style="margin-top:16px" id="stats"></div>
-        <div class="ws-grid ws-cols">
+        <div class="ws-grid ws-cols ws-dash-main">
           <div class="ws-grid">
+            <section class="ws-card ws-live-feed-card" id="dashAllPostsCard" aria-labelledby="dashFeedTitle">
+              <div class="ws-feed-head">
+                <div>
+                  <h2 id="dashFeedTitle">All Website Posts</h2>
+                  <p class="ws-sub">Live approved Lost &amp; Found reports across Pakistan — tap any item to message</p>
+                </div>
+                <div class="ws-feed-head-right">
+                  <span class="ws-feed-count" id="dashFeedCount">Loading...</span>
+                  <button class="wbtn ghost small" id="dashFeedRefreshBtn" type="button">Refresh</button>
+                  <a class="wbtn small" href="#allposts">Split View</a>
+                </div>
+              </div>
+              <div class="ws-feed-toolbar">
+                <div class="ws-tabs ws-feed-tabs" id="dashFeedTypePills" role="group" aria-label="Filter platform posts">
+                  <button type="button" data-feed-type="" aria-pressed="true">All</button>
+                  <button type="button" data-feed-type="LOST" aria-pressed="false">Lost</button>
+                  <button type="button" data-feed-type="FOUND" aria-pressed="false">Found</button>
+                </div>
+                <div class="ws-filters ws-feed-filters">
+                  <input id="dashFeedSearch" type="search" placeholder="Search title, item or area..." aria-label="Search all platform posts">
+                  <select id="dashFeedCity" aria-label="Filter platform posts by city"><option value="">All cities</option></select>
+                  <select id="dashFeedCategory" aria-label="Filter platform posts by category"><option value="">All categories</option></select>
+                </div>
+              </div>
+              <div class="ws-gallery" id="dashFeedGrid"></div>
+              <div class="ws-feed-foot" id="dashFeedFoot" hidden>
+                <button class="wbtn ghost small" id="dashFeedMoreBtn" type="button">Show More Posts</button>
+              </div>
+            </section>
+
+            <section class="ws-card ws-ai-card" id="wsAiCard" aria-labelledby="wsAiTitle">
+              <div class="ws-ai-head">
+                <div class="ws-ai-head-top">
+                  <span class="ws-ai-kicker">Free Smart Assistant · Instant Post Draft &amp; Match Check</span>
+                </div>
+                <h2 id="wsAiTitle">Describe what you lost or found in English, Urdu, or Roman Urdu</h2>
+                <p class="ws-sub">Writes a clean privacy-safe draft for you and checks live matches automatically.</p>
+              </div>
+              <form class="ws-ai-form" id="wsAiAssistForm">
+                <div class="ws-ai-seg" role="group" aria-label="Select item direction">
+                  <button type="button" class="ws-ai-seg-btn active" data-ws-ai-type="" aria-pressed="true">Auto-detect</button>
+                  <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="LOST" aria-pressed="false">I Lost Item</button>
+                  <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="FOUND" aria-pressed="false">I Found Item</button>
+                </div>
+                <textarea id="wsAiInput" rows="3" maxlength="600" placeholder="e.g. Mera brown leather wallet Gulberg Lahore mein gir gaya hai, ya NUST university campus mein black laptop bag mila hai..." aria-label="Describe lost or found item for smart assistant"></textarea>
+                <div class="ws-ai-examples" aria-label="Quick examples">
+                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Mera brown leather wallet Gulberg Lahore mein kho gaya hai, bank card aur metro card inside.">Lost wallet · Lahore</button>
+                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found a black Samsung smartphone near Clifton Block 4 Karachi park bench.">Found phone · Karachi</button>
+                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="University campus library mein green backpack aur laptop charger reh gaya hai.">Lost bag · University Campus</button>
+                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found silver Honda bike keys with green keychain near Islamabad Sector F-7.">Found keys · Islamabad</button>
+                </div>
+                <div class="ws-ai-actions">
+                  <div class="ws-ai-action-btns">
+                    <button class="wbtn ws-ai-submit" id="wsAiSubmitBtn" type="submit">Analyze &amp; Draft Post →</button>
+                    <button class="wbtn ghost small" id="wsAiClearBtn" type="button" hidden>Clear</button>
+                  </div>
+                  <small class="ws-ai-tip">Do not enter CNIC numbers or personal phone numbers.</small>
+                </div>
+                <div id="wsAiMsg" class="ws-msg" hidden role="status"></div>
+              </form>
+              <div id="wsAiResult" class="ws-ai-result" hidden aria-live="polite"></div>
+            </section>
+          </div>
+
+          <div class="ws-grid ws-dash-side">
+            <div class="ws-card">
+              <div class="ws-card-head"><h2>Private Chat</h2><a class="wbtn ghost small" href="#messages">Open Inbox</a></div>
+              <ul class="ws-list" id="chatPreview"></ul>
+            </div>
             <div class="ws-card" id="smartMatchesCard">
               <div class="ws-card-head">
                 <h2>Smart Match Suggestions</h2>
-                <a class="wbtn ghost small" href="#explore">Browse All</a>
+                <a class="wbtn ghost small" href="#allposts">All Posts</a>
               </div>
               <ul class="ws-list" id="smartMatchesList"></ul>
             </div>
-            <div class="ws-card"><h2>Recent Activity</h2><ul class="ws-list" id="activity"></ul></div>
-            <div class="ws-card"><h2>Recent Lost &amp; Found Gallery</h2><div class="ws-gallery" id="gallery"></div></div>
-          </div>
-          <div class="ws-grid">
             <div class="ws-card">
-              <div class="ws-card-head"><h2>Private Chat</h2><a class="wbtn ghost small" href="#messages">Open Messages</a></div>
-              <ul class="ws-list" id="chatPreview"></ul>
+              <h2>Recent Activity</h2>
+              <ul class="ws-list" id="activity"></ul>
             </div>
             <div class="ws-card">
-              <h2>Quick Shortcuts</h2>
+              <h2>Workspace Tools</h2>
               <div class="ws-actions">
                 <a class="wbtn ghost small" href="#posts">Manage My Posts</a>
                 <a class="wbtn ghost small" href="#returned">Returned History</a>
-                <a class="wbtn ghost small" href="#account">Account Settings</a>
+                <a class="wbtn ghost small" href="#account">Workspace Settings</a>
                 <a class="wbtn ghost small" href="profile.html#alerts">Saved Search Alerts</a>
               </div>
             </div>
           </div>
         </div>
+      </section>
 
-        <section class="ws-card ws-live-feed-card" id="dashAllPostsCard" aria-labelledby="dashFeedTitle" style="margin-top:16px">
-          <div class="ws-feed-head">
-            <div>
-              <h2 id="dashFeedTitle">All Platform Posts</h2>
-              <p class="ws-sub">Live feed of approved Lost &amp; Found posts from across Pakistan</p>
-            </div>
-            <div class="ws-feed-head-right">
-              <span class="ws-feed-count" id="dashFeedCount">Loading...</span>
-              <button class="wbtn ghost small" id="dashFeedRefreshBtn" type="button">Refresh Feed</button>
-              <a class="wbtn ghost small" href="#explore">Full Explore</a>
-            </div>
+      <section class="ws-section" id="sec-allposts" hidden>
+        <div class="ws-h">
+          <div>
+            <h1>All Website Posts</h1>
+            <p class="ws-sub">Every approved Lost &amp; Found post across Wapas Mila — separated cleanly so you can inspect and message members directly.</p>
           </div>
-          <div class="ws-feed-toolbar">
-            <div class="ws-tabs ws-feed-tabs" id="dashFeedTypePills" role="group" aria-label="Filter platform posts">
-              <button type="button" data-feed-type="" aria-pressed="true">All Posts</button>
-              <button type="button" data-feed-type="LOST" aria-pressed="false">Lost</button>
-              <button type="button" data-feed-type="FOUND" aria-pressed="false">Found</button>
-            </div>
-            <div class="ws-filters ws-feed-filters">
-              <input id="dashFeedSearch" type="search" placeholder="Search all platform posts..." aria-label="Search all platform posts">
-              <select id="dashFeedCity" aria-label="Filter platform posts by city"><option value="">All cities</option></select>
-              <select id="dashFeedCategory" aria-label="Filter platform posts by category"><option value="">All categories</option></select>
-            </div>
+          <div class="ws-actions">
+            <a class="wbtn small" href="lost-found.html?create=1&amp;type=LOST">+ Report Lost</a>
+            <a class="wbtn ghost small" href="lost-found.html?create=1&amp;type=FOUND">+ Report Found</a>
           </div>
-          <div class="ws-gallery" id="dashFeedGrid"></div>
-          <div class="ws-feed-foot" id="dashFeedFoot" hidden>
-            <button class="wbtn ghost small" id="dashFeedMoreBtn" type="button">Show More Posts</button>
+        </div>
+
+        <div class="ws-ap-kpis" aria-label="Website post summary">
+          <div class="ws-card ws-ap-kpi">
+            <b id="apTotalCount">0</b>
+            <span>Total Approved Posts</span>
           </div>
-        </section>
+          <div class="ws-card ws-ap-kpi is-lost">
+            <b id="apLostKpi">0</b>
+            <span>Lost Items</span>
+          </div>
+          <div class="ws-card ws-ap-kpi is-found">
+            <b id="apFoundKpi">0</b>
+            <span>Found Items</span>
+          </div>
+        </div>
+
+        <div class="ws-ap-controls">
+          <div class="ws-tabs" id="apViewTabs" role="group" aria-label="Choose post layout">
+            <button type="button" data-ap-view="split" aria-pressed="true">Lost &amp; Found Separate</button>
+            <button type="button" data-ap-view="LOST" aria-pressed="false">Lost Only</button>
+            <button type="button" data-ap-view="FOUND" aria-pressed="false">Found Only</button>
+            <button type="button" data-ap-view="ALL" aria-pressed="false">All Combined</button>
+          </div>
+          <div class="ws-filters ws-ap-filters">
+            <input id="apSearch" type="search" placeholder="Search title, area, colour, brand or city..." aria-label="Search all website posts">
+            <select id="apCity" aria-label="Filter by city"><option value="">All cities</option></select>
+            <select id="apCategory" aria-label="Filter by category"><option value="">All categories</option></select>
+            <select id="apSort" aria-label="Sort posts">
+              <option value="newest" selected>Newest First</option>
+              <option value="city">My City First</option>
+              <option value="oldest">Oldest First</option>
+            </select>
+            <button class="wbtn ghost small" id="apRefreshBtn" type="button">Refresh</button>
+            <button class="wbtn ghost small" id="apResetBtn" type="button">Reset</button>
+          </div>
+        </div>
+
+        <div class="ws-split-board" id="apSplitWrap">
+          <div class="ws-split-col is-lost">
+            <div class="ws-split-head">
+              <div class="ws-split-title">
+                <span class="ws-tag LOST">LOST</span>
+                <h2>Lost Items</h2>
+              </div>
+              <span class="ws-feed-count" id="apLostCount">0</span>
+            </div>
+            <div class="ws-gallery" id="apLostGrid"></div>
+          </div>
+          <div class="ws-split-col is-found">
+            <div class="ws-split-head">
+              <div class="ws-split-title">
+                <span class="ws-tag FOUND">FOUND</span>
+                <h2>Found Items</h2>
+              </div>
+              <span class="ws-feed-count" id="apFoundCount">0</span>
+            </div>
+            <div class="ws-gallery" id="apFoundGrid"></div>
+          </div>
+        </div>
+
+        <div id="apSingleWrap" hidden>
+          <div class="ws-gallery" id="apSingleGrid"></div>
+        </div>
       </section>
 
       <section class="ws-section" id="sec-explore" hidden>
@@ -391,7 +520,7 @@
 
       <section class="ws-section" id="sec-account" hidden>
         <div class="ws-h">
-          <div><h1>My Account</h1><p class="ws-sub">Manage your account settings, city, display alias and security.</p></div>
+          <div><h1>Workspace Settings</h1><p class="ws-sub">Manage your profile details, city, display alias and security.</p></div>
           <a class="wbtn ghost small" href="profile.html#alerts">Manage Saved Search Alerts</a>
         </div>
         <div class="ws-card">
@@ -412,10 +541,10 @@
             <div class="ws-form-grid">
               <div class="ws-field"><label for="accFullName">Full Name</label><input id="accFullName" minlength="3" maxlength="80" required></div>
               <div class="ws-field"><label for="accAlias">Public Display Alias (optional)</label><input id="accAlias" maxlength="50" placeholder="Optional nickname shown on chat/hero"></div>
-              <div class="ws-field"><label for="accEmail">Account Email</label><input id="accEmail" readonly></div>
+              <div class="ws-field"><label for="accEmail">Registered Email</label><input id="accEmail" readonly></div>
               <div class="ws-field"><label for="accMobile">Mobile Number</label><input id="accMobile" readonly></div>
               <div class="ws-field"><label for="accCity">Registered City</label><select id="accCity"></select></div>
-              <div class="ws-field"><label for="accStatus">Account Status</label><input id="accStatus" readonly></div>
+              <div class="ws-field"><label for="accStatus">Verification Status</label><input id="accStatus" readonly></div>
               <div class="ws-field"><label for="accProvider">Sign-In Method</label><input id="accProvider" readonly></div>
               <div class="ws-field"><label for="accJoined">Member Since</label><input id="accJoined" readonly></div>
               <div class="ws-field" style="grid-column:1 / -1">
@@ -427,7 +556,7 @@
               </div>
             </div>
             <div class="ws-actions" style="margin-top:16px">
-              <button class="wbtn" type="submit" id="accSaveBtn">Save Account Changes</button>
+              <button class="wbtn" type="submit" id="accSaveBtn">Save Settings</button>
               <button class="wbtn ghost" type="button" id="accResetPwBtn">Send Password Reset Email</button>
             </div>
           </form>
@@ -435,8 +564,19 @@
       </section>
 
       <section class="ws-section" id="sec-profile" hidden>
-        <div class="ws-h"><h1>My Profile</h1><a class="wbtn ghost small" href="#account">Edit Account Details</a></div>
+        <div class="ws-h"><h1>My Profile</h1><a class="wbtn ghost small" href="#account">Edit Settings</a></div>
         <div class="ws-card" id="profileCard"></div>
+      </section>
+
+      <section class="ws-section" id="sec-community" hidden>
+        <div class="ws-h">
+          <div>
+            <h1>Member Community</h1>
+            <p class="ws-sub">Share feedback on how the website works and what changes we should make next.</p>
+          </div>
+          <a class="wbtn ghost small" href="community.html">Open Full Page</a>
+        </div>
+        <div id="wsCommunityMount"></div>
       </section>
 
       <section class="ws-section" id="sec-help" hidden>
@@ -471,9 +611,9 @@
             <h2>Quick answers</h2>
             <ul class="ws-list">
               <li><div><b>How do returns work?</b><small>Both people confirm the return in chat. After the Admin verifies it, the item is closed, moved to your private Returned history and the finder earns a star.</small></div></li>
-              <li><div><b>Why can't I share my phone number?</b><small>Chat blocks phone numbers and outside links to protect you. Three warnings restrict an account for 30 days.</small></div></li>
+              <li><div><b>Why can't I share my phone number?</b><small>Chat blocks phone numbers and outside links to protect you. Three warnings restrict access for 30 days.</small></div></li>
               <li><div><b>Someone is bothering me</b><small>Open the conversation and use Block or Report. Admins review every report.</small></div></li>
-              <li><div><b>My account was restricted</b><small>Use the appeal option on <a href="profile.html">My Account</a>, or read how Wapas Mila works on the <a href="about.html">About page</a>.</small></div></li>
+              <li><div><b>Workspace access restricted?</b><small>Use the appeal option on your <a href="profile.html">Member Status</a> page, or read how Wapas Mila works on the <a href="about.html">About page</a>.</small></div></li>
             </ul>
           </div>
         </div>
@@ -485,9 +625,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"/></svg>
       <span>Home</span>
     </a>
-    <a href="#explore" data-key="explore">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"/></svg>
-      <span>Explore</span>
+    <a href="#allposts" data-key="allposts">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5ZM13 5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V5ZM4 14a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5ZM13 14a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5Z"/></svg>
+      <span>All Posts</span>
     </a>
     <a href="#posts" data-key="posts">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>
@@ -499,8 +639,8 @@
       <span class="ws-pill ws-mob-pill" id="mob-pill-messages" hidden>0</span>
     </a>
     <a href="#account" data-key="account">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"/></svg>
-      <span>Account</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.51 1H21a2 2 0 0 1 0 4h-.09c-.72-.03-1.25.4-1.51 1Z"/></svg>
+      <span>Settings</span>
     </a>
   </nav>
 </div>
@@ -569,21 +709,23 @@
   </form>
 </dialog>
 
-<dialog id="wsItemDetailDialog" class="ws-dialog" aria-labelledby="wsItemDlgTitle">
-  <img id="wsItemDlgImg" alt="" style="width:100%;max-height:200px;object-fit:cover;border-radius:10px;margin-bottom:12px" hidden>
-  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+<dialog id="wsItemDetailDialog" class="ws-dialog ws-dialog-wide" aria-labelledby="wsItemDlgTitle">
+  <img id="wsItemDlgImg" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px;margin-bottom:12px" hidden>
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
     <span class="ws-tag" id="wsItemDlgType">LOST</span>
     <small id="wsItemDlgMeta" style="color:var(--mute)"></small>
   </div>
   <h2 id="wsItemDlgTitle" style="margin:0 0 8px">Item Details</h2>
-  <p id="wsItemDlgDesc" style="margin:0 0 14px;color:var(--mute);line-height:1.5"></p>
+  <div class="ws-dlg-specs" id="wsItemDlgSpecs" hidden></div>
+  <p id="wsItemDlgDesc" style="margin:0 0 16px;color:var(--mute);line-height:1.55"></p>
   <div class="ws-actions" style="justify-content:flex-end">
     <button type="button" class="wbtn ghost small" id="wsItemDlgClose">Close</button>
-    <button type="button" class="wbtn small" id="wsItemDlgChat">Open Private Chat</button>
+    <a class="wbtn ghost small" id="wsItemDlgFullLink" href="#" hidden>Full Page</a>
+    <button type="button" class="wbtn small" id="wsItemDlgChat">Message Now</button>
   </div>
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=14"></script>
+<script type="module" src="workspace.js?v=16"></script>
 </body>
 </html>

@@ -92,7 +92,7 @@
 
       <div id="liveSyncNote" class="pending-live-banner" hidden>
         <span class="pending-live-dot" aria-hidden="true"></span>
-        <span>Checking approval live — as soon as the Admin approves your account, you will shift to <strong>My Account</strong> automatically.</span>
+        <span>Checking approval live — as soon as the Admin approves your account, you will shift to <strong>User Workspace</strong> automatically.</span>
       </div>
 
       <div id="msg" class="alert" hidden role="status"></div>
@@ -100,6 +100,7 @@
       <div class="pending-actions">
         <button class="btn" id="refreshBtn" type="button">Refresh Status</button>
         <button class="btn btn-outline" id="reviewBtn" type="button">Request Admin Review</button>
+        <a class="btn btn-outline" id="pendingCommunityBtn" href="community.html">Community Feedback</a>
         <button class="btn btn-outline" id="logoutBtn" type="button">Logout</button>
       </div>
 
@@ -146,7 +147,15 @@
         </ul>
       </section>
 
-      <section id="pendingSupportBox" class="pending-info-banner" hidden style="margin-top:20px;margin-bottom:0">
+      <section id="pendingCommunityCallout" class="pending-info-banner" style="margin-top:18px;margin-bottom:0;background:#ECFDF3;border-color:#BCEAD0;color:#14532D">
+        <strong>Share Your Website Feedback in Community</strong>
+        <p style="margin-bottom:10px">Tell us how the website feels and what changes or new features we should build next. Every signed-in member can read community messages and Admin replies privately.</p>
+        <div class="pending-actions" style="margin-top:0">
+          <a class="btn btn-sm" id="pendingCommunityCardBtn" href="community.html">Open Community Feedback</a>
+        </div>
+      </section>
+
+      <section id="pendingSupportBox" class="pending-info-banner" hidden style="margin-top:16px;margin-bottom:0">
         <strong>Contact Administrator — Salman Ghani</strong>
         <p style="margin-bottom:10px">Official Gmail: <a href="mailto:salmanghania32@gmail.com" title="Click to message Salman Ghani on Wapas Mila">salmanghania32@gmail.com</a></p>
         <div class="pending-actions" style="margin-top:0">

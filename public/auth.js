@@ -212,7 +212,7 @@ export async function loadPublicSettings() {
 }
 
 const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v2";
-const SIGNUP_CACHE_TTL = 30 * 60 * 1000;
+const SIGNUP_CACHE_TTL = 6 * 60 * 60 * 1000;
 
 export function getSignupBootstrapCache() {
   try {
@@ -230,31 +230,34 @@ export async function refreshSignupBootstrap() {
   let settings = null;
   let serverReachable = false;
 
-  const [firestoreResult, serverResult] = await Promise.all([
-    Promise.all([
-      loadCities().catch(() => []),
-      loadPublicSettings().catch(() => null)
-    ]).catch(() => [[], null]),
-    withTimeout(
-      fetch(`${API_BASE}/api/public/signup-bootstrap`)
-        .then(r => (r.ok ? r.json() : null))
-        .catch(() => null),
-      4500,
-      ""
-    ).catch(() => null)
-  ]);
+  const serverReq = withTimeout(
+    fetch(`${API_BASE}/api/public/signup-bootstrap`)
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null),
+    2400,
+    ""
+  ).catch(() => null);
 
-  const [loadedCities, loadedSettings] = firestoreResult || [[], null];
-  cities = Array.isArray(loadedCities) ? loadedCities : [];
-  settings = loadedSettings || null;
+  const firestoreReq = Promise.all([
+    loadCities().catch(() => []),
+    loadPublicSettings().catch(() => null)
+  ]).catch(() => [[], null]);
 
+  // Prefer whichever source delivers cities first so mobile users never wait 5s+
+  const serverResult = await serverReq;
   if (serverResult) {
     serverReachable = true;
-    if (!cities.length && Array.isArray(serverResult.cities) && serverResult.cities.length) {
-      cities = serverResult.cities;
+    if (Array.isArray(serverResult.cities)) cities = serverResult.cities;
+    if (serverResult.settings) settings = serverResult.settings;
+  }
+
+  if (!cities.length || !settings) {
+    const [loadedCities, loadedSettings] = (await firestoreReq) || [[], null];
+    if (!cities.length && Array.isArray(loadedCities) && loadedCities.length) {
+      cities = loadedCities;
     }
-    if (!settings && serverResult.settings) {
-      settings = serverResult.settings;
+    if (!settings && loadedSettings) {
+      settings = loadedSettings;
     }
   }
 

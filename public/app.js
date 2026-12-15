@@ -171,8 +171,8 @@ function updateHomeAuthViews(user, profile, isAdm) {
     badgeClass = "badge-APPROVED";
     badgeLabel = "APPROVED";
     primaryHref = "workspace.html";
-    primaryLabel = "My Account";
-    if (sideLogin) { sideLogin.href = "workspace.html"; sideLogin.querySelector("span").textContent = "My Account"; }
+    primaryLabel = "User Workspace";
+    if (sideLogin) { sideLogin.href = "workspace.html"; sideLogin.querySelector("span").textContent = "User Workspace"; }
     if (sideSignup) { sideSignup.hidden = true; }
   } else if (profile.status === "APPROVED") {
     title = `Verify Your Email, ${profile.fullName || "Member"}`;
@@ -265,6 +265,7 @@ function buildNav(user) {
       about: "about.html",
       lostfound: "lost-found.html",
       heroes: "heroes.html",
+      community: "community.html",
       profile: "profile.html"
     };
     const link = (text, href, cls) => {
@@ -279,9 +280,10 @@ function buildNav(user) {
     link("About", "about.html");
     link("Lost & Found", "lost-found.html");
     link("Heroes", "heroes.html");
+    link("Community", "community.html");
     if (user) {
       const dashLink = document.createElement("a");
-      dashLink.textContent = "My Account";
+      dashLink.textContent = "User Workspace";
       dashLink.href = "profile.html";
       if (page === "profile") dashLink.setAttribute("aria-current", "page");
       nav.appendChild(dashLink);
@@ -322,7 +324,7 @@ function buildNav(user) {
       const dashLink = nav.querySelector('a[href="profile.html"]');
       if (dashLink) {
         if (p && p.status === "APPROVED" && user.emailVerified) {
-          dashLink.textContent = "My Account";
+          dashLink.textContent = "User Workspace";
           dashLink.href = "workspace.html";
         } else if (p && p.status === "PENDING") {
           dashLink.textContent = "Approval Status";
@@ -366,7 +368,7 @@ function safeNextTarget(raw) {
     const u = new URL(raw, location.origin);
     if (u.origin !== location.origin) return "";
     const p = u.pathname.replace(/^\/+/, "");
-    if (/^(lost-found|workspace|pending|heroes|post|chat|profile|certificate)\.html$/.test(p)) {
+    if (/^(lost-found|workspace|pending|heroes|post|chat|profile|certificate|community)\.html$/.test(p)) {
       return p + u.search + u.hash;
     }
   } catch { /* ignore */ }
@@ -396,7 +398,11 @@ async function afterLogin(user, msgEl, options = {}) {
     await A.logout();
     return;
   }
-  if (profile.status === "PENDING") { location.replace("pending.html"); return; }
+  const nextTarget = safeNextTarget(new URLSearchParams(location.search).get("next"));
+  if (profile.status === "PENDING") {
+    location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "pending.html");
+    return;
+  }
   try {
     const who = profile.fullName || user.displayName || "";
     if (who) localStorage.setItem("wm_user_first_name", who);
@@ -405,11 +411,14 @@ async function afterLogin(user, msgEl, options = {}) {
       localStorage.setItem("wm_first_welcome_pending", "1");
     }
   } catch { /* ignore */ }
-  const nextTarget = safeNextTarget(new URLSearchParams(location.search).get("next"));
   if (profile.status === "APPROVED" && user.emailVerified) {
     let wantWelcome = Boolean(options.fromSignup);
     try { wantWelcome = wantWelcome || localStorage.getItem("wm_first_welcome_pending") === "1"; } catch { /* ignore */ }
     location.replace(nextTarget || (wantWelcome ? "workspace.html?welcome=1" : "workspace.html"));
+    return;
+  }
+  if (nextTarget === "community.html" || nextTarget.startsWith("community.html?")) {
+    location.replace(nextTarget);
     return;
   }
   location.replace("profile.html");
@@ -1453,6 +1462,79 @@ async function initSignup() {
     });
   }
 
+  const quickSearchEl = $("#cityQuickSearch"), quickResultsEl = $("#cityQuickResults"), useDetectedBtn = $("#useDetectedCityBtn");
+  let userManuallyPickedCity = false, detectedCityMatch = null;
+
+  function findMatchingEnabledCity(name) {
+    const clean = String(name || "").trim().toLowerCase();
+    if (!clean) return null;
+    const enabled = cities.filter(c => c.enabled);
+    return enabled.find(c => c.name.toLowerCase() === clean)
+      || enabled.find(c => clean.includes(c.name.toLowerCase()) || c.name.toLowerCase().includes(clean))
+      || null;
+  }
+
+  function selectCityRecord(cityRecord, markManual = true) {
+    if (!cityRecord) return;
+    if (markManual) userManuallyPickedCity = true;
+    if (cityRecord.country) countrySel.value = cityRecord.country;
+    fillProvinces(cityRecord.province, cityRecord.id);
+    if (citySel.value !== cityRecord.id) citySel.value = cityRecord.id;
+  }
+
+  function renderQuickCityMatches(showDefault = false) {
+    if (!quickResultsEl || !quickSearchEl) return;
+    const term = quickSearchEl.value.trim().toLowerCase();
+    const enabled = cities.filter(c => c.enabled);
+    if (!enabled.length || (!term && !showDefault)) {
+      quickResultsEl.hidden = true;
+      quickResultsEl.replaceChildren();
+      return;
+    }
+    const matches = (term
+      ? enabled.filter(c => `${c.name} ${c.province} ${c.kind || ""}`.toLowerCase().includes(term))
+      : enabled
+    ).slice(0, 8);
+    if (!matches.length) {
+      quickResultsEl.hidden = false;
+      const none = document.createElement("span");
+      none.className = "signup-city-empty";
+      none.textContent = "No enabled city matched your search.";
+      quickResultsEl.replaceChildren(none);
+      return;
+    }
+    quickResultsEl.hidden = false;
+    quickResultsEl.replaceChildren(...matches.map(c => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `signup-city-chip${citySel.value === c.id ? " is-selected" : ""}`;
+      btn.textContent = `${c.name} · ${c.province}`;
+      btn.addEventListener("click", () => {
+        selectCityRecord(c, true);
+        quickSearchEl.value = c.name;
+        quickResultsEl.hidden = true;
+      });
+      return btn;
+    }));
+  }
+
+  function syncDetectedCityOption(loc) {
+    if (!loc?.city || !cities.length) return;
+    const match = findMatchingEnabledCity(loc.city);
+    detectedCityMatch = match;
+    if (useDetectedBtn) {
+      if (match) {
+        useDetectedBtn.textContent = `Use Detected: ${match.name}`;
+        useDetectedBtn.hidden = false;
+      } else {
+        useDetectedBtn.hidden = true;
+      }
+    }
+    if (match && !userManuallyPickedCity && !citySel.value) {
+      selectCityRecord(match, false);
+    }
+  }
+
   function fillCities(preferredCity = citySel.value) {
     const available = cities.filter(c => c.country === countrySel.value && c.province === provSel.value)
       .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
@@ -1495,6 +1577,8 @@ async function initSignup() {
     countrySel.replaceChildren(...countries.map(country => option(country, country)));
     countrySel.value = countries.includes(selection.country) ? selection.country : countries[0];
     fillProvinces(selection.province, selection.city);
+    syncDetectedCityOption(getCachedLocation());
+    if (quickSearchEl?.value.trim()) renderQuickCityMatches(false);
     const hint = $("#signupCityHint");
     const hasEnabled = cities.some(c => c.enabled);
     if (hint) {
@@ -1506,8 +1590,19 @@ async function initSignup() {
     if (submit.disabled) notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
   }
 
-  countrySel.addEventListener("change", () => fillProvinces());
-  provSel.addEventListener("change", () => fillCities());
+  countrySel.addEventListener("change", () => { userManuallyPickedCity = true; fillProvinces(); });
+  provSel.addEventListener("change", () => { userManuallyPickedCity = true; fillCities(); });
+  citySel.addEventListener("change", () => { userManuallyPickedCity = true; });
+  quickSearchEl?.addEventListener("focus", () => renderQuickCityMatches(true));
+  quickSearchEl?.addEventListener("input", () => renderQuickCityMatches(true));
+  useDetectedBtn?.addEventListener("click", () => {
+    if (detectedCityMatch) {
+      selectCityRecord(detectedCityMatch, true);
+      if (quickSearchEl) quickSearchEl.value = detectedCityMatch.name;
+      if (quickResultsEl) quickResultsEl.hidden = true;
+    }
+  });
+  window.addEventListener("wm:location-updated", ev => syncDetectedCityOption(ev.detail?.location));
   if (cachedBootstrap) applyBootstrap(cachedBootstrap);
   else {
     countrySel.replaceChildren(option(COUNTRY, COUNTRY));
@@ -1525,6 +1620,7 @@ async function initSignup() {
   });
 
   const photoInput = $("#profilePhoto"), photoPreview = $("#profilePhotoPreview"), photoPlaceholder = $("#signupAvatarPlaceholder");
+  const photoStatus = $("#signupPhotoStatus"), photoPickLabel = $("#profilePhotoPickLabel");
   let previewUrl = null;
   photoInput.addEventListener("change", () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -1532,12 +1628,21 @@ async function initSignup() {
     photoPreview.hidden = true;
     if (photoPlaceholder) photoPlaceholder.hidden = false;
     const file = photoInput.files[0];
-    if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type)
-      || file.size > 10 * 1024 * 1024) return;
+    if (!file) {
+      if (photoStatus) photoStatus.textContent = "No photo selected yet";
+      if (photoPickLabel) photoPickLabel.textContent = "Choose / Take Photo";
+      return;
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+      if (photoStatus) photoStatus.textContent = "Please choose a JPG, PNG, or WebP photo (max 10 MB).";
+      return;
+    }
     previewUrl = URL.createObjectURL(file);
     photoPreview.src = previewUrl;
     photoPreview.hidden = false;
     if (photoPlaceholder) photoPlaceholder.hidden = true;
+    if (photoStatus) photoStatus.textContent = `${file.name || "Photo"} ready`;
+    if (photoPickLabel) photoPickLabel.textContent = "Change Photo";
     import("./profile-photos.js")
       .then(m => { m.warmProfilePhotoStorage(); return m.precompressProfilePhoto(file); })
       .catch(() => {});
@@ -1779,7 +1884,7 @@ async function initSignup() {
         return notice(msg, dupErrors.join(" "), "error");
       }
 
-      if (!bootstrapVerified && !bootstrapError) {
+      if (!bootstrapVerified && !bootstrapError && !cities.length) {
         busy(submit, true, "Verifying city availability...");
         await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 2500))]);
       }
@@ -1828,20 +1933,21 @@ async function initSignup() {
         sessionStorage.setItem("wm_just_joined", "1");
         localStorage.setItem("wm_first_welcome_pending", "1");
       } catch { /* ignore */ }
+      const signupNext = safeNextTarget(new URLSearchParams(location.search).get("next"));
       if (createdProfile?.status === "APPROVED") {
         if (signedUser?.emailVerified) {
           notice(msg, "Account created & approved! Preparing your welcome workspace...", "success");
           submit.textContent = "Opening Your Workspace...";
-          location.replace("workspace.html?welcome=1");
+          location.replace(signupNext || "workspace.html?welcome=1");
         } else {
           notice(msg, "Account approved! Please verify your email to open your workspace...", "success");
           submit.textContent = "Opening Verification...";
-          location.replace("profile.html");
+          location.replace(signupNext === "community.html" || signupNext.startsWith("community.html?") ? signupNext : "profile.html");
         }
       } else {
         notice(msg, "Account created! Opening your Pending Approval page...", "success");
         submit.textContent = "Opening Pending Page...";
-        location.replace("pending.html");
+        location.replace(signupNext === "community.html" || signupNext.startsWith("community.html?") ? signupNext : "pending.html");
       }
     } catch (err) {
       notice(msg, A.friendlyError(err), "error");
@@ -1894,13 +2000,17 @@ async function initLogin() {
         return;
       }
       location.replace("signup.html?complete=1");
-    } else if (p.status === "PENDING" || p.status === "BLOCKED") {
+    } else if (p.status === "PENDING") {
+      const nextTarget = safeNextTarget(q.get("next"));
+      location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "pending.html");
+    } else if (p.status === "BLOCKED") {
       location.replace("pending.html");
     } else if (p.status === "APPROVED" && signedIn.emailVerified) {
       const nextTarget = safeNextTarget(q.get("next"));
       location.replace(nextTarget || "workspace.html");
     } else {
-      location.replace("profile.html");
+      const nextTarget = safeNextTarget(q.get("next"));
+      location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "profile.html");
     }
   });
 

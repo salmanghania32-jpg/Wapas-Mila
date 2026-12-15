@@ -111,6 +111,21 @@ class MemoryAdapter {
     if (path === "contact_messages/msg-1") {
       return document(path, { uid: "member-1", senderEmail: "member@example.test", subject: "Help needed", message: "Please assist with account.", status: "NEW" });
     }
+    if (path === "community_messages/comm-1") {
+      return document(path, {
+        uid: "member-1",
+        authorDisplayName: "Member U.",
+        authorFullName: "Member User",
+        authorEmail: "member@example.test",
+        authorCity: "Lahore",
+        accountStatus: "APPROVED",
+        category: "Suggested Changes",
+        rating: 5,
+        message: "Website feedback test message.",
+        status: "VISIBLE",
+        adminReply: ""
+      });
+    }
     if (path.startsWith("cities/")) return document(path, { name: "Lahore", enabled: false });
     if (path.startsWith("heroes/")) return document(path, {});
     return null;
@@ -261,6 +276,8 @@ const routeBodies = {
   "/api/contact": { category: "General Inquiry", subject: "Need help with item", message: "Please check my inquiry regarding a found wallet." },
   "/api/public/contact": { name: "Guest Visitor", email: "guest@example.test", category: "General Inquiry", subject: "Need account help", message: "I clicked the support email and need help signing in." },
   "/api/admin/contact-messages/:id/reply": { status: "RESOLVED", reply: "We have reviewed your message and updated your account." },
+  "/api/community/messages": { category: "Suggested Changes", rating: 5, message: "The workspace layout is very easy to use!" },
+  "/api/admin/community-messages/:id/reply": { action: "REPLY", reply: "Thank you for your helpful feedback!" },
   "/api/public/check-registration": { email: "check@example.test", mobile: "03001234567" },
   "/api/account/register": { fullName: "Test Member", mobile: "03001234567", cityId: "pakistan-punjab-lahore", photoPath: "profile-photos/member-1/avatar.jpg", provider: "password" }
 };
@@ -286,6 +303,7 @@ function samplePath(route) {
       if (route.path.startsWith("/api/account/review-requests")) return "review-2";
       if (route.path.startsWith("/api/admin/pending-review-requests")) return "pending-review-1";
       if (route.path.startsWith("/api/admin/contact-messages")) return "msg-1";
+      if (route.path.startsWith("/api/community/messages") || route.path.startsWith("/api/admin/community-messages")) return "comm-1";
       if (route.path.startsWith("/api/admin/email-deliveries")) return "approval_user-2";
       if (route.path.includes("/returned-items/")) return "returned-post";
       return "post-1";
@@ -307,7 +325,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 86);
+  assert.equal(apiRouteInventory.length, 93);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",

@@ -278,7 +278,17 @@
     var path = (typeof location !== "undefined" && location.pathname) || "/";
     var isHome = path === "/" || /\/index\.html?$/i.test(path);
     if (isHome) {
-      preloadHeadImage("assets/welcome/crest-3d.webp?v=2");
+      var willShowIntro = true;
+      try {
+        var rawCycle = localStorage.getItem("wm_intro_cycle_v1") ?? sessionStorage.getItem("wm_intro_cycle_v1");
+        if (rawCycle !== null && rawCycle !== "") {
+          var rem = Number.parseInt(rawCycle, 10);
+          if (Number.isFinite(rem) && rem > 0) willShowIntro = false;
+        }
+      } catch { willShowIntro = true; }
+      if (willShowIntro) {
+        preloadHeadImage("assets/welcome/crest-3d.webp?v=2");
+      }
       preloadHeadImage(today.src640 || today.src, srcsetFor(today), "(max-width: 900px) 94vw, 600px");
     } else if (/\/(login|signup)\.html?$/i.test(path)) {
       preloadHeadImage(today.src640 || today.src, srcsetFor(today), "(max-width: 900px) 100vw, 520px");

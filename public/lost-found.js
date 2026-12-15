@@ -131,14 +131,15 @@ onAuthStateChanged(auth, async user => {
     buildNavLink("index.html", "Home"),
     buildNavLink("about.html", "About"),
     buildNavLink("lost-found.html", "Lost & Found", true),
-    buildNavLink("heroes.html", "Heroes")
+    buildNavLink("heroes.html", "Heroes"),
+    buildNavLink("community.html", "Community")
   );
   if (!user) {
     location.href = "login.html?next=" + encodeURIComponent("lost-found.html" + location.search);
     return;
   }
   nav.append(
-    buildNavLink("workspace.html", "My Account"),
+    buildNavLink("workspace.html", "User Workspace"),
     buildNavLink("chat.html", "Chat")
   );
   const outBtn = document.createElement("button");

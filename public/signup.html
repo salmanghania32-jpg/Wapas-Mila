@@ -58,21 +58,21 @@
 <header class="nav">
   <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="42" height="42"><span>Wapas Mila</span></a>
   <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
-  <nav id="navLinks" class="nav-links" aria-label="Main navigation"><a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a></nav>
+  <nav id="navLinks" class="nav-links" aria-label="Main navigation"><a href="index.html">Home</a><a href="about.html">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Heroes</a><a href="community.html">Community</a></nav>
 </header>
 <main class="page-wrap auth-layout signup-layout">
   <aside class="auth-aside">
     <a href="index.html" class="auth-back">← Back to home</a>
     <div class="auth-aside-content"><span class="eyebrow">Join the community</span><h1>Make a little<br><em>good happen.</em></h1><p>Create your account to report lost items, share found belongings and help someone find their way home.</p></div>
     <div class="auth-aside-photo"><img class="photo" id="authWelcomeImg" referrerpolicy="no-referrer" width="960" height="640" alt="Wapas Mila daily community welcome scene" fetchpriority="high" decoding="async"><script src="welcome-apply.js?v=1"></script><div class="auth-photo-label"><strong id="authPhotoTitle">Every return matters.</strong><span id="authPhotoSubtitle">People helping people.</span></div></div>
-    <div class="auth-aside-foot">Fast signup → Pending approval → Automatic shift to My Account.</div>
+    <div class="auth-aside-foot">Fast signup → Pending approval → Automatic shift to User Workspace.</div>
   </aside>
   <section class="card auth-card signup-card">
     <div class="auth-card-heading"><span class="auth-kicker">GET STARTED</span><h2 id="pageTitle">Create your account</h2><p class="sub" id="pageSub">Join Wapas Mila in under a minute. After signup, you will go straight to your Pending page until approved by Admin. <span class="ur">اکاؤنٹ بنائیں</span></p></div>
     <ol class="auth-flow-steps" aria-label="Registration workflow">
       <li class="is-active"><span>1</span><strong>Create Profile</strong></li>
       <li><span>2</span><strong>Pending Page</strong></li>
-      <li><span>3</span><strong>My Account</strong></li>
+      <li><span>3</span><strong>User Workspace</strong></li>
     </ol>
     <div id="msg" class="alert" hidden role="status"></div>
     <div id="googleBlock">
@@ -107,7 +107,11 @@
             <img id="profilePhotoPreview" alt="Profile photo preview" hidden>
           </div>
           <div class="signup-photo-controls">
-            <input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" aria-describedby="profilePhotoHint" required>
+            <div class="signup-photo-pick-row">
+              <label for="profilePhoto" class="btn btn-outline btn-sm signup-photo-pick-btn" id="profilePhotoPickLabel">Choose / Take Photo</label>
+              <span class="signup-photo-status" id="signupPhotoStatus">No photo selected yet</span>
+            </div>
+            <input id="profilePhoto" class="signup-photo-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" aria-describedby="profilePhotoHint" required>
             <div class="hint" id="profilePhotoHint">Visible to signed-in members only. Clear face photo in JPG, PNG or WebP (compressed automatically for fast upload).</div>
           </div>
         </div>
@@ -115,6 +119,14 @@
       <div class="grid-2 pw-only">
         <div class="field"><label for="password">Password</label><div class="password-control"><input id="password" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">At least 8 characters or numbers.</div></div>
         <div class="field"><label for="confirm">Confirm password</label><div class="password-control"><input id="confirm" type="password" autocomplete="new-password" placeholder="Repeat password"><button class="password-toggle" type="button" data-toggle-password="confirm" aria-label="Show password">Show</button></div><div class="hint" id="confirmHint">Must match your password.</div></div>
+      </div>
+      <div class="signup-quick-city" id="signupQuickCityWrap">
+        <div class="signup-quick-city-head">
+          <label for="cityQuickSearch">Quick city / university search</label>
+          <button type="button" class="btn btn-outline btn-sm signup-detect-btn" id="useDetectedCityBtn" hidden></button>
+        </div>
+        <input id="cityQuickSearch" type="search" autocomplete="off" placeholder="Type city or university (e.g. Lahore, Karachi, Shorkot...)">
+        <div class="signup-city-results" id="cityQuickResults" hidden aria-label="Matching cities and universities"></div>
       </div>
       <div class="grid-3">
         <div class="field"><label for="country">Country</label><select id="country" required></select></div>
@@ -131,8 +143,8 @@
 <footer class="site-footer">
   <div class="footer-main section-shell">
     <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted community that helps people recover lost belongings and recognizes honest helpers.</p></div>
-    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a></div>
-    <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="profile.html">My account</a><a href="chat.html">Private chat</a></div>
+    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a><a href="community.html">Community Feedback</a></div>
+    <div class="footer-col"><h4>Workspace</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html">User Workspace</a><a href="chat.html">Private chat</a></div>
     <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
   </div>
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.</span></div>

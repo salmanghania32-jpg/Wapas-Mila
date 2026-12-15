@@ -11,6 +11,7 @@ import { readProfilePhoto } from "./profile-photos.js";
 import { messageReceipt, toMs } from "./chat-receipts.js";
 import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
 import { renderSupportThreadList } from "./support-composer.js";
+import { mountCommunityBoard } from "./community-board.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -91,6 +92,30 @@ function revealWorkspaceNow() {
   }
 }
 
+const WS_LOGO_CYCLE_KEY = "wm_ws_intro_cycle_v1";
+const WS_LOGO_SKIPS = 5;
+let showWorkspaceLogoCurtain = isNewWelcome;
+
+function consumeWorkspaceLogoCycle() {
+  if (isNewWelcome) {
+    setSafeStored(localStorage, WS_LOGO_CYCLE_KEY, WS_LOGO_SKIPS);
+    setSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY, WS_LOGO_SKIPS);
+    return true;
+  }
+  let raw = getSafeStored(localStorage, WS_LOGO_CYCLE_KEY) || getSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY);
+  if (raw !== "") {
+    const rem = Number.parseInt(raw, 10);
+    if (Number.isFinite(rem) && rem > 0) {
+      setSafeStored(localStorage, WS_LOGO_CYCLE_KEY, rem - 1);
+      setSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY, rem - 1);
+      return false;
+    }
+  }
+  setSafeStored(localStorage, WS_LOGO_CYCLE_KEY, WS_LOGO_SKIPS);
+  setSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY, WS_LOGO_SKIPS);
+  return true;
+}
+
 function completeOpeningCurtain() {
   setOpeningStep(3, isNewWelcome ? "Your workspace is ready — Dil se Khush Amdeed!" : "Workspace ready");
   const steps = document.querySelectorAll("#wsOpenSteps .ws-open-step");
@@ -99,7 +124,7 @@ function completeOpeningCurtain() {
     item.classList.add("is-done");
   });
   openingState.readyToEnter = true;
-  if (!isNewWelcome) {
+  if (!showWorkspaceLogoCurtain) {
     revealWorkspaceNow();
     return;
   }
@@ -109,7 +134,7 @@ function completeOpeningCurtain() {
   if (skipBtn) skipBtn.hidden = false;
   setSafeStored(sessionStorage, "wm_just_joined", null);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  openingState.autoTimer = window.setTimeout(revealWorkspaceNow, reduced ? 900 : 2400);
+  openingState.autoTimer = window.setTimeout(revealWorkspaceNow, reduced ? 800 : (isNewWelcome ? 2400 : 1800));
 }
 
 function showOpeningError(message) {
@@ -127,6 +152,7 @@ function showOpeningError(message) {
 }
 
 (() => {
+  showWorkspaceLogoCurtain = consumeWorkspaceLogoCycle();
   const crestImg = $("#wsOpenCrestImg");
   const crestFallback = $("#wsOpenCrestFallback");
   if (crestImg) {
@@ -136,6 +162,9 @@ function showOpeningError(message) {
     };
     crestImg.addEventListener("error", showFallback, { once: true });
     if (crestImg.complete && crestImg.naturalWidth === 0) showFallback();
+  }
+  if (showWorkspaceLogoCurtain) {
+    $("#loading")?.classList.remove("is-compact");
   }
   if (isNewWelcome) {
     if ($("#wsOpenKicker")) $("#wsOpenKicker").textContent = "Account Ready · Dil Se Khush Amdeed";
@@ -153,25 +182,32 @@ function showOpeningError(message) {
 })();
 
 const SECTIONS = {
-  dashboard: ["Dashboard", "M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"],
+  dashboard: ["Workspace Home", "M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"],
+  allposts: ["All Website Posts", "M4 5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5ZM13 5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V5ZM4 14a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5ZM13 14a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5Z"],
   ai: ["Smart Assistant", "M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.6 6.4 19.6l2.1-6.8L3 8.8h6.8Z"],
   explore: ["Explore Items", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"],
-  lost: ["Find Lost Items", "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
-  found: ["Report Found Items", "M20 6 9 17l-5-5"],
+  lost: ["Lost Items", "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
+  found: ["Found Items", "M20 6 9 17l-5-5"],
   posts: ["My Posts", "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"],
+  community: ["Community", "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"],
   messages: ["Messages", "M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"],
   notifications: ["Notifications", "M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"],
-  rewards: ["Rewards & Achievements", "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"],
-  returned: ["Returned Items History", "M9 12l2 2 4-4M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"],
-  account: ["My Account", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.51 1H21a2 2 0 0 1 0 4h-.09c-.72-.03-1.25.4-1.51 1Z"],
+  rewards: ["Rewards & Heroes", "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"],
+  returned: ["Returned History", "M9 12l2 2 4-4M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"],
+  account: ["Workspace Settings", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.03 1.51 1H21a2 2 0 0 1 0 4h-.09c-.72-.03-1.25.4-1.51 1Z"],
   profile: ["My Profile", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"],
   help: ["Help & Support", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01"]
 };
+const NAV_GROUPS = [
+  ["Main", ["dashboard", "allposts", "ai", "messages", "posts", "community"]],
+  ["Activity", ["notifications", "rewards", "returned"]],
+  ["Preferences", ["account", "help"]]
+];
 const BROWSE = { explore: "", lost: "LOST", found: "FOUND" };
 
 let user = null, profile = null, dash = null, currentSection = "";
 let postsCache = null, postsLoadPromise = null, activeChat = null, conversations = [], exploreTypeFilter = "", pendingChatToOpen = null;
-let dashFeedType = "", dashFeedLimit = 12;
+let dashFeedType = "", dashFeedLimit = 12, allPostsView = "split";
 let chatUnsubs = [], notifUnsub = null, listTimer = null, chatDoc = null;
 const photoUrls = new Map();
 
@@ -283,8 +319,41 @@ const previewData = {
       { stars: 1, at: Date.now() - 1000 * 60 * 60 * 24 * 6 },
       { stars: 1, at: Date.now() - 1000 * 60 * 60 * 24 * 11 }
     ]
-  }
+  },
+  communityMessages: [
+    {
+      id: "pv-comm-1",
+      authorName: "Bilal A.",
+      authorCity: "Lahore",
+      authorBadge: "Verified Member",
+      category: "Suggested Changes",
+      rating: 5,
+      message: "Separate Lost and Found columns in All Website Posts made finding matching reports super fast. Adding quick filter chips for top cities would make it even better.",
+      status: "REPLIED",
+      adminReply: "Great idea Bilal! We are adding quick city shortcuts in the next workspace polish release.",
+      repliedByLabel: "Wapas Mila Admin",
+      createdAt: Date.now() - 1000 * 60 * 60 * 6,
+      repliedAt: Date.now() - 1000 * 60 * 60 * 3,
+      isMine: false
+    },
+    {
+      id: "pv-comm-2",
+      authorName: "Ayesha K.",
+      authorCity: "Lahore",
+      authorBadge: "Verified Member",
+      category: "Website Experience",
+      rating: 5,
+      message: "Privacy controls feel reassuring—no phone numbers are exposed and chats work smoothly on mobile.",
+      status: "VISIBLE",
+      adminReply: "",
+      repliedByLabel: "",
+      createdAt: Date.now() - 1000 * 60 * 60 * 18,
+      repliedAt: 0,
+      isMine: true
+    }
+  ]
 };
+let wsCommunityController = null;
 
 // ---------- helpers ----------
 function el(tag, attrs = {}, ...children) {
@@ -394,34 +463,142 @@ function isSafeImageUrl(url) {
   }
 }
 
-function openPreviewItemModal(item) {
+async function startChatFromPost(post, btn = null) {
+  if (!post?.id) return;
+  if (post.isOwner) {
+    const dlg = $("#wsItemDetailDialog");
+    if (dlg?.open) dlg.close();
+    location.hash = "#posts";
+    flash("This is your own post — manage it under My Posts.");
+    return;
+  }
+  const dlg = $("#wsItemDetailDialog");
+  if (isPreview) {
+    let target = previewData.conversations.find(c => c.postId === post.id);
+    if (!target) {
+      const chatId = `pv-chat-${post.id}`;
+      target = {
+        chatId,
+        postId: post.id,
+        postTitle: post.title || "Item Post",
+        displayName: post.postType === "FOUND" ? "Community Finder" : "Item Owner",
+        cityName: post.cityName || "Pakistan",
+        photoPath: "",
+        status: "OPEN",
+        blockedByMe: false,
+        unread: 0,
+        lastMessageAt: Date.now(),
+        lastMessagePreview: "New conversation started"
+      };
+      previewData.conversations.unshift(target);
+      previewData.messagesByChat[chatId] = [
+        {
+          id: `m-init-${Date.now()}`,
+          senderId: "pv-other-host",
+          text: `Assalam-o-Alaikum! You opened chat for "${post.title}". Send a message below to verify details.`,
+          status: "SENT",
+          createdAt: Date.now()
+        }
+      ];
+    }
+    if (dlg?.open) dlg.close();
+    pendingChatToOpen = target;
+    location.hash = "#messages";
+    return;
+  }
+
+  const prevText = btn?.textContent || "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Opening...";
+  }
+  try {
+    const res = await apiJson("/chats", "POST", { postId: post.id });
+    const chatId = res.chatId;
+    await refreshConversations().catch(() => {});
+    const existing = conversations.find(c => c.chatId === chatId);
+    pendingChatToOpen = existing || {
+      chatId,
+      postId: post.id,
+      postTitle: post.title || "Item Post",
+      displayName: post.postType === "FOUND" ? "Item Finder" : "Item Owner",
+      cityName: post.cityName || "",
+      photoPath: "",
+      status: "OPEN",
+      blockedByMe: false,
+      unread: 0,
+      lastMessageAt: Date.now(),
+      lastMessagePreview: ""
+    };
+    if (dlg?.open) dlg.close();
+    location.hash = "#messages";
+  } catch (error) {
+    flash(error.message || "Could not start private chat.", "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevText || "Message";
+    }
+  }
+}
+
+function openItemDetailModal(item) {
+  if (!item) return;
   const dlg = $("#wsItemDetailDialog");
   if (!dlg) return;
   const img = $("#wsItemDlgImg");
   if (img) {
-    if (isSafeImageUrl(item.photoUrl)) { img.src = item.photoUrl; img.hidden = false; }
-    else { img.removeAttribute("src"); img.hidden = true; }
+    const photoSrc = item.photoUrl || (item.photoCount > 0 ? `${API_BASE}/api/public/posts/${encodeURIComponent(item.id)}/photos/0` : "");
+    if (photoSrc && isSafeImageUrl(photoSrc)) {
+      img.src = photoSrc;
+      img.hidden = false;
+      img.onerror = () => { img.hidden = true; img.removeAttribute("src"); };
+    } else {
+      img.removeAttribute("src");
+      img.hidden = true;
+    }
   }
   const typeTag = $("#wsItemDlgType");
   if (typeTag) {
     typeTag.textContent = item.postType || "LOST";
     typeTag.className = `ws-tag ${item.postType || "LOST"}`;
   }
-  if ($("#wsItemDlgMeta")) $("#wsItemDlgMeta").textContent = [item.category, item.cityName, item.approximateLocation].filter(Boolean).join(" · ");
+  const when = relativeTimeText(item.publishedAt || item.createdAt);
+  if ($("#wsItemDlgMeta")) {
+    $("#wsItemDlgMeta").textContent = [item.category, item.cityName, item.approximateLocation, when].filter(Boolean).join(" · ");
+  }
   if ($("#wsItemDlgTitle")) $("#wsItemDlgTitle").textContent = item.title || "Item Details";
+  const specsEl = $("#wsItemDlgSpecs");
+  if (specsEl) {
+    const specs = [
+      item.cityName ? `City: ${item.cityName}` : "",
+      item.approximateLocation ? `Area: ${item.approximateLocation}` : "",
+      item.brand ? `Brand: ${item.brand}` : "",
+      item.color ? `Colour: ${item.color}` : "",
+      item.eventDate ? `Date: ${item.eventDate}` : ""
+    ].filter(Boolean);
+    specsEl.replaceChildren(...specs.map(s => el("span", { class: "ws-dlg-spec", text: s })));
+    specsEl.hidden = !specs.length;
+  }
   if ($("#wsItemDlgDesc")) $("#wsItemDlgDesc").textContent = item.description || "Verified community post.";
+  const fullLink = $("#wsItemDlgFullLink");
+  if (fullLink) {
+    if (!isPreview && item.id) {
+      fullLink.href = `post.html?id=${encodeURIComponent(item.id)}`;
+      fullLink.hidden = false;
+    } else {
+      fullLink.hidden = true;
+    }
+  }
   const chatBtn = $("#wsItemDlgChat");
   if (chatBtn) {
-    chatBtn.onclick = () => {
-      dlg.close();
-      const existing = previewData.conversations.find(c => c.postId === item.id) || previewData.conversations[0];
-      pendingChatToOpen = existing;
-      location.hash = "#messages";
-    };
+    chatBtn.textContent = item.isOwner ? "Manage My Post" : (item.postType === "FOUND" ? "Message Finder" : "Message Owner");
+    chatBtn.onclick = () => startChatFromPost(item, chatBtn);
   }
   $("#wsItemDlgClose").onclick = () => dlg.close();
   dlg.showModal();
 }
+const openPreviewItemModal = openItemDetailModal;
 
 function previewApiResponse(path, method, body) {
   if (path === "/me/dashboard") {
@@ -672,7 +849,7 @@ function itemCard(item, { href, imageNode, tags = [], footerNode = null } = {}) 
   const media = imageNode || el("div", { class: "ph", text: item.postType === "FOUND" ? "Found" : "Lost" });
   const when = relativeTimeText(item.publishedAt || item.createdAt);
   return el(href ? "a" : "div", { class: "ws-item", ...(href ? { href } : {}) }, media,
-    el("div", {},
+    el("div", { class: "ws-item-body" },
       el("div", { class: "ws-item-meta-line" },
         el("div", {}, ...tags.map(tag => el("span", { class: `ws-tag ${tag}`, text: tag, style: "margin-right:6px" }))),
         when ? el("span", { class: "ws-item-time", text: when }) : null),
@@ -687,20 +864,65 @@ function publicImage(item) {
     : null;
 }
 
+function buildMemberPostCard(post) {
+  const actionBtn = post.isOwner
+    ? el("a", {
+      class: "wbtn ghost small ws-item-msg-btn",
+      href: "#posts",
+      text: "Your Post · Manage",
+      onclick: ev => ev.stopPropagation()
+    })
+    : el("button", {
+      class: "wbtn small ws-item-msg-btn",
+      type: "button",
+      text: post.postType === "FOUND" ? "Message Finder" : "Message Owner",
+      onclick: ev => {
+        ev.stopPropagation();
+        startChatFromPost(post, ev.currentTarget);
+      }
+    });
+  const areaHint = post.approximateLocation ? el("small", { text: post.approximateLocation }) : null;
+  const foot = el("div", { class: "ws-item-card-foot" }, actionBtn);
+  const card = itemCard(post, {
+    imageNode: publicImage(post),
+    tags: [post.postType],
+    footerNode: el("div", { style: "display:flex;flex-direction:column;gap:4px;margin-top:auto" }, areaHint, foot)
+  });
+  card.classList.add("ws-item-interactive");
+  card.setAttribute("tabindex", "0");
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", `${post.postType}: ${post.title || "Item"} — click to inspect or message`);
+  card.addEventListener("click", () => openItemDetailModal(post));
+  card.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      openItemDetailModal(post);
+    }
+  });
+  return card;
+}
+
 // ---------- navigation ----------
 function buildNav() {
   const nav = $("#nav");
   nav.replaceChildren();
-  for (const [key, [label, path]] of Object.entries(SECTIONS)) {
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("viewBox", "0 0 24 24");
-    icon.setAttribute("aria-hidden", "true");
-    const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    shape.setAttribute("d", path);
-    icon.append(shape);
-    const link = el("a", { href: `#${key}`, "data-key": key }, icon, el("span", { text: label }));
-    if (key === "messages" || key === "notifications") link.append(el("span", { class: "ws-pill", id: `pill-${key}`, hidden: true, text: "0" }));
-    nav.append(link);
+  for (const [groupLabel, keys] of NAV_GROUPS) {
+    nav.append(el("span", { class: "ws-nav-label", text: groupLabel }));
+    for (const key of keys) {
+      const entry = SECTIONS[key];
+      if (!entry) continue;
+      const [label, path] = entry;
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("viewBox", "0 0 24 24");
+      icon.setAttribute("aria-hidden", "true");
+      const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      shape.setAttribute("d", path);
+      icon.append(shape);
+      const link = el("a", { href: `#${key}`, "data-key": key }, icon, el("span", { text: label }));
+      if (key === "messages" || key === "notifications") link.append(el("span", { class: "ws-pill", id: `pill-${key}`, hidden: true, text: "0" }));
+      else if (key === "allposts") link.append(el("span", { class: "ws-pill ws-pill-soft", id: "pill-allposts", hidden: true, text: "0" }));
+      nav.append(link);
+    }
   }
   const out = el("button", { class: "ws-logout", type: "button", onclick: async () => {
     if (isPreview) { location.href = "index.html"; return; }
@@ -736,18 +958,31 @@ function show(key) {
   currentSection = key;
   const domKey = key === "ai" ? "dashboard" : (BROWSE[key] !== undefined ? "explore" : key);
   document.querySelectorAll(".ws-section").forEach(section => { section.hidden = section.id !== `sec-${domKey}`; });
-  document.querySelectorAll("#nav a").forEach(link => { if (link.dataset.key === key) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current"); });
+  const navActiveKey = (key === "explore" || key === "lost" || key === "found")
+    ? "allposts"
+    : (key === "profile" ? "account" : key);
+  document.querySelectorAll("#nav a").forEach(link => {
+    if (link.dataset.key === navActiveKey) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
   document.querySelectorAll("#wsMobileNav a").forEach(link => {
     const targetKey = link.dataset.key;
     const isMatch = targetKey === key
       || (targetKey === "dashboard" && key === "ai")
-      || (targetKey === "explore" && (key === "lost" || key === "found"))
+      || (targetKey === "allposts" && (key === "explore" || key === "lost" || key === "found"))
       || (targetKey === "account" && key === "profile");
     if (isMatch) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   });
   $("#ws").classList.remove("open");
+  $("#wsTopBar")?.classList.remove("is-search-open");
+  $("#wsMobSearchBtn")?.setAttribute("aria-expanded", "false");
+  if ($("#wsTopSectionLabel")) {
+    $("#wsTopSectionLabel").textContent = key === "dashboard" ? "User Workspace" : SECTIONS[key][0];
+  }
   flash("");
-  document.title = `${SECTIONS[key][0]} - Wapas Mila`;
+  document.title = key === "dashboard"
+    ? "User Workspace - Wapas Mila"
+    : `${SECTIONS[key][0]} · User Workspace - Wapas Mila`;
   if (key === "dashboard" || key === "ai") {
     renderDashboard();
     if (key === "ai") {
@@ -757,6 +992,7 @@ function show(key) {
       });
     }
   }
+  else if (key === "allposts") renderAllPosts();
   else if (key in BROWSE) renderBrowse(key);
   else if (key === "messages") renderMessages();
   else if (key === "posts") renderPosts();
@@ -765,7 +1001,29 @@ function show(key) {
   else if (key === "rewards") renderRewards();
   else if (key === "account") renderAccount();
   else if (key === "profile") renderProfile();
+  else if (key === "community") renderCommunitySection();
   else if (key === "help") loadWorkspaceContactMessages();
+}
+
+function renderCommunitySection() {
+  const mountEl = $("#wsCommunityMount");
+  if (!mountEl) return;
+  if (wsCommunityController) {
+    wsCommunityController.reload();
+    return;
+  }
+  const previewStore = {
+    get messages() { return previewData.communityMessages; },
+    set messages(next) { previewData.communityMessages = next; }
+  };
+  wsCommunityController = mountCommunityBoard({
+    container: mountEl,
+    user,
+    profile: { ...(profile || {}), ...(dash?.profile || {}), status: "APPROVED" },
+    previewMode: isPreview,
+    previewStore,
+    apiFetch: (path, method = "GET", body) => apiJson(path, method, body)
+  });
 }
 
 // ---------- dashboard ----------
@@ -783,8 +1041,8 @@ function renderDashboard() {
     ? `Dil Se Khush Amdeed, ${name}!`
     : `Assalam-o-Alaikum, ${name}`;
   $("#approvalLine").textContent = showFirstGuide
-    ? `Account Approved · ${dash.profile.cityName || "Pakistan"} · 100% Free — Purely to Help People`
-    : `Account status: Approved${dash.profile.approvedAt ? ` on ${dayText(dash.profile.approvedAt)}` : ""} · ${dash.profile.cityName || "your city"}`;
+    ? `Verified · ${dash.profile.cityName || "Pakistan"} · 100% Free — Purely to Help People`
+    : `${dash.profile.cityName || "Pakistan"} · Verified Member${dash.profile.approvedAt ? ` since ${dayText(dash.profile.approvedAt)}` : ""}`;
   const firstCard = $("#wsFirstWelcomeCard");
   if (firstCard) {
     firstCard.hidden = !showFirstGuide;
@@ -812,25 +1070,17 @@ function renderDashboard() {
   stats.replaceChildren(
     stat(dash.stats.totalLostPosts ?? 0, "Total Lost Posts", "#lost"),
     stat(dash.stats.totalFoundPosts ?? 0, "Total Found Posts", "#found"),
-    stat(dash.stats.activePosts ?? 0, "Active Posts", "#posts"),
-    stat(dash.stats.returnedItems ?? 0, "Returned Items", "#returned"),
-    stat(dash.stats.pendingRequests ?? 0, "Pending Requests", "#posts"),
-    stat(dash.stats.unreadMessages ?? 0, "Unread Messages", "#messages"),
-    stat(dash.stats.rewardsEarned ?? 0, "Rewards Earned", "#rewards")
+    stat(dash.stats.activePosts ?? 0, "My Active Posts", "#posts"),
+    stat(dash.stats.unreadMessages ?? 0, "Unread Messages", "#messages")
   );
   const activity = $("#activity");
   activity.replaceChildren(...(dash.activity.length ? dash.activity.map(entry =>
     el("li", {}, el("div", {}, entry.href ? el("a", { href: entry.href, text: entry.title }) : el("b", { text: entry.title }),
       el("small", { text: `${entry.detail ? entry.detail + " · " : ""}${dateText(entry.at)}` })))) : [el("li", {}, empty("No activity yet."))]));
   const gallery = $("#gallery");
-  gallery.replaceChildren(...(dash.gallery.length ? dash.gallery.map(item => {
-    const card = itemCard(item, { href: isPreview ? null : `post.html?id=${encodeURIComponent(item.id)}`, imageNode: publicImage(item), tags: [item.postType] });
-    if (isPreview) {
-      card.style.cursor = "pointer";
-      card.addEventListener("click", () => openPreviewItemModal(item));
-    }
-    return card;
-  }) : [empty("No approved items right now.")]));
+  if (gallery) {
+    gallery.replaceChildren(...(dash.gallery.length ? dash.gallery.map(item => buildMemberPostCard(item)) : [empty("No approved items right now.")]));
+  }
   const preview = $("#chatPreview");
   preview.replaceChildren(...(dash.conversations.length ? dash.conversations.map(chat => {
     const face = el("span", { class: "ws-avatar" });
@@ -842,6 +1092,7 @@ function renderDashboard() {
       chat.unread ? el("span", { class: "ws-pill", text: String(chat.unread) }) : null);
   }) : [el("li", {}, empty("No conversations yet."))]));
 
+  setPill("pill-allposts", Number(dash.stats.totalLostPosts || 0) + Number(dash.stats.totalFoundPosts || 0));
   loadSmartMatches();
   loadDashboardFeed();
 }
@@ -852,8 +1103,10 @@ async function ensurePublicPosts(force = false) {
   postsLoadPromise = apiJson("/public/posts")
     .then(data => {
       postsCache = Array.isArray(data?.posts) ? data.posts : [];
+      setPill("pill-allposts", postsCache.length);
       syncBrowseFilterOptions();
       syncDashFeedFilterOptions();
+      syncAllPostsFilterOptions();
       return postsCache;
     })
     .finally(() => {
@@ -902,6 +1155,103 @@ function syncDashFeedFilterOptions() {
   }
 }
 
+function syncAllPostsFilterOptions() {
+  if (!Array.isArray(postsCache)) return;
+  const categories = [...new Set(postsCache.map(post => post.category).filter(Boolean))].sort();
+  const cities = [...new Set(postsCache.map(post => post.cityName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const citySel = $("#apCity");
+  const catSel = $("#apCategory");
+  if (citySel) {
+    const prev = citySel.value || "";
+    citySel.replaceChildren(el("option", { value: "", text: "All cities" }), ...cities.map(c => el("option", { value: c, text: c })));
+    if (prev && cities.includes(prev)) citySel.value = prev;
+  }
+  if (catSel) {
+    const prev = catSel.value || "";
+    catSel.replaceChildren(el("option", { value: "", text: "All categories" }), ...categories.map(c => el("option", { value: c, text: c })));
+    if (prev && categories.includes(prev)) catSel.value = prev;
+  }
+}
+
+async function renderAllPosts(force = false) {
+  const lostGrid = $("#apLostGrid");
+  const foundGrid = $("#apFoundGrid");
+  const singleGrid = $("#apSingleGrid");
+  const splitWrap = $("#apSplitWrap");
+  const singleWrap = $("#apSingleWrap");
+  const tabsWrap = $("#apViewTabs");
+  if (!lostGrid || !foundGrid || !singleGrid) return;
+
+  if (tabsWrap) {
+    tabsWrap.querySelectorAll("button[data-ap-view]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String((btn.dataset.apView || "split") === allPostsView));
+    });
+  }
+
+  if (!postsCache || force) {
+    if (allPostsView === "split") {
+      lostGrid.replaceChildren(empty("Loading Lost posts..."));
+      foundGrid.replaceChildren(empty("Loading Found posts..."));
+    } else {
+      singleGrid.replaceChildren(empty("Loading all website posts..."));
+    }
+    try {
+      await ensurePublicPosts(force);
+    } catch (error) {
+      const errNode = empty(error.message || "Could not load website posts.");
+      lostGrid.replaceChildren(errNode);
+      foundGrid.replaceChildren(errNode.cloneNode(true));
+      singleGrid.replaceChildren(errNode.cloneNode(true));
+      return;
+    }
+  } else {
+    syncAllPostsFilterOptions();
+  }
+
+  const needle = ($("#apSearch")?.value || "").trim().toLowerCase();
+  const city = $("#apCity")?.value || "";
+  const category = $("#apCategory")?.value || "";
+  const sortMode = $("#apSort")?.value || "newest";
+  const myCity = (dash?.profile?.cityName || profile?.cityName || "").toLowerCase();
+  const postTs = p => Date.parse(p.publishedAt || p.createdAt || "") || toMs(p.publishedAt) || toMs(p.createdAt);
+
+  const filtered = postsCache
+    .filter(post =>
+      (!city || post.cityName === city)
+      && (!category || post.category === category)
+      && (!needle || [post.title, post.description, post.color, post.category, post.cityName, post.brand, post.approximateLocation]
+        .join(" ").toLowerCase().includes(needle)))
+    .sort((a, b) => {
+      if (sortMode === "city" && myCity) {
+        const aHit = (a.cityName || "").toLowerCase() === myCity ? 1 : 0;
+        const bHit = (b.cityName || "").toLowerCase() === myCity ? 1 : 0;
+        if (aHit !== bHit) return bHit - aHit;
+      }
+      return sortMode === "oldest" ? postTs(a) - postTs(b) : postTs(b) - postTs(a);
+    });
+
+  const lostRows = filtered.filter(p => p.postType === "LOST");
+  const foundRows = filtered.filter(p => p.postType === "FOUND");
+
+  if ($("#apTotalCount")) $("#apTotalCount").textContent = String(filtered.length);
+  if ($("#apLostKpi")) $("#apLostKpi").textContent = String(lostRows.length);
+  if ($("#apFoundKpi")) $("#apFoundKpi").textContent = String(foundRows.length);
+  if ($("#apLostCount")) $("#apLostCount").textContent = `${lostRows.length} item${lostRows.length === 1 ? "" : "s"}`;
+  if ($("#apFoundCount")) $("#apFoundCount").textContent = `${foundRows.length} item${foundRows.length === 1 ? "" : "s"}`;
+
+  if (allPostsView === "split") {
+    if (splitWrap) splitWrap.hidden = false;
+    if (singleWrap) singleWrap.hidden = true;
+    lostGrid.replaceChildren(...(lostRows.length ? lostRows.map(buildMemberPostCard) : [empty("No matching Lost posts right now.")]));
+    foundGrid.replaceChildren(...(foundRows.length ? foundRows.map(buildMemberPostCard) : [empty("No matching Found posts right now.")]));
+  } else {
+    if (splitWrap) splitWrap.hidden = true;
+    if (singleWrap) singleWrap.hidden = false;
+    const shown = allPostsView === "LOST" ? lostRows : allPostsView === "FOUND" ? foundRows : filtered;
+    singleGrid.replaceChildren(...(shown.length ? shown.map(buildMemberPostCard) : [empty("No matching posts found. Try clearing filters.")]));
+  }
+}
+
 function renderDashboardFeed() {
   const grid = $("#dashFeedGrid");
   const countEl = $("#dashFeedCount");
@@ -933,18 +1283,7 @@ function renderDashboardFeed() {
   if (countEl) countEl.textContent = `${rows.length} post${rows.length === 1 ? "" : "s"}`;
 
   const visible = rows.slice(0, dashFeedLimit);
-  grid.replaceChildren(...(visible.length ? visible.map(post => {
-    const card = itemCard(post, {
-      href: isPreview ? null : `post.html?id=${encodeURIComponent(post.id)}`,
-      imageNode: publicImage(post),
-      tags: [post.postType]
-    });
-    if (isPreview) {
-      card.style.cursor = "pointer";
-      card.addEventListener("click", () => openPreviewItemModal(post));
-    }
-    return card;
-  }) : [empty("No matching platform posts found.")]));
+  grid.replaceChildren(...(visible.length ? visible.map(buildMemberPostCard) : [empty("No matching platform posts found.")]));
 
   if (foot && moreBtn) {
     const remaining = rows.length - visible.length;
@@ -1341,14 +1680,7 @@ async function renderBrowse(key) {
       }
       return sortMode === "oldest" ? postTs(a) - postTs(b) : postTs(b) - postTs(a);
     });
-  grid.replaceChildren(...(rows.length ? rows.map(post => {
-    const card = itemCard(post, { href: isPreview ? null : `post.html?id=${encodeURIComponent(post.id)}`, imageNode: publicImage(post), tags: [post.postType] });
-    if (isPreview) {
-      card.style.cursor = "pointer";
-      card.addEventListener("click", () => openPreviewItemModal(post));
-    }
-    return card;
-  }) : [empty("No matching items found. Try clearing filters.")]));
+  grid.replaceChildren(...(rows.length ? rows.map(buildMemberPostCard) : [empty("No matching items found. Try clearing filters.")]));
 }
 
 // ---------- messages ----------
@@ -2081,7 +2413,7 @@ async function renderRewards() {
   } catch (error) { flash(error.message, "error"); }
 }
 
-// ---------- my account ----------
+// ---------- workspace settings ----------
 let citiesLoaded = false;
 async function renderAccount() {
   const info = dash.profile;
@@ -2116,7 +2448,11 @@ async function renderAccount() {
       citiesLoaded = true;
     } else {
       try {
-        const enabled = (await A.loadCities()).filter(c => c.enabled);
+        const cachedCities = A.getSignupBootstrapCache()?.cities;
+        const allCities = Array.isArray(cachedCities) && cachedCities.length
+          ? cachedCities
+          : ((await A.refreshSignupBootstrap().catch(() => null))?.cities || await A.loadCities());
+        const enabled = allCities.filter(c => c.enabled);
         const options = enabled.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` }));
         if (info.cityId && !enabled.some(c => c.id === info.cityId)) {
           options.unshift(el("option", {
@@ -2161,7 +2497,7 @@ $("#accountForm")?.addEventListener("submit", async event => {
     });
     await loadDashboard();
     syncProfileChrome();
-    flash("Account details updated.");
+    flash("Workspace settings updated.");
   } catch (error) {
     flash(error.message, "error");
   } finally {
@@ -2250,10 +2586,29 @@ function renderProfile() {
 // ---------- shell wiring ----------
 $("#menuBtn").addEventListener("click", () => $("#ws").classList.toggle("open"));
 $("#scrim").addEventListener("click", () => $("#ws").classList.remove("open"));
+$("#wsMobSearchBtn")?.addEventListener("click", () => {
+  const bar = $("#wsTopBar");
+  const btn = $("#wsMobSearchBtn");
+  if (!bar) return;
+  const opened = bar.classList.toggle("is-search-open");
+  btn?.setAttribute("aria-expanded", String(opened));
+  if (opened) {
+    requestAnimationFrame(() => $("#globalSearch")?.focus());
+  }
+});
 $("#searchForm").addEventListener("submit", event => {
   event.preventDefault();
-  $("#browseQuery").value = $("#globalSearch").value;
-  if (location.hash === "#explore") renderBrowse("explore"); else location.hash = "#explore";
+  const q = $("#globalSearch").value;
+  $("#wsTopBar")?.classList.remove("is-search-open");
+  $("#wsMobSearchBtn")?.setAttribute("aria-expanded", "false");
+  if (currentSection in BROWSE) {
+    $("#browseQuery").value = q;
+    renderBrowse(currentSection);
+  } else {
+    if ($("#apSearch")) $("#apSearch").value = q;
+    if (location.hash === "#allposts") renderAllPosts(false);
+    else location.hash = "#allposts";
+  }
 });
 for (const id of ["browseQuery", "browseCategory", "cityFilter", "browseSort"]) {
   $(`#${id}`)?.addEventListener("input", () => { if (currentSection in BROWSE) renderBrowse(currentSection); });
@@ -2292,6 +2647,26 @@ $("#dashFeedRefreshBtn")?.addEventListener("click", () => {
 $("#dashFeedMoreBtn")?.addEventListener("click", () => {
   dashFeedLimit += 12;
   renderDashboardFeed();
+});
+$("#apViewTabs")?.addEventListener("click", event => {
+  const btn = event.target.closest("button[data-ap-view]");
+  if (!btn) return;
+  allPostsView = btn.dataset.apView || "split";
+  renderAllPosts(false);
+});
+for (const id of ["apSearch", "apCity", "apCategory", "apSort"]) {
+  $(`#${id}`)?.addEventListener("input", () => {
+    if (currentSection === "allposts") renderAllPosts(false);
+  });
+}
+$("#apRefreshBtn")?.addEventListener("click", () => renderAllPosts(true));
+$("#apResetBtn")?.addEventListener("click", () => {
+  allPostsView = "split";
+  if ($("#apSearch")) $("#apSearch").value = "";
+  if ($("#apCity")) $("#apCity").value = "";
+  if ($("#apCategory")) $("#apCategory").value = "";
+  if ($("#apSort")) $("#apSort").value = "newest";
+  renderAllPosts(false);
 });
 window.addEventListener("hashchange", () => { stopChat(); activeChat = null; $("#chatBox").style.display = "none"; $("#chatEmpty").hidden = false; route(); });
 
@@ -2411,6 +2786,9 @@ async function start() {
   });
   if (isPreview) {
     if ($("#wsPreviewBar")) $("#wsPreviewBar").hidden = false;
+    document.querySelectorAll('a[href="community.html"]').forEach(link => {
+      link.href = "community.html?preview=1";
+    });
     document.querySelectorAll('a[href="profile.html#alerts"]').forEach(link => {
       link.addEventListener("click", e => { e.preventDefault(); location.hash = "#notifications"; });
     });

@@ -99,6 +99,7 @@ export function retryDelayMs(attempts) {
 export function shouldAttempt(delivery, now = Date.now(), { force = false } = {}) {
   if (!delivery) return { attempt: false, reason: "MISSING" };
   if (delivery.status === "SENT") return { attempt: false, reason: "ALREADY_SENT" };
+  if (delivery.status === "HANDLED_MANUALLY") return { attempt: false, reason: "HANDLED_MANUALLY" };
   if (delivery.status === "SENDING" && Number(delivery.leaseUntilMs || 0) > now) {
     return { attempt: false, reason: "IN_PROGRESS" };
   }
@@ -821,4 +822,62 @@ export function analyzeLostFoundQuery(rawQuery, requestedType = "") {
     sanitizedQuery: cleanQuery
   };
 }
+
+export const COMMUNITY_CATEGORIES = Object.freeze([
+  "Suggested Changes",
+  "Website Experience",
+  "New Feature Idea",
+  "Design & Ease of Use",
+  "Bug / Issue"
+]);
+
+export function normalizeCommunityCategory(raw) {
+  const cleaned = String(raw || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const match = COMMUNITY_CATEGORIES.find(cat => cat.toLowerCase() === cleaned);
+  return match || "Suggested Changes";
+}
+
+export function formatCommunityAuthorName(profile, fallbackName = "") {
+  const alias = String(profile?.publicAlias || "").replace(/\s+/g, " ").trim();
+  if (alias && !alias.includes("@") && !/\d{4,}/.test(alias)) {
+    return alias.slice(0, 32);
+  }
+  const raw = String(profile?.fullName || fallbackName || "").replace(/\s+/g, " ").trim();
+  if (!raw || raw.includes("@") || /\d{5,}/.test(raw)) {
+    return "Community Member";
+  }
+  const parts = raw.split(" ").filter(Boolean);
+  if (parts.length >= 2) {
+    const first = parts[0].slice(0, 20);
+    const lastInitial = parts[parts.length - 1].charAt(0).toUpperCase();
+    return `${first} ${lastInitial}.`;
+  }
+  return parts[0].slice(0, 24);
+}
+
+export function sanitizeCommunityPostForMember(id, doc, viewerUid = "", toMsFn = v => Number(v || 0)) {
+  const rawDisplay = String(doc?.authorDisplayName || "").replace(/\s+/g, " ").trim();
+  const safeName = (rawDisplay && !rawDisplay.includes("@") && !/\d{5,}/.test(rawDisplay))
+    ? rawDisplay.slice(0, 32)
+    : formatCommunityAuthorName(null, doc?.authorFullName);
+  const adminReply = String(doc?.adminReply || "").replace(/\s+/g, " ").trim().slice(0, 1000);
+  const rawRating = Number(doc?.rating);
+  const rating = Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : null;
+  return {
+    id: String(id || ""),
+    authorName: safeName,
+    authorCity: String(doc?.authorCity || "Pakistan").replace(/\s+/g, " ").trim().slice(0, 60) || "Pakistan",
+    authorBadge: doc?.accountStatus === "APPROVED" ? "Verified Member" : "New Member",
+    category: normalizeCommunityCategory(doc?.category),
+    rating,
+    message: String(doc?.message || "").slice(0, 1200),
+    status: doc?.status === "REPLIED" || adminReply ? "REPLIED" : "VISIBLE",
+    adminReply,
+    repliedByLabel: adminReply ? "Wapas Mila Admin" : "",
+    createdAt: Number(toMsFn(doc?.createdAt) || 0),
+    repliedAt: Number(toMsFn(doc?.repliedAt) || 0),
+    isMine: Boolean(viewerUid && doc?.uid && doc.uid === viewerUid)
+  };
+}
+
 

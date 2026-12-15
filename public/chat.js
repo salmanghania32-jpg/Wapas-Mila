@@ -133,7 +133,8 @@ onAuthStateChanged(auth, async user => {
     buildNavLink("index.html", "Home"),
     buildNavLink("about.html", "About"),
     buildNavLink("lost-found.html", "Lost & Found"),
-    buildNavLink("heroes.html", "Heroes")
+    buildNavLink("heroes.html", "Heroes"),
+    buildNavLink("community.html", "Community")
   );
   if (!user) {
     location.href = "login.html?next=" + encodeURIComponent("chat.html" + location.search);
@@ -149,7 +150,7 @@ onAuthStateChanged(auth, async user => {
     await logout();
     location.href = "index.html";
   });
-  nav.append(buildNavLink("workspace.html", "My Account"), outBtn);
+  nav.append(buildNavLink("workspace.html", "User Workspace"), outBtn);
   try {
     profile = await getProfile(user.uid);
   } catch {
