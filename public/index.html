@@ -3,7 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="assets/logo.svg">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="144x144" href="/assets/icon-144.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+<link rel="shortcut icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -11,26 +17,31 @@
 <script src="welcome-init.js?v=3"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
+<meta name="application-name" content="Wapas Mila">
+<meta name="apple-mobile-web-app-title" content="Wapas Mila">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 <title>Wapas Mila — Lost &amp; Found Community Pakistan</title>
-<meta name="description" content="Wapas Mila helps people reconnect with lost belongings and return found items safely through a trusted community across Pakistan.">
+<meta name="description" content="Report lost wallets, phones, keys &amp; documents or return found items safely across Pakistan. Verified members, private chat &amp; Hero rewards on Wapas Mila.">
 <meta name="keywords" content="Wapas Mila, Wapas Mila Pakistan, Lost and Found Pakistan, Lost and Found Community, lost wallet Pakistan, found items Pakistan">
 <meta name="author" content="Salman Ghani — Wapas Mila">
-<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <link rel="canonical" href="https://wapas-mila.salmanghania32.workers.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Wapas Mila">
 <meta property="og:locale" content="en_PK">
 <meta property="og:url" content="https://wapas-mila.salmanghania32.workers.dev/">
 <meta property="og:title" content="Wapas Mila — Lost &amp; Found Community Pakistan">
-<meta property="og:description" content="Wapas Mila helps people reconnect with lost belongings and return found items safely through a trusted community across Pakistan.">
+<meta property="og:description" content="Report lost wallets, phones, keys &amp; documents or return found items safely across Pakistan. Verified members, private chat &amp; Hero rewards on Wapas Mila.">
 <meta property="og:image" content="https://wapas-mila.salmanghania32.workers.dev/assets/photos/hero-wallet.webp">
+<meta property="og:image:type" content="image/webp">
+<meta property="og:image:width" content="1248">
+<meta property="og:image:height" content="832">
 <meta property="og:image:alt" content="Wapas Mila Lost and Found Community in Pakistan">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Wapas Mila — Lost &amp; Found Community Pakistan">
-<meta name="twitter:description" content="Wapas Mila helps people reconnect with lost belongings and return found items safely through a trusted community across Pakistan.">
+<meta name="twitter:description" content="Report lost wallets, phones, keys &amp; documents or return found items safely across Pakistan. Verified members, private chat &amp; Hero rewards on Wapas Mila.">
 <meta name="twitter:image" content="https://wapas-mila.salmanghania32.workers.dev/assets/photos/hero-wallet.webp">
 <script type="application/ld+json">
 {
@@ -38,11 +49,15 @@
   "@graph": [
     {
       "@type": "WebSite",
+      "@id": "https://wapas-mila.salmanghania32.workers.dev/#website",
       "name": "Wapas Mila",
-      "alternateName": ["WapasMila", "Wapas Mila Pakistan", "Wapas Mila Lost and Found"],
+      "alternateName": ["WapasMila", "Wapas Mila Pakistan", "Wapas Mila Lost & Found"],
       "url": "https://wapas-mila.salmanghania32.workers.dev/",
-      "description": "Wapas Mila helps people reconnect with lost belongings and return found items safely through a trusted community across Pakistan.",
+      "description": "Report lost wallets, phones, keys & documents or return found items safely across Pakistan. Verified members, private chat & Hero rewards on Wapas Mila.",
       "inLanguage": ["en", "ur"],
+      "publisher": {
+        "@id": "https://wapas-mila.salmanghania32.workers.dev/#organization"
+      },
       "potentialAction": {
         "@type": "SearchAction",
         "target": "https://wapas-mila.salmanghania32.workers.dev/lost-found.html?search={search_term_string}",
@@ -51,9 +66,21 @@
     },
     {
       "@type": "Organization",
+      "@id": "https://wapas-mila.salmanghania32.workers.dev/#organization",
       "name": "Wapas Mila",
       "url": "https://wapas-mila.salmanghania32.workers.dev/",
-      "logo": "https://wapas-mila.salmanghania32.workers.dev/assets/icon-512.png",
+      "logo": {
+        "@type": "ImageObject",
+        "@id": "https://wapas-mila.salmanghania32.workers.dev/#logo",
+        "url": "https://wapas-mila.salmanghania32.workers.dev/assets/icon-512.png",
+        "contentUrl": "https://wapas-mila.salmanghania32.workers.dev/assets/icon-512.png",
+        "width": 512,
+        "height": 512,
+        "caption": "Wapas Mila"
+      },
+      "image": {
+        "@id": "https://wapas-mila.salmanghania32.workers.dev/#logo"
+      },
       "email": "mailto:salmanghania32@gmail.com",
       "founder": {
         "@type": "Person",
@@ -62,6 +89,22 @@
       "areaServed": {
         "@type": "Country",
         "name": "Pakistan"
+      }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://wapas-mila.salmanghania32.workers.dev/#webpage",
+      "url": "https://wapas-mila.salmanghania32.workers.dev/",
+      "name": "Wapas Mila — Lost & Found Community Pakistan",
+      "isPartOf": {
+        "@id": "https://wapas-mila.salmanghania32.workers.dev/#website"
+      },
+      "about": {
+        "@id": "https://wapas-mila.salmanghania32.workers.dev/#organization"
+      },
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://wapas-mila.salmanghania32.workers.dev/assets/photos/hero-wallet.webp"
       }
     },
     {

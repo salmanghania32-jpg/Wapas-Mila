@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v47";
+const CACHE = "wapas-mila-v48";
 const CORE = [
   "/",
   "/index.html",
@@ -28,7 +28,11 @@ const CORE = [
   "/location-guard.js",
   "/push-alerts.js",
   "/manifest.webmanifest",
+  "/favicon.ico",
   "/assets/logo.svg",
+  "/assets/icon-48.png",
+  "/assets/icon-96.png",
+  "/assets/icon-144.png",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
   "/assets/icon-maskable-512.png",

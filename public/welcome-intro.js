@@ -57,6 +57,10 @@
   }
 
   function shouldSkipOnArrival() {
+    const ua = navigator.userAgent || "";
+    if (/Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(ua)) {
+      return true;
+    }
     const params = new URLSearchParams(window.location.search);
     if (params.get("welcome") === "0" || params.get("skipIntro") === "1") return true;
     const hash = window.location.hash || "";
