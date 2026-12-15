@@ -550,7 +550,25 @@ function renderBarChart(container, rows, emptyText) {
 async function safeCount(q) {
   try { return (await getCountFromServer(q)).data().count; } catch { return 0; }
 }
+async function safeCountOrNull(q) {
+  try { return (await getCountFromServer(q)).data().count; } catch { return null; }
+}
 const tsMillis = v => !v ? 0 : typeof v === "number" ? v : v.toMillis ? v.toMillis() : v.toDate ? v.toDate().getTime() : 0;
+function isIndexError(err) {
+  const code = String(err?.code || "").toLowerCase();
+  const msg = String(err?.message || "").toLowerCase();
+  return code === "failed-precondition" || msg.includes("requires an index");
+}
+async function safeWhereOrderedDocs(colRef, field, value, orderField, limitCount) {
+  try {
+    const snap = await getDocs(query(colRef, where(field, "==", value), orderBy(orderField, "desc"), limit(limitCount)));
+    return snap.docs;
+  } catch (err) {
+    if (!isIndexError(err)) throw err;
+    const fallback = await getDocs(query(colRef, where(field, "==", value), limit(limitCount)));
+    return [...fallback.docs].sort((a, b) => tsMillis(b.data()?.[orderField]) - tsMillis(a.data()?.[orderField]));
+  }
+}
 
 function renderDailyStrategy({ todayUsers, todayPosts, todayReturns, todayMessages, pendingUsers, pendingPosts, openReports, openMessages, openReviews, recentReturns, sevenDayDocs }) {
   const pulse = $("#dailyPulseStats");
@@ -632,23 +650,23 @@ async function loadStats() {
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
   const [
-    total, approved, pending, rejected, blocked, activeCities, activePosts, lostActive, foundActive,
-    verifiedReturns, openReports, cityPosts, recentReturns,
+    total, approved, pending, rejected, blocked, activeCities, activePosts, lostActiveRaw, foundActiveRaw,
+    verifiedReturns, openReports, cityPostDocs, recentReturns,
     pendingPostsCount, todayUsers, todayPosts, todayReturns, recentPostsSnap, contactRes, reviewRes
   ] = await Promise.all([
-    count(users),
-    count(query(users, where("status", "==", "APPROVED"))),
-    count(query(users, where("status", "==", "PENDING"))),
-    count(query(users, where("status", "==", "REJECTED"))),
-    count(query(users, where("status", "==", "BLOCKED"))),
-    count(query(collection(db, "cities"), where("enabled", "==", true))),
-    count(query(posts, where("status", "==", "APPROVED"))),
-    count(query(posts, where("status", "==", "APPROVED"), where("postType", "==", "LOST"))),
-    count(query(posts, where("status", "==", "APPROVED"), where("postType", "==", "FOUND"))),
-    count(query(returns, where("status", "==", "VERIFIED"))),
-    count(query(collection(db, "reports"), where("status", "==", "OPEN"))),
-    getDocs(query(posts, where("status", "==", "APPROVED"), orderBy("createdAt", "desc"), limit(500))),
-    count(query(returns, where("status", "==", "VERIFIED"), where("verifiedAt", ">=", new Date(thirtyDaysAgo)))),
+    safeCount(users),
+    safeCount(query(users, where("status", "==", "APPROVED"))),
+    safeCount(query(users, where("status", "==", "PENDING"))),
+    safeCount(query(users, where("status", "==", "REJECTED"))),
+    safeCount(query(users, where("status", "==", "BLOCKED"))),
+    safeCount(query(collection(db, "cities"), where("enabled", "==", true))),
+    safeCount(query(posts, where("status", "==", "APPROVED"))),
+    safeCountOrNull(query(posts, where("status", "==", "APPROVED"), where("postType", "==", "LOST"))),
+    safeCountOrNull(query(posts, where("status", "==", "APPROVED"), where("postType", "==", "FOUND"))),
+    safeCount(query(returns, where("status", "==", "VERIFIED"))),
+    safeCount(query(collection(db, "reports"), where("status", "==", "OPEN"))),
+    safeWhereOrderedDocs(posts, "status", "APPROVED", "createdAt", 500).catch(() => []),
+    safeCount(query(returns, where("status", "==", "VERIFIED"), where("verifiedAt", ">=", new Date(thirtyDaysAgo)))),
     safeCount(query(posts, where("status", "==", "PENDING"))),
     safeCount(query(users, where("createdAt", ">=", startOfToday))),
     safeCount(query(posts, where("createdAt", ">=", startOfToday))),
@@ -657,6 +675,9 @@ async function loadStats() {
     api("/contact-messages").catch(() => ({ messages: [] })),
     api("/review-requests").catch(() => ({ requests: [] }))
   ]);
+
+  const lostActive = lostActiveRaw ?? cityPostDocs.filter(d => d.data().postType === "LOST").length;
+  const foundActive = foundActiveRaw ?? cityPostDocs.filter(d => d.data().postType === "FOUND").length;
 
   const contactMessages = contactRes?.messages || [];
   const reviewRequests = reviewRes?.requests || [];
@@ -691,7 +712,7 @@ async function loadStats() {
   stats.forEach(([l, n]) => box.append(h("div", { class: "stat" }, h("b", {}, String(n)), h("span", {}, l))));
 
   const byCity = new Map();
-  cityPosts.docs.forEach(document => {
+  cityPostDocs.forEach(document => {
     const city = document.data().cityName || "Unspecified";
     byCity.set(city, (byCity.get(city) || 0) + 1);
   });
@@ -898,8 +919,8 @@ function userRow(u, tbody, withStatus) {
 }
 
 async function loadPending() {
-  const snap = await getDocs(query(collection(db, "users"), where("status", "==", "PENDING"), orderBy("createdAt", "desc"), limit(100)));
-  const docs = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+  const docList = await safeWhereOrderedDocs(collection(db, "users"), "status", "PENDING", "createdAt", 100);
+  const docs = docList.map(d => ({ uid: d.id, ...d.data() }));
   const renderInto = (body) => {
     if (!body) return;
     body.innerHTML = "";
@@ -920,9 +941,10 @@ async function loadUsers() {
     allUsers = res.members || [];
   } catch {
     const base = collection(db, "users");
-    const q = f ? query(base, where("status", "==", f), orderBy("createdAt", "desc"), limit(200))
-                : query(base, orderBy("createdAt", "desc"), limit(200));
-    allUsers = (await getDocs(q)).docs.map(d => ({ uid: d.id, ...d.data() }));
+    const userDocs = f
+      ? await safeWhereOrderedDocs(base, "status", f, "createdAt", 200)
+      : (await getDocs(query(base, orderBy("createdAt", "desc"), limit(200)))).docs;
+    allUsers = userDocs.map(d => ({ uid: d.id, ...d.data() }));
   }
   const citySel = $("#userCityFilter");
   if (citySel) {
@@ -1132,10 +1154,10 @@ async function loadSafety() {
         h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve"),
         h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => act("reject") }, "Reject")))));
   });
-  const reports = await getDocs(query(collection(db, "reports"), where("status", "==", "OPEN"), orderBy("createdAt", "desc"), limit(200)));
+  const reportDocs = await safeWhereOrderedDocs(collection(db, "reports"), "status", "OPEN", "createdAt", 200);
   const reportsBody = $("#reportsBody"); reportsBody.innerHTML = "";
-  if (reports.empty) reportsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No open reports.")));
-  reports.docs.forEach(d => {
+  if (!reportDocs.length) reportsBody.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No open reports.")));
+  reportDocs.forEach(d => {
     const r = d.data();
     const review = r.targetType === "chat"
       ? h("button", { class: "btn btn-sm btn-outline", type: "button", onclick: () => reviewChat(r.targetId) }, "Review chat")

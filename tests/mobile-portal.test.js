@@ -47,3 +47,18 @@ test("SEO, favicon, Bing verification and AI crawler discovery files exist", () 
   const llms = fs.readFileSync(path.join(ROOT, "public/llms.txt"), "utf8");
   assert.match(llms, /# Wapas Mila/);
 });
+
+test("admin queries fall back gracefully on missing index errors and firestore.indexes.json includes reports", () => {
+  const idx = JSON.parse(fs.readFileSync(path.join(ROOT, "firestore.indexes.json"), "utf8"));
+  const hasReportsIdx = idx.indexes.some(entry =>
+    entry.collectionGroup === "reports"
+    && entry.fields.some(f => f.fieldPath === "status")
+    && entry.fields.some(f => f.fieldPath === "createdAt" && f.order === "DESCENDING")
+  );
+  assert.ok(hasReportsIdx);
+
+  const adminJs = fs.readFileSync(path.join(ROOT, "public/admin.js"), "utf8");
+  assert.match(adminJs, /function isIndexError/);
+  assert.match(adminJs, /async function safeWhereOrderedDocs/);
+  assert.match(adminJs, /safeWhereOrderedDocs\(collection\(db, "reports"\)/);
+});
