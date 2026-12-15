@@ -10,7 +10,7 @@ import {
 import {
   collection, doc, getDoc, getDocs, getCountFromServer, query, where, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { PROVINCES, COUNTRY } from "./cities.js";
+import { PROVINCES, COUNTRY, CITY_DATA, cityId } from "./cities.js";
 import { uploadProfilePhoto, readProfilePhoto, deleteProfilePhoto } from "./profile-photos.js";
 import "./i18n.js";
 
@@ -1330,6 +1330,77 @@ $("#cSave").addEventListener("click", async () => {
     if (editingCityId) await api(`/cities/${editingCityId}`, "PUT", body); else await api("/cities", "POST", body);
     dlg.close(); toast("Location saved"); await Promise.all([loadCities(), loadStats(), loadLogs()]);
   } catch (e) { notice($("#cityDialogMsg"), e.message, "error"); }
+});
+
+const OFFICIAL_PAKISTAN_IDS = (() => {
+  const ids = new Set();
+  for (const [province, list] of Object.entries(CITY_DATA)) {
+    for (const name of list) ids.add(cityId(COUNTRY, province, name));
+  }
+  return ids;
+})();
+
+function syncAllPakistanUI() {
+  const totalOfficial = OFFICIAL_PAKISTAN_IDS.size;
+  const enabledOfficial = cities.filter(c => OFFICIAL_PAKISTAN_IDS.has(c.id) && c.enabled).length;
+  const customEnabled = cities.filter(c => !OFFICIAL_PAKISTAN_IDS.has(c.id) && c.enabled).length;
+  const allOn = totalOfficial > 0 && enabledOfficial === totalOfficial;
+  for (const id of ["#allPakistanSwitch", "#setAllPakistanSwitch"]) {
+    const sw = $(id);
+    if (sw) sw.checked = allOn;
+  }
+  for (const id of ["#allPakistanBadge", "#setAllPakistanBadge"]) {
+    const badgeEl = $(id);
+    if (badgeEl) {
+      badgeEl.textContent = allOn ? "ON" : (enabledOfficial > 0 ? `${enabledOfficial}/${totalOfficial}` : "OFF");
+      badgeEl.classList.toggle("is-on", allOn);
+    }
+  }
+  const summary = $("#allPakistanSummary");
+  if (summary) {
+    summary.textContent = `${enabledOfficial} / ${totalOfficial} Pakistani cities ON across ${PROVINCES.length} provinces${customEnabled ? ` · ${customEnabled} custom location${customEnabled === 1 ? "" : "s"} active` : ""}`;
+  }
+}
+
+const origRenderCities = renderCities;
+renderCities = function () {
+  syncAllPakistanUI();
+  return origRenderCities();
+};
+
+["#allPakistanSwitch", "#setAllPakistanSwitch"].forEach(sel => {
+  $(sel)?.addEventListener("change", async () => {
+    const el = $(sel);
+    const nextState = el.checked;
+    if (!nextState) {
+      const ok = await adminConfirm({
+        title: "Disable All Pakistan Cities?",
+        text: `Turn OFF all ${OFFICIAL_PAKISTAN_IDS.size} standard Pakistani cities? Custom campuses and universities remain untouched.`,
+        okText: "Disable Cities",
+        danger: true
+      });
+      if (!ok) {
+        syncAllPakistanUI();
+        return;
+      }
+    }
+    const other = sel === "#allPakistanSwitch" ? $("#setAllPakistanSwitch") : $("#allPakistanSwitch");
+    el.disabled = true;
+    if (other) other.disabled = true;
+    try {
+      const res = await api("/cities/all-pakistan", "POST", { enabled: nextState });
+      toast(nextState
+        ? `Location turned ON for All Pakistan (${res.count || OFFICIAL_PAKISTAN_IDS.size} cities)`
+        : "Standard Pakistani cities disabled");
+      await Promise.all([loadCities(), loadSettings(), loadStats(), loadLogs()]);
+    } catch (e) {
+      syncAllPakistanUI();
+      toast(e.message, true);
+    } finally {
+      el.disabled = false;
+      if (other) other.disabled = false;
+    }
+  });
 });
 
 // ---------- settings ----------

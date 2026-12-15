@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=34">
 <script src="welcome-init.js?v=4"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -120,6 +120,36 @@
         "price": "0",
         "priceCurrency": "PKR"
       }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://wapas-mila.salmanghania32.workers.dev/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Wapas Mila?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Wapas Mila is Pakistan's free Lost & Found community website created by Salman Ghani to help people recover lost wallets, mobile phones, CNICs, keys, bags, and documents through verified members and private moderated chat."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Wapas Mila free to use?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes, Wapas Mila is 100% free (PKR 0) with no fees or profit, built purely to help people across Pakistan reunite with lost belongings safely."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does Wapas Mila keep members safe?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Every member is email-verified and approved, listings are moderated before going public, and private in-app chat hides phone numbers and external links while guiding safe daytime public handovers."
+          }
+        }
+      ]
     }
   ]
 }
@@ -264,6 +294,7 @@
             <img src="assets/logo.svg" alt="Wapas Mila" width="54" height="54">
             <span class="mobile-portal-badge">Pakistan’s Lost &amp; Found</span>
             <h2>Wapas Mila</h2>
+            <p id="mobilePortalLocation" class="mobile-portal-location" hidden></p>
             <p class="mobile-portal-urdu ur" lang="ur">کسی کی کھوئی ہوئی امانت اور مسکراہٹ لوٹانا، سب سے خوبصورت نیکی ہے</p>
             <p class="mobile-portal-sub">Sign in or create a free account to report lost items, return found belongings &amp; message safely.</p>
           </div>
@@ -309,7 +340,17 @@
             <div class="hero-live-stats hero-animate hero-animate-4" id="homeShowcaseStats">
               <div class="hero-stat"><strong id="statActivePosts">Verified</strong><span id="statLabelPosts">Member Approval</span></div>
               <div class="hero-stat"><strong id="statVerifiedReturns">100%</strong><span id="statLabelReturns">Moderated Chat</span></div>
-              <div class="hero-stat"><strong id="statEnabledCities">0</strong><span id="statLabelCities">Active Locations</span></div>
+              <div class="hero-stat" id="statCitiesCard"><strong id="statEnabledCities">0</strong><span id="statLabelCities">Active Locations</span></div>
+            </div>
+            <div class="hero-open-for hero-animate hero-animate-4" id="heroOpenForBar" aria-label="Open community locations">
+              <div class="hero-open-for-main">
+                <span class="hero-open-for-label">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+                  <span>Open for:</span>
+                </span>
+                <div id="cityList" class="hero-open-for-list">Checking enabled locations…</div>
+              </div>
+              <div id="heroOpenForActions" class="hero-open-for-actions" hidden></div>
             </div>
           </div>
           <div class="hero-visual hero-animate hero-animate-visual" id="heroShowcase">
@@ -461,14 +502,7 @@
         </div>
       </section>
 
-      <section class="section availability-section" aria-labelledby="cityTitle">
-        <div class="section-shell availability-inner">
-          <div class="section-head" style="margin:0"><span class="section-kicker">Growing across Pakistan</span><h2 id="cityTitle">Community starts nearby</h2><p>Cities, universities, and campuses added &amp; enabled by Wapas Mila Admin.</p></div>
-          <div class="city-card"><h3>Available cities &amp; universities</h3><div id="cityList" class="chips">Checking enabled locations…</div></div>
-        </div>
-      </section>
-
-      <section class="section section-tint" id="help-support" aria-labelledby="supportTitle">
+      <section class="section" id="help-support" aria-labelledby="supportTitle">
         <div class="section-shell">
           <div class="section-head" id="contact">
             <span class="section-kicker">Contact Us &amp; Help</span>
@@ -560,9 +594,35 @@
     </footer>
   </div>
 </div>
+<dialog id="locationsDirectoryDialog" class="loc-dir-dialog" aria-labelledby="locDirTitle">
+  <div class="loc-dir-panel">
+    <div class="loc-dir-head">
+      <div>
+        <span class="loc-dir-kicker">Verified Communities</span>
+        <h2 id="locDirTitle">Active Locations Across Pakistan</h2>
+        <p id="locDirSubtitle" class="loc-dir-sub">Browse enabled cities, universities, and campuses.</p>
+      </div>
+      <button type="button" class="loc-dir-close" id="locDirCloseBtn" aria-label="Close locations directory">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="loc-dir-controls">
+      <div class="loc-dir-search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="locDirSearch" type="search" maxlength="60" placeholder="Search city, university, campus or province…" autocomplete="off">
+      </div>
+      <div id="locDirTabs" class="loc-dir-tabs" role="tablist" aria-label="Filter by region"></div>
+    </div>
+    <div id="locDirBody" class="loc-dir-body"></div>
+    <div class="loc-dir-foot">
+      <span>Only Admin-enabled locations are open for verified registration.</span>
+      <a class="btn btn-sm" href="signup.html">Create Account</a>
+    </div>
+  </div>
+</dialog>
 <script src="welcome-intro.js?v=5" defer></script>
 <script src="site.js?v=7" defer></script>
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>

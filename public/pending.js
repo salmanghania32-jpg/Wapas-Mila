@@ -368,7 +368,13 @@ async function handleApprovedTransition() {
     await currentUser.reload();
     await currentUser.getIdToken(true);
   } catch { /* proceed with verified flag below */ }
-  const target = currentUser.emailVerified ? "workspace.html" : "profile.html";
+  try {
+    const who = $("#pendingMemberName")?.textContent?.trim() || currentUser.displayName || "";
+    if (who && who !== "Member") localStorage.setItem("wm_user_first_name", who);
+    sessionStorage.setItem("wm_just_joined", "1");
+    localStorage.setItem("wm_first_welcome_pending", "1");
+  } catch { /* ignore */ }
+  const target = currentUser.emailVerified ? "workspace.html?welcome=1" : "profile.html";
   setTimeout(() => { location.replace(target); }, 550);
 }
 

@@ -16,6 +16,142 @@ import "./i18n.js";
 
 const $ = selector => document.querySelector(selector);
 const isPreview = new URLSearchParams(location.search).get("preview") === "1";
+const initialUrlParams = new URLSearchParams(location.search);
+let isNewWelcome = false;
+try {
+  isNewWelcome = initialUrlParams.get("welcome") === "1" || sessionStorage.getItem("wm_just_joined") === "1";
+} catch {
+  isNewWelcome = initialUrlParams.get("welcome") === "1";
+}
+
+function getSafeStored(storage, key) {
+  try { return storage.getItem(key) || ""; } catch { return ""; }
+}
+function setSafeStored(storage, key, val) {
+  try {
+    if (val === null) storage.removeItem(key);
+    else storage.setItem(key, String(val));
+  } catch { /* ignore */ }
+}
+
+const openingState = {
+  dismissed: false,
+  autoTimer: 0,
+  readyToEnter: false
+};
+
+function setOpeningGreetingName(fullName) {
+  const first = String(fullName || "").trim().split(/\s+/)[0];
+  const greetingEl = $("#wsOpenGreeting");
+  if (greetingEl) {
+    greetingEl.textContent = first
+      ? `Assalam-o-Alaikum, ${first} · خوش آمدید`
+      : "Assalam-o-Alaikum · خوش آمدید";
+  }
+  if (first && isNewWelcome) {
+    const titleEl = $("#wsOpenTitle");
+    if (titleEl) titleEl.textContent = `Khush Amdeed, ${first}!`;
+  }
+}
+
+function setOpeningStep(stepNum, statusText = "") {
+  const steps = document.querySelectorAll("#wsOpenSteps .ws-open-step");
+  steps.forEach(item => {
+    const n = Number(item.dataset.openStep || 0);
+    item.classList.toggle("is-done", n < stepNum);
+    item.classList.toggle("is-active", n === stepNum);
+  });
+  const bar = $("#wsOpenProgress");
+  if (bar) {
+    const scale = stepNum >= 3 ? 1 : stepNum === 2 ? 0.68 : 0.34;
+    bar.style.transform = `scaleX(${scale})`;
+  }
+  if (statusText && $("#wsOpenStatusText")) {
+    $("#wsOpenStatusText").textContent = statusText;
+  }
+}
+
+function revealWorkspaceNow() {
+  if (openingState.dismissed) return;
+  openingState.dismissed = true;
+  window.clearTimeout(openingState.autoTimer);
+  const curtain = $("#loading");
+  const wsEl = $("#ws");
+  if (wsEl) wsEl.hidden = false;
+  if (!curtain) return;
+  curtain.classList.add("is-leaving");
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  window.setTimeout(() => { curtain.hidden = true; }, reduced ? 10 : 420);
+  if (initialUrlParams.get("welcome") === "1") {
+    try {
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.delete("welcome");
+      history.replaceState(null, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
+    } catch { /* ignore */ }
+  }
+}
+
+function completeOpeningCurtain() {
+  setOpeningStep(3, isNewWelcome ? "Your workspace is ready — Dil se Khush Amdeed!" : "Workspace ready");
+  const steps = document.querySelectorAll("#wsOpenSteps .ws-open-step");
+  steps.forEach(item => {
+    item.classList.remove("is-active");
+    item.classList.add("is-done");
+  });
+  openingState.readyToEnter = true;
+  if (!isNewWelcome) {
+    revealWorkspaceNow();
+    return;
+  }
+  const enterBtn = $("#wsOpenEnterBtn");
+  const skipBtn = $("#wsOpenSkipBtn");
+  if (enterBtn) enterBtn.hidden = false;
+  if (skipBtn) skipBtn.hidden = false;
+  setSafeStored(sessionStorage, "wm_just_joined", null);
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  openingState.autoTimer = window.setTimeout(revealWorkspaceNow, reduced ? 900 : 2400);
+}
+
+function showOpeningError(message) {
+  window.clearTimeout(openingState.autoTimer);
+  const curtain = $("#loading");
+  if (curtain) { curtain.hidden = false; curtain.classList.remove("is-leaving"); }
+  if ($("#wsOpenKicker")) $("#wsOpenKicker").textContent = "Workspace Access Notice";
+  if ($("#wsOpenTitle")) $("#wsOpenTitle").textContent = "Could Not Open Workspace";
+  if ($("#wsOpenSub")) $("#wsOpenSub").textContent = message || "Please refresh the page or sign in again.";
+  if ($("#wsOpenStatusText")) $("#wsOpenStatusText").textContent = message || "Something went wrong.";
+  if ($("#wsOpenSteps")) $("#wsOpenSteps").hidden = true;
+  if ($("#wsOpenEnterBtn")) $("#wsOpenEnterBtn").hidden = true;
+  if ($("#wsOpenSkipBtn")) $("#wsOpenSkipBtn").hidden = true;
+  if ($("#wsOpenErrorActions")) $("#wsOpenErrorActions").hidden = false;
+}
+
+(() => {
+  const crestImg = $("#wsOpenCrestImg");
+  const crestFallback = $("#wsOpenCrestFallback");
+  if (crestImg) {
+    const showFallback = () => {
+      crestImg.hidden = true;
+      if (crestFallback) crestFallback.hidden = false;
+    };
+    crestImg.addEventListener("error", showFallback, { once: true });
+    if (crestImg.complete && crestImg.naturalWidth === 0) showFallback();
+  }
+  if (isNewWelcome) {
+    if ($("#wsOpenKicker")) $("#wsOpenKicker").textContent = "Account Ready · Dil Se Khush Amdeed";
+    if ($("#wsOpenTitle")) $("#wsOpenTitle").textContent = "Khush Amdeed to Wapas Mila!";
+    if ($("#wsOpenSub")) {
+      $("#wsOpenSub").textContent = "Aap Wapas Mila ka hissa ban gaye hain — 100% free, bina kisi munafay ke, sirf logon ki madad aur amanat wapas dilane ke liye.";
+    }
+    setSafeStored(localStorage, "wm_first_welcome_pending", "1");
+  }
+  setOpeningGreetingName(getSafeStored(localStorage, "wm_user_first_name"));
+  setOpeningStep(1, "Verifying your account...");
+  $("#wsOpenEnterBtn")?.addEventListener("click", revealWorkspaceNow);
+  $("#wsOpenSkipBtn")?.addEventListener("click", revealWorkspaceNow);
+  $("#wsOpenRetryBtn")?.addEventListener("click", () => location.reload());
+})();
+
 const SECTIONS = {
   dashboard: ["Dashboard", "M3 12 12 3l9 9M5 10v10h5v-6h4v6h5V10"],
   ai: ["Smart Assistant", "M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.6 6.4 19.6l2.1-6.8L3 8.8h6.8Z"],
@@ -641,8 +777,18 @@ async function loadDashboard() {
 
 function renderDashboard() {
   const name = dash.profile.fullName.split(" ")[0] || "member";
-  $("#welcome").textContent = `Welcome back, ${name}`;
-  $("#approvalLine").textContent = `Account status: Approved${dash.profile.approvedAt ? ` on ${dayText(dash.profile.approvedAt)}` : ""} · ${dash.profile.cityName || "your city"}`;
+  setSafeStored(localStorage, "wm_user_first_name", dash.profile.fullName || "");
+  const showFirstGuide = !isPreview && (isNewWelcome || getSafeStored(localStorage, "wm_first_welcome_pending") === "1");
+  $("#welcome").textContent = showFirstGuide
+    ? `Dil Se Khush Amdeed, ${name}!`
+    : `Assalam-o-Alaikum, ${name}`;
+  $("#approvalLine").textContent = showFirstGuide
+    ? `Account Approved · ${dash.profile.cityName || "Pakistan"} · 100% Free — Purely to Help People`
+    : `Account status: Approved${dash.profile.approvedAt ? ` on ${dayText(dash.profile.approvedAt)}` : ""} · ${dash.profile.cityName || "your city"}`;
+  const firstCard = $("#wsFirstWelcomeCard");
+  if (firstCard) {
+    firstCard.hidden = !showFirstGuide;
+  }
   if ($("#dashAvatar")) {
     avatar($("#dashAvatar"), dash.profile.fullName, getEffectivePhotoPath(dash.profile.photoPath), !isPreview ? (user?.photoURL || "") : "");
   }
@@ -2197,6 +2343,7 @@ window.addEventListener("wm:support-sent", () => {
 });
 
 async function start() {
+  setOpeningStep(1, "Verifying your approved profile...");
   const hint = isPreview ? null : A.peekProfileHint(user.uid);
   const canPrefetchDash = isPreview || (hint?.status === "APPROVED" && user.emailVerified);
   const dashPrefetch = canPrefetchDash ? loadDashboard() : null;
@@ -2206,6 +2353,9 @@ async function start() {
   if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }
   if (!user.emailVerified) { location.href = "profile.html"; return; }
   profile = stored;
+  setSafeStored(localStorage, "wm_user_first_name", stored.fullName || "");
+  setOpeningGreetingName(stored.fullName || "");
+  setOpeningStep(2, "Syncing your city feed, chats & matches...");
   if (!isPreview) {
     initLocationVpnGuard({
       requireLocation: true,
@@ -2231,8 +2381,18 @@ async function start() {
   }
   startNotifications();
   initWorkspaceAiAssistant();
-  $("#loading").hidden = true;
-  $("#ws").hidden = false;
+  $("#wsFirstWelcomeDismiss")?.addEventListener("click", () => {
+    setSafeStored(localStorage, "wm_first_welcome_pending", null);
+    setSafeStored(sessionStorage, "wm_just_joined", null);
+    isNewWelcome = false;
+    if ($("#wsFirstWelcomeCard")) $("#wsFirstWelcomeCard").hidden = true;
+    renderDashboard();
+  });
+  $("#wsFirstStepAi")?.addEventListener("click", e => {
+    e.preventDefault();
+    $("#wsAiCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#wsAiInput")?.focus({ preventScroll: true });
+  });
   document.querySelectorAll('a[href^="lost-found.html?create=1"]').forEach(link => {
     link.addEventListener("click", e => {
       e.preventDefault();
@@ -2270,6 +2430,7 @@ async function start() {
     });
   }
   route();
+  completeOpeningCurtain();
   if (!isPreview) {
     listTimer = setInterval(() => { if (!document.hidden) refreshConversations(); }, 20000);
   }
@@ -2282,16 +2443,16 @@ if (isPreview) {
     emailVerified: true,
     getIdToken: async () => ""
   };
-  start().catch(() => { $("#loading").textContent = "Could not load workspace preview."; });
+  start().catch(() => { showOpeningError("Could not load workspace preview."); });
 } else {
   onAuthStateChanged(auth, async signedIn => {
     if (!signedIn) { location.href = "login.html"; return; }
     user = signedIn;
     try { await start(); }
     catch (error) {
-      $("#loading").textContent = error.status === 403
+      showOpeningError(error.status === 403
         ? "Your account is not approved for the member workspace yet."
-        : "Could not open your workspace. Please refresh the page.";
+        : "Could not open your workspace. Please refresh the page.");
     }
   });
 }

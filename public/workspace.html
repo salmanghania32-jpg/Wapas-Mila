@@ -15,12 +15,12 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="workspace.js?v=13">
+<link rel="modulepreload" href="workspace.js?v=14">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=30">
-<link rel="stylesheet" href="workspace.css?v=12">
+<link rel="stylesheet" href="workspace.css?v=13">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -28,7 +28,51 @@
 </head>
 <body data-page="workspace" class="ws-body">
 <div id="configBanner" class="config-banner" hidden></div>
-<p id="loading" style="padding:30px;text-align:center">Opening your workspace...</p>
+<section id="loading" class="ws-opening-curtain" aria-live="polite" aria-label="Opening your workspace">
+  <div class="ws-open-top">
+    <span class="ws-open-brand"><img src="assets/logo.svg" alt="" width="28" height="28"><span>Wapas Mila</span></span>
+    <button id="wsOpenSkipBtn" class="ws-open-skip" type="button" hidden>Continue →</button>
+  </div>
+  <div class="ws-open-stage">
+    <div class="ws-open-medallion-wrap" aria-hidden="true">
+      <div class="ws-open-halo"></div>
+      <div class="ws-open-medallion">
+        <img id="wsOpenCrestImg" src="assets/welcome/crest-3d.webp?v=2" referrerpolicy="no-referrer" width="256" height="256" alt="">
+        <div id="wsOpenCrestFallback" class="ws-open-svg-fallback" hidden>
+          <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="32" cy="32" r="26" stroke-opacity=".35"/>
+            <path d="M42 24a13 13 0 1 0 2 12"/>
+            <path d="M44 14v12H32"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <div class="ws-open-copy">
+      <span id="wsOpenKicker" class="ws-open-kicker">Preparing Your Member Space</span>
+      <p id="wsOpenGreeting" class="ws-open-greeting">Assalam-o-Alaikum · خوش آمدید</p>
+      <h1 id="wsOpenTitle" class="ws-open-title">Opening Your Workspace</h1>
+      <p id="wsOpenUrdu" class="ws-open-urdu ur" lang="ur">کسی کی کھوئی ہوئی امانت اور مسکراہٹ لوٹانا، سب سے خوبصورت نیکی ہے</p>
+      <p id="wsOpenSub" class="ws-open-sub">Aap ke ek nek qadam se kisi ke ghar mein umeed aur khushi laut sakti hai. 100% free — sirf logon ki madad ke liye.</p>
+    </div>
+    <ol class="ws-open-steps" id="wsOpenSteps" aria-label="Workspace preparation steps">
+      <li class="ws-open-step is-active" data-open-step="1"><span class="ws-open-step-num">1</span><span>Verifying Account</span></li>
+      <li class="ws-open-step" data-open-step="2"><span class="ws-open-step-num">2</span><span>Syncing City &amp; Matches</span></li>
+      <li class="ws-open-step" data-open-step="3"><span class="ws-open-step-num">3</span><span>Workspace Ready</span></li>
+    </ol>
+  </div>
+  <div class="ws-open-foot">
+    <button id="wsOpenEnterBtn" class="ws-open-enter" type="button" hidden>
+      <span>Enter My Workspace</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </button>
+    <div id="wsOpenErrorActions" class="ws-open-error-actions" hidden>
+      <button id="wsOpenRetryBtn" class="ws-open-enter" type="button">Refresh Page</button>
+      <a class="ws-open-skip" href="login.html">Back to Login</a>
+    </div>
+    <div class="ws-open-progress-track" aria-hidden="true"><span id="wsOpenProgress" class="ws-open-progress-bar"></span></div>
+    <p id="wsOpenStatusText" class="ws-open-hint">Trusted Lost &amp; Found Community · Pakistan</p>
+  </div>
+</section>
 <div class="ws" id="ws" hidden>
   <aside class="ws-side" id="side" aria-label="Workspace navigation">
     <a class="ws-brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span>Wapas Mila</span></a>
@@ -104,6 +148,30 @@
             <a class="wbtn ghost" href="#ai" id="dashQuickAiBtn">Ask Smart Assistant</a>
           </div>
         </div>
+        <section class="ws-card ws-first-welcome" id="wsFirstWelcomeCard" hidden aria-labelledby="wsFirstWelcomeTitle" style="margin-top:16px">
+          <div class="ws-first-welcome-head">
+            <div>
+              <span class="ws-first-welcome-kicker">Khush Amdeed · First-Day Guide</span>
+              <h2 id="wsFirstWelcomeTitle">Dil Se Khush Amdeed to Wapas Mila</h2>
+              <p class="ws-first-welcome-lead">Aap Pakistan ki amanat-daar community ka hissa ban gaye hain. Yahan har kaam 100% free hai — bina kisi munafay ke, sirf logon ki madad aur khoi hui cheezein wapas dilane ke liye.</p>
+            </div>
+            <button type="button" class="wbtn ghost small" id="wsFirstWelcomeDismiss">Got it, hide</button>
+          </div>
+          <div class="ws-first-welcome-grid">
+            <a class="ws-first-step" href="lost-found.html?create=1&amp;type=LOST">
+              <strong>01. Report a Lost Item</strong>
+              <small>Share item details safely and get instant city match alerts.</small>
+            </a>
+            <a class="ws-first-step" href="lost-found.html?create=1&amp;type=FOUND">
+              <strong>02. Return a Found Item</strong>
+              <small>Help reunite an owner with their belongings and earn Hero Stars.</small>
+            </a>
+            <a class="ws-first-step" href="#ai" id="wsFirstStepAi">
+              <strong>03. Try Free Smart Assistant</strong>
+              <small>Type in Urdu, Roman Urdu, or English — it drafts your post instantly.</small>
+            </a>
+          </div>
+        </section>
 
         <section class="ws-card ws-ai-card" id="wsAiCard" aria-labelledby="wsAiTitle" style="margin-top:16px">
           <div class="ws-ai-head">
@@ -516,6 +584,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=13"></script>
+<script type="module" src="workspace.js?v=14"></script>
 </body>
 </html>

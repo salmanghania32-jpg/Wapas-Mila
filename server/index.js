@@ -210,7 +210,7 @@ app.get("/api/public/signup-bootstrap", async (_req, res) => {
     }
     const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents`;
     const [citiesRes, settingsRes] = await Promise.all([
-      fetch(`${base}/cities?pageSize=200`).catch(() => null),
+      fetch(`${base}/cities?pageSize=500`).catch(() => null),
       fetch(`${base}/website_settings/public`).catch(() => null)
     ]);
     let cities = [];
@@ -616,6 +616,60 @@ app.post("/api/admin/cities/:id/toggle", requireAdmin, async (req, res) => {
     await writeLog(req.admin, enabled ? "CITY_ENABLED" : "CITY_DISABLED", "city", req.params.id, snap.data().name);
     res.json({ ok: true, enabled });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not change the city." }); }
+});
+
+app.post("/api/admin/cities/all-pakistan", requireAdmin, async (req, res) => {
+  try {
+    const enabled = req.body?.enabled === true;
+    const existingSnap = await adminDb.collection("cities").get();
+    const existingIds = new Set(existingSnap.docs.map(d => d.id));
+    const entries = [];
+    for (const [province, list] of Object.entries(CITY_DATA)) {
+      for (const name of list) {
+        entries.push({ id: cityId(COUNTRY, province, name), name, province, country: COUNTRY, kind: "City" });
+      }
+    }
+    for (let i = 0; i < entries.length; i += 400) {
+      const batch = adminDb.batch();
+      const chunk = entries.slice(i, i + 400);
+      for (const item of chunk) {
+        const ref = adminDb.doc("cities/" + item.id);
+        const payload = {
+          name: item.name,
+          province: item.province,
+          country: item.country,
+          kind: item.kind,
+          enabled,
+          updatedAt: FieldValue.serverTimestamp()
+        };
+        if (!existingIds.has(item.id)) payload.createdAt = FieldValue.serverTimestamp();
+        batch.set(ref, payload, { merge: true });
+      }
+      await batch.commit();
+    }
+    if (enabled) {
+      const settingsRef = adminDb.doc("website_settings/public");
+      const settingsSnap = await settingsRef.get();
+      const prevCountries = settingsSnap.exists && settingsSnap.data()?.countries && typeof settingsSnap.data().countries === "object"
+        ? settingsSnap.data().countries
+        : {};
+      await settingsRef.set({
+        countries: { ...prevCountries, [COUNTRY]: true },
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+    }
+    await writeLog(
+      req.admin,
+      enabled ? "ALL_PAKISTAN_ENABLED" : "ALL_PAKISTAN_DISABLED",
+      "cities",
+      "all-pakistan",
+      `${enabled ? "Enabled" : "Disabled"} ${entries.length} Pakistani cities across ${PROVINCES.length} provinces`
+    );
+    res.json({ ok: true, enabled, count: entries.length });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not update All Pakistan city coverage." });
+  }
 });
 
 // ---------- 4) website settings (registration switch, country availability, notice) ----------
@@ -3337,7 +3391,7 @@ app.get("/api/home/showcase", async (_req, res) => {
     const [postsSnap, returnsSnap, citiesSnap] = await Promise.all([
       adminDb.collection("lost_found_posts").where("status", "==", "APPROVED").where("expiryDate", ">", now).orderBy("expiryDate", "desc").orderBy("createdAt", "desc").limit(24).get(),
       adminDb.collection("returns").where("status", "==", "VERIFIED").limit(12).get(),
-      adminDb.collection("cities").where("enabled", "==", true).limit(100).get()
+      adminDb.collection("cities").where("enabled", "==", true).limit(500).get()
     ]);
     const visible = await filterPublicPosts(postsSnap.docs);
     const recentItems = visible.slice(0, 8).map(d => {

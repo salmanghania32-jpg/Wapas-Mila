@@ -1,5 +1,5 @@
 import scryptModule from "scrypt-js";
-import { cityId, PROVINCES } from "../public/cities.js";
+import { CITY_DATA, COUNTRY, cityId, PROVINCES } from "../public/cities.js";
 import {
   matchesSavedSearch,
   ownsNotification,
@@ -1028,6 +1028,53 @@ register("POST", "/api/admin/cities/:id/toggle", "admin", async ({ params, body,
   } catch (error) {
     cleanError(error, "City toggle");
     return apiError("Could not change the city.");
+  }
+});
+
+register("POST", "/api/admin/cities/all-pakistan", "admin", async ({ body, admin, db }) => {
+  try {
+    const enabled = body?.enabled === true;
+    const entries = [];
+    for (const [province, list] of Object.entries(CITY_DATA)) {
+      for (const name of list) {
+        entries.push({ id: cityId(COUNTRY, province, name), name, province, country: COUNTRY, kind: "City" });
+      }
+    }
+    const existingSettings = enabled ? await readDocument(db, "website_settings/public").catch(() => null) : null;
+    await db.runTransaction(tx => {
+      for (const item of entries) {
+        tx.set(`cities/${item.id}`, {
+          name: item.name,
+          province: item.province,
+          country: item.country,
+          kind: item.kind,
+          enabled,
+          updatedAt: FirestoreFieldValue.serverTimestamp()
+        }, { merge: true });
+      }
+      if (enabled) {
+        const prevCountries = existingSettings?.countries && typeof existingSettings.countries === "object"
+          ? existingSettings.countries
+          : {};
+        tx.set("website_settings/public", {
+          countries: { ...prevCountries, [COUNTRY]: true },
+          updatedAt: FirestoreFieldValue.serverTimestamp()
+        }, { merge: true });
+      }
+    });
+    if (enabled) publicSettingsCache.delete(db);
+    await writeLog(
+      db,
+      admin,
+      enabled ? "ALL_PAKISTAN_ENABLED" : "ALL_PAKISTAN_DISABLED",
+      "cities",
+      "all-pakistan",
+      `${enabled ? "Enabled" : "Disabled"} ${entries.length} Pakistani cities across ${PROVINCES.length} provinces`
+    );
+    return json({ ok: true, enabled, count: entries.length });
+  } catch (error) {
+    cleanError(error, "All Pakistan cities toggle");
+    return apiError("Could not update All Pakistan city coverage.");
   }
 });
 
@@ -3141,7 +3188,7 @@ register("GET", "/api/home/showcase", "public", async ({ db }) => {
         limit: 24
       }),
       db.queryCollection("returns", { filters: [fieldFilter("status", "VERIFIED")], limit: 12 }),
-      db.queryCollection("cities", { filters: [fieldFilter("enabled", true)], limit: 100 })
+      db.queryCollection("cities", { filters: [fieldFilter("enabled", true)], limit: 500 })
     ]);
     const recentItems = posts
       .filter(document => isPublicPost(document.fields))
@@ -3195,7 +3242,7 @@ register("GET", "/api/home/showcase", "public", async ({ db }) => {
 register("GET", "/api/public/signup-bootstrap", "public", async ({ db }) => {
   try {
     const [citiesSnap, settingsDoc] = await Promise.all([
-      db.queryCollection("cities", { limit: 300 }).catch(() => []),
+      db.queryCollection("cities", { limit: 500 }).catch(() => []),
       db.getDocument("website_settings/public").catch(() => null)
     ]);
     const cities = (citiesSnap || []).map(doc => ({

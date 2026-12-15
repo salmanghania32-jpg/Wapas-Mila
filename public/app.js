@@ -397,9 +397,19 @@ async function afterLogin(user, msgEl, options = {}) {
     return;
   }
   if (profile.status === "PENDING") { location.replace("pending.html"); return; }
+  try {
+    const who = profile.fullName || user.displayName || "";
+    if (who) localStorage.setItem("wm_user_first_name", who);
+    if (options.fromSignup) {
+      sessionStorage.setItem("wm_just_joined", "1");
+      localStorage.setItem("wm_first_welcome_pending", "1");
+    }
+  } catch { /* ignore */ }
   const nextTarget = safeNextTarget(new URLSearchParams(location.search).get("next"));
   if (profile.status === "APPROVED" && user.emailVerified) {
-    location.replace(nextTarget || "workspace.html");
+    let wantWelcome = Boolean(options.fromSignup);
+    try { wantWelcome = wantWelcome || localStorage.getItem("wm_first_welcome_pending") === "1"; } catch { /* ignore */ }
+    location.replace(nextTarget || (wantWelcome ? "workspace.html?welcome=1" : "workspace.html"));
     return;
   }
   location.replace("profile.html");
@@ -824,23 +834,374 @@ async function initHome() {
   const storiesGrid = $("#returnStoriesGrid");
   const statsWrap = $("#homeShowcaseStats");
 
-  const renderCities = cities => {
-    if (!box) return;
-    box.replaceChildren();
-    if (!Array.isArray(cities) || !cities.length) {
-      const note = document.createElement("p");
-      note.className = "empty-cities-note";
-      note.textContent = "No cities or universities added yet. Enabled locations will appear here once opened.";
-      box.appendChild(note);
+  const actionsBox = $("#heroOpenForActions");
+  const statCitiesCard = $("#statCitiesCard");
+  const mobilePortalLocation = $("#mobilePortalLocation");
+  const dirDialog = $("#locationsDirectoryDialog");
+  const dirSubtitle = $("#locDirSubtitle");
+  const dirSearch = $("#locDirSearch");
+  const dirTabs = $("#locDirTabs");
+  const dirBody = $("#locDirBody");
+  const dirCloseBtn = $("#locDirCloseBtn");
+
+  let activeLocations = [];
+  let dirSelectedRegion = "ALL";
+
+  const makeArrowSvg = () => {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", "M5 12h14M13 6l6 6-6 6");
+    svg.appendChild(p);
+    return svg;
+  };
+
+  const normalizeRegionLabel = loc => {
+    const prov = String(loc?.province || "").trim();
+    const kind = String(loc?.kind || "City").trim();
+    if (/^universities$/i.test(prov) || (!prov && /university|campus|college/i.test(kind))) {
+      return "Universities & Campuses";
+    }
+    if (/^islamabad capital territory$/i.test(prov)) return "Islamabad";
+    if (/^azad jammu/i.test(prov)) return "Azad Kashmir";
+    return prov || String(loc?.country || "Pakistan").trim() || "Pakistan";
+  };
+
+  const formatSingleLineLabel = loc => {
+    const kind = String(loc?.kind || "City").trim();
+    const prov = String(loc?.province || "").trim();
+    const country = String(loc?.country || "Pakistan").trim() || "Pakistan";
+    if (kind && kind !== "City") {
+      const cleanProv = /^universities$/i.test(prov) ? "" : prov;
+      return cleanProv ? `${loc.name} · ${kind} (${cleanProv}), ${country}` : `${loc.name} · ${kind}, ${country}`;
+    }
+    return prov ? `${loc.name} · ${prov}, ${country}` : `${loc.name}, ${country}`;
+  };
+
+  const formatDirectoryItemSub = loc => {
+    const kind = String(loc?.kind || "City").trim();
+    const prov = String(loc?.province || "").trim();
+    const country = String(loc?.country || "Pakistan").trim() || "Pakistan";
+    if (kind && kind !== "City") {
+      if (!prov || /^universities$/i.test(prov)) return `${kind} · ${country}`;
+      return `${kind} · ${prov}`;
+    }
+    return prov ? `${prov} · ${country}` : country;
+  };
+
+  const groupByRegion = list => {
+    const map = new Map();
+    list.forEach(loc => {
+      const region = normalizeRegionLabel(loc);
+      if (!map.has(region)) map.set(region, []);
+      map.get(region).push(loc);
+    });
+    return [...map.entries()]
+      .map(([region, items]) => ({
+        region,
+        items: [...items].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
+      }))
+      .sort((a, b) => (b.items.length - a.items.length) || a.region.localeCompare(b.region));
+  };
+
+  const renderDirectoryBody = () => {
+    if (!dirBody || !dirTabs) return;
+    const allGroups = groupByRegion(activeLocations);
+    const q = String(dirSearch?.value || "").trim().toLowerCase();
+
+    if (dirSubtitle) {
+      dirSubtitle.textContent = `${activeLocations.length} enabled location${activeLocations.length === 1 ? "" : "s"} across ${allGroups.length} region${allGroups.length === 1 ? "" : "s"}.`;
+    }
+
+    dirTabs.replaceChildren();
+    const makeTab = (key, label) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "loc-dir-tab" + (dirSelectedRegion === key ? " active" : "");
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", String(dirSelectedRegion === key));
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        dirSelectedRegion = key;
+        renderDirectoryBody();
+      });
+      return btn;
+    };
+    dirTabs.appendChild(makeTab("ALL", `All (${activeLocations.length})`));
+    allGroups.forEach(g => dirTabs.appendChild(makeTab(g.region, `${g.region} (${g.items.length})`)));
+
+    dirBody.replaceChildren();
+    const visibleGroups = allGroups
+      .filter(g => dirSelectedRegion === "ALL" || g.region === dirSelectedRegion)
+      .map(g => ({
+        region: g.region,
+        items: !q ? g.items : g.items.filter(loc =>
+          [loc.name, loc.kind, loc.province, loc.country, g.region]
+            .some(v => String(v || "").toLowerCase().includes(q))
+        )
+      }))
+      .filter(g => g.items.length > 0);
+
+    if (!visibleGroups.length) {
+      const empty = document.createElement("p");
+      empty.className = "loc-dir-empty";
+      empty.textContent = q
+        ? `No active locations matching "${dirSearch.value.trim()}".`
+        : "No active locations available yet.";
+      dirBody.appendChild(empty);
       return;
     }
-    cities.forEach(c => {
-      const s = document.createElement("span");
-      s.className = "chip";
-      const kindSuffix = c.kind && c.kind !== "City" ? ` · ${c.kind}` : "";
-      s.textContent = `${c.name}${kindSuffix}, ${c.country || "Pakistan"}`;
-      box.appendChild(s);
+
+    visibleGroups.forEach(g => {
+      const groupEl = document.createElement("section");
+      groupEl.className = "loc-dir-group";
+
+      const head = document.createElement("div");
+      head.className = "loc-dir-group-head";
+      const h3 = document.createElement("h3");
+      h3.textContent = g.region;
+      const count = document.createElement("span");
+      count.textContent = `${g.items.length} ${g.items.length === 1 ? "location" : "locations"}`;
+      head.append(h3, count);
+
+      const grid = document.createElement("div");
+      grid.className = "loc-dir-grid";
+      g.items.forEach(loc => {
+        const a = document.createElement("a");
+        a.className = "loc-dir-item";
+        a.href = `lost-found.html?city=${encodeURIComponent(loc.name || "")}`;
+        a.setAttribute("data-requires-auth", "1");
+
+        const info = document.createElement("div");
+        info.className = "loc-dir-item-info";
+        const nameEl = document.createElement("strong");
+        nameEl.textContent = loc.name || "Location";
+        const subEl = document.createElement("small");
+        subEl.textContent = formatDirectoryItemSub(loc);
+        info.append(nameEl, subEl);
+
+        const arrow = makeArrowSvg();
+        arrow.setAttribute("class", "loc-dir-item-arrow");
+        a.append(info, arrow);
+        grid.appendChild(a);
+      });
+
+      groupEl.append(head, grid);
+      dirBody.appendChild(groupEl);
     });
+  };
+
+  const openLocationsDirectory = (region = "ALL") => {
+    if (!dirDialog || !activeLocations.length) return;
+    dirSelectedRegion = region || "ALL";
+    if (dirSearch) dirSearch.value = "";
+    renderDirectoryBody();
+    if (typeof dirDialog.showModal === "function") {
+      if (!dirDialog.open) dirDialog.showModal();
+    } else {
+      dirDialog.setAttribute("open", "");
+    }
+    dirSearch?.focus();
+  };
+
+  if (dirDialog && !dirDialog.dataset.bound) {
+    dirDialog.dataset.bound = "1";
+    dirCloseBtn?.addEventListener("click", () => dirDialog.close());
+    dirDialog.addEventListener("click", e => {
+      if (e.target === dirDialog) dirDialog.close();
+    });
+    dirSearch?.addEventListener("input", renderDirectoryBody);
+  }
+
+  const appendSep = parent => {
+    const sep = document.createElement("span");
+    sep.className = "open-for-sep";
+    sep.setAttribute("aria-hidden", "true");
+    sep.textContent = "·";
+    parent.appendChild(sep);
+  };
+
+  const renderCities = cities => {
+    activeLocations = Array.isArray(cities) ? cities : [];
+    if (!box) return;
+    box.replaceChildren();
+    if (actionsBox) {
+      actionsBox.replaceChildren();
+      actionsBox.hidden = true;
+    }
+    if (statCitiesCard) {
+      statCitiesCard.classList.remove("is-clickable");
+      statCitiesCard.removeAttribute("role");
+      statCitiesCard.removeAttribute("tabindex");
+      statCitiesCard.onclick = null;
+      statCitiesCard.onkeydown = null;
+    }
+
+    if (!activeLocations.length) {
+      if (mobilePortalLocation) mobilePortalLocation.hidden = true;
+      const span = document.createElement("span");
+      span.className = "open-for-empty";
+      span.textContent = "Opening across Pakistan soon";
+      box.appendChild(span);
+      return;
+    }
+
+    if (activeLocations.length === 1) {
+      const c = activeLocations[0];
+      const label = formatSingleLineLabel(c);
+      if (mobilePortalLocation) {
+        mobilePortalLocation.textContent = `Open for: ${label}`;
+        mobilePortalLocation.hidden = false;
+      }
+      const link = document.createElement("a");
+      link.className = "open-for-link";
+      link.href = `lost-found.html?city=${encodeURIComponent(c.name || "")}`;
+      link.setAttribute("data-requires-auth", "1");
+      link.textContent = label;
+      box.appendChild(link);
+
+      if (actionsBox) {
+        const browse = document.createElement("a");
+        browse.className = "open-for-dir-btn";
+        browse.href = `lost-found.html?city=${encodeURIComponent(c.name || "")}`;
+        browse.setAttribute("data-requires-auth", "1");
+        browse.append("Browse Posts", makeArrowSvg());
+        actionsBox.appendChild(browse);
+        actionsBox.hidden = false;
+      }
+      return;
+    }
+
+    const groups = groupByRegion(activeLocations);
+    const allPkRegions = ["Punjab", "Sindh", "Khyber Pakhtunkhwa", "Balochistan", "Islamabad", "Gilgit-Baltistan", "Azad Kashmir"];
+    const regionSet = new Set(groups.map(g => g.region));
+    const isAllPakistan = allPkRegions.every(r => regionSet.has(r));
+    const hasDistrictRollup = groups.some(g => g.items.length >= 4) || activeLocations.length >= 4;
+
+    if (isAllPakistan) {
+      const pkCityCount = groups
+        .filter(g => allPkRegions.includes(g.region))
+        .reduce((sum, g) => sum + g.items.length, 0);
+      const uniGroup = groups.find(g => g.region === "Universities & Campuses");
+
+      const pkBtn = document.createElement("button");
+      pkBtn.type = "button";
+      pkBtn.className = "open-for-region";
+      pkBtn.title = `Browse all ${pkCityCount} active Pakistani cities`;
+      pkBtn.append("All Pakistan ", (() => {
+        const s = document.createElement("small");
+        s.textContent = `(${pkCityCount} cities · 7 regions)`;
+        return s;
+      })());
+      pkBtn.addEventListener("click", () => openLocationsDirectory("ALL"));
+      box.appendChild(pkBtn);
+
+      if (uniGroup) {
+        appendSep(box);
+        const uBtn = document.createElement("button");
+        uBtn.type = "button";
+        uBtn.className = "open-for-region";
+        uBtn.append("Universities & Campuses ", (() => {
+          const s = document.createElement("small");
+          s.textContent = `(${uniGroup.items.length})`;
+          return s;
+        })());
+        uBtn.addEventListener("click", () => openLocationsDirectory(uniGroup.region));
+        box.appendChild(uBtn);
+      }
+
+      if (mobilePortalLocation) {
+        mobilePortalLocation.textContent = `Open for: All Pakistan (${activeLocations.length} locations)`;
+        mobilePortalLocation.hidden = false;
+      }
+    } else if (!hasDistrictRollup) {
+      activeLocations.forEach((loc, idx) => {
+        if (idx > 0) appendSep(box);
+        const a = document.createElement("a");
+        a.className = "open-for-link";
+        a.href = `lost-found.html?city=${encodeURIComponent(loc.name || "")}`;
+        a.setAttribute("data-requires-auth", "1");
+        a.textContent = loc.kind && loc.kind !== "City" ? `${loc.name} (${loc.kind})` : loc.name;
+        box.appendChild(a);
+      });
+      if (mobilePortalLocation) {
+        mobilePortalLocation.textContent = `Open for: ${activeLocations.map(c => c.name).join(" · ")}`;
+        mobilePortalLocation.hidden = false;
+      }
+    } else {
+      const visibleGroups = groups.slice(0, 4);
+      const hiddenCount = groups.length - visibleGroups.length;
+      visibleGroups.forEach((g, idx) => {
+        if (idx > 0) appendSep(box);
+        if (g.items.length === 1 && groups.length <= 3) {
+          const loc = g.items[0];
+          const a = document.createElement("a");
+          a.className = "open-for-link";
+          a.href = `lost-found.html?city=${encodeURIComponent(loc.name || "")}`;
+          a.setAttribute("data-requires-auth", "1");
+          a.textContent = loc.kind && loc.kind !== "City" ? `${loc.name} (${loc.kind})` : loc.name;
+          box.appendChild(a);
+        } else {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "open-for-region";
+          btn.title = `View ${g.items.length} locations in ${g.region}`;
+          const nameTxt = document.createTextNode(g.region + " ");
+          const countEl = document.createElement("small");
+          countEl.textContent = `(${g.items.length})`;
+          btn.append(nameTxt, countEl);
+          btn.addEventListener("click", () => openLocationsDirectory(g.region));
+          box.appendChild(btn);
+        }
+      });
+      if (hiddenCount > 0) {
+        appendSep(box);
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "open-for-region";
+        moreBtn.textContent = `+${hiddenCount} more`;
+        moreBtn.addEventListener("click", () => openLocationsDirectory("ALL"));
+        box.appendChild(moreBtn);
+      }
+      if (mobilePortalLocation) {
+        const topSummary = groups.slice(0, 2).map(g => `${g.region} (${g.items.length})`).join(" · ");
+        mobilePortalLocation.textContent = `Open for ${activeLocations.length} locations · ${topSummary}`;
+        mobilePortalLocation.hidden = false;
+      }
+    }
+
+    if (actionsBox) {
+      const allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.id = "openLocationsDirBtn";
+      allBtn.className = "open-for-dir-btn";
+      allBtn.textContent = `All ${activeLocations.length} Locations`;
+      allBtn.appendChild(makeArrowSvg());
+      allBtn.addEventListener("click", () => openLocationsDirectory("ALL"));
+      actionsBox.appendChild(allBtn);
+      actionsBox.hidden = false;
+    }
+
+    if (statCitiesCard) {
+      statCitiesCard.classList.add("is-clickable");
+      statCitiesCard.setAttribute("role", "button");
+      statCitiesCard.setAttribute("tabindex", "0");
+      statCitiesCard.title = "View all active locations";
+      statCitiesCard.onclick = () => openLocationsDirectory("ALL");
+      statCitiesCard.onkeydown = e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openLocationsDirectory("ALL");
+        }
+      };
+    }
   };
 
   let showcase = null;
@@ -1462,11 +1823,16 @@ async function initSignup() {
         signedUser = await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
         createdProfile = signedUser ? A.peekProfileHint(signedUser.uid) : null;
       }
+      try {
+        localStorage.setItem("wm_user_first_name", fullName);
+        sessionStorage.setItem("wm_just_joined", "1");
+        localStorage.setItem("wm_first_welcome_pending", "1");
+      } catch { /* ignore */ }
       if (createdProfile?.status === "APPROVED") {
         if (signedUser?.emailVerified) {
-          notice(msg, "Account created & approved! Opening your workspace...", "success");
-          submit.textContent = "Opening Workspace...";
-          location.replace("workspace.html");
+          notice(msg, "Account created & approved! Preparing your welcome workspace...", "success");
+          submit.textContent = "Opening Your Workspace...";
+          location.replace("workspace.html?welcome=1");
         } else {
           notice(msg, "Account approved! Please verify your email to open your workspace...", "success");
           submit.textContent = "Opening Verification...";
@@ -1675,7 +2041,12 @@ async function initProfile() {
     $("#refreshBtn").onclick = async () => {
       await user.reload();
       if (user.emailVerified && profile.status === "APPROVED") {
-        location.replace("workspace.html");
+        let wantWelcome = false;
+        try {
+          wantWelcome = localStorage.getItem("wm_first_welcome_pending") === "1";
+          if (wantWelcome) sessionStorage.setItem("wm_just_joined", "1");
+        } catch { /* ignore */ }
+        location.replace(wantWelcome ? "workspace.html?welcome=1" : "workspace.html");
       } else {
         location.reload();
       }
@@ -1686,7 +2057,12 @@ async function initProfile() {
         await user.reload();
         if (user.emailVerified && profile.status === "APPROVED") {
           clearInterval(verifyTimer);
-          location.replace("workspace.html");
+          let wantWelcome = false;
+          try {
+            wantWelcome = localStorage.getItem("wm_first_welcome_pending") === "1";
+            if (wantWelcome) sessionStorage.setItem("wm_just_joined", "1");
+          } catch { /* ignore */ }
+          location.replace(wantWelcome ? "workspace.html?welcome=1" : "workspace.html");
         }
       } catch { /* ignore background poll error */ }
     }, 8000);

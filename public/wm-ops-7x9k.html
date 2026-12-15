@@ -13,10 +13,10 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=19">
+<link rel="modulepreload" href="/admin.js?v=20">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js">
-<link rel="stylesheet" href="/style.css?v=28">
+<link rel="stylesheet" href="/style.css?v=34">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -400,7 +400,24 @@
     <!-- 11. Cities, Universities & Campuses Management -->
     <section id="tab-cities" hidden>
       <h2>Cities, Universities &amp; Locations</h2>
-      <p class="hint">Add any city, university, campus, college, or area. Only <strong>Enabled</strong> locations appear on the Homepage and Signup form.</p>
+      <p class="hint">Add any city, university, campus, college, or area, or switch location access ON for all of Pakistan in one click. Only <strong>Enabled</strong> locations appear on the Homepage and Signup form.</p>
+      <div class="admin-auto-approve-box" style="margin-bottom:14px">
+        <div class="admin-auto-approve-head">
+          <h3>Nationwide Coverage — All Pakistan</h3>
+          <span class="hint" id="allPakistanSummary">Checking Pakistani city coverage…</span>
+        </div>
+        <label class="admin-switch-row" for="allPakistanSwitch">
+          <span class="admin-switch-copy">
+            <strong>Location ON for All Pakistan</strong>
+            <small>Enable all 138 Pakistani cities across Punjab, Sindh, Khyber Pakhtunkhwa, Balochistan, Islamabad, Gilgit-Baltistan &amp; Azad Kashmir at once. Custom universities and campuses remain independent.</small>
+          </span>
+          <span class="admin-switch-control">
+            <span class="admin-switch-pill" id="allPakistanBadge">OFF</span>
+            <input type="checkbox" id="allPakistanSwitch" class="admin-switch-input">
+            <span class="admin-switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+      </div>
       <div class="toolbar">
         <select id="cityKind" aria-label="Filter location type">
           <option value="">All types</option>
@@ -519,6 +536,17 @@
 
         <h3 style="margin:16px 0 4px">Country availability</h3>
         <div id="countryList"></div>
+        <label class="admin-switch-row" for="setAllPakistanSwitch" style="margin-top:10px">
+          <span class="admin-switch-copy">
+            <strong>Location ON for All Pakistan (All 7 Provinces &amp; 138 Cities)</strong>
+            <small>Turn ON to open registration and Lost &amp; Found posts across every Pakistani city nationwide.</small>
+          </span>
+          <span class="admin-switch-control">
+            <span class="admin-switch-pill" id="setAllPakistanBadge">OFF</span>
+            <input type="checkbox" id="setAllPakistanSwitch" class="admin-switch-input">
+            <span class="admin-switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
         <div class="toolbar" style="margin-top:10px"><input id="newCountry" placeholder="Add country name"><button class="btn btn-outline btn-sm" id="addCountry" type="button">Add</button></div>
         <div class="field" style="margin-top:14px"><label for="setNote">Announcement <small>(optional, max 200 characters)</small></label><textarea id="setNote" rows="2" maxlength="200"></textarea></div>
         <button class="btn" id="saveSettings" type="button">Save website settings</button>
@@ -668,6 +696,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=19"></script>
+<script type="module" src="/admin.js?v=20"></script>
 </body>
 </html>
