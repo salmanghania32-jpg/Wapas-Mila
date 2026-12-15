@@ -106,6 +106,8 @@ function updateHomeAuthViews(user, profile, isAdm) {
   const memberHero = $("#heroMemberStatus");
   const contactGate = $("#contactGuestGate");
   const contactForm = $("#contactForm");
+  const mobileGuest = $("#mobilePortalGuest");
+  const mobileMember = $("#mobilePortalMember");
 
   if (!user) {
     if (sideLogin) { sideLogin.href = "login.html"; sideLogin.querySelector("span").textContent = "Login"; }
@@ -113,6 +115,8 @@ function updateHomeAuthViews(user, profile, isAdm) {
     if (sideLogout) sideLogout.hidden = true;
     if (guestHero) guestHero.hidden = false;
     if (memberHero) { memberHero.hidden = true; memberHero.replaceChildren(); }
+    if (mobileGuest) mobileGuest.hidden = false;
+    if (mobileMember) { mobileMember.hidden = true; mobileMember.replaceChildren(); }
     if (contactGate) contactGate.hidden = false;
     if (contactForm) contactForm.hidden = true;
     const myMsgsWrap = $("#myContactMessagesWrap");
@@ -123,6 +127,7 @@ function updateHomeAuthViews(user, profile, isAdm) {
 
   if (sideLogout) sideLogout.hidden = false;
   if (guestHero) guestHero.hidden = true;
+  if (mobileGuest) mobileGuest.hidden = true;
   if (contactGate) contactGate.hidden = true;
   if (contactForm) contactForm.hidden = false;
   updateWhatsAppWidget(user, profile);
@@ -200,9 +205,10 @@ function updateHomeAuthViews(user, profile, isAdm) {
     if (sideSignup) sideSignup.hidden = true;
   }
 
-  if (memberHero) {
-    memberHero.hidden = false;
-    memberHero.replaceChildren();
+  const renderMemberCardInto = container => {
+    if (!container) return;
+    container.hidden = false;
+    container.replaceChildren();
     const info = document.createElement("div");
     const badge = document.createElement("span");
     badge.className = `badge ${badgeClass}`;
@@ -226,8 +232,11 @@ function updateHomeAuthViews(user, profile, isAdm) {
     out.textContent = "Logout";
     out.addEventListener("click", async () => { await A.logout(); location.href = "index.html"; });
     actions.append(go, out);
-    memberHero.append(info, actions);
-  }
+    container.append(info, actions);
+  };
+
+  renderMemberCardInto(memberHero);
+  renderMemberCardInto(mobileMember);
 }
 
 async function fetchProfileSafe(uid) {
@@ -799,6 +808,7 @@ async function initHome() {
 
   $("#googleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#googleBtn")));
   $("#heroGoogleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#heroGoogleBtn")));
+  $("#mobileGoogleBtn")?.addEventListener("click", () => googleLogin($("#mobilePortalMsg") || $("#msg"), $("#mobileGoogleBtn")));
   $("#contactGoogleBtn")?.addEventListener("click", () => googleLogin($("#contactFormMsg") || $("#msg"), $("#contactGoogleBtn")));
   $("#sideLogoutBtn")?.addEventListener("click", async () => { await A.logout(); location.href = "index.html"; });
 

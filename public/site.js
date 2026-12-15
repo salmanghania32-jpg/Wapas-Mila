@@ -142,11 +142,114 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   });
 
   scrim?.addEventListener("click", () => setDrawerOpen(false));
-  sidebar.addEventListener("click", event => {
-    const link = event.target.closest("a.home-side-link");
-    if (!link) return;
+
+  const isHome = document.body?.dataset?.page === "home";
+  const isCrawler = /Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(navigator.userAgent || "");
+  if (isHome && isCrawler) {
+    document.body.dataset.mobileCrawler = "1";
+  }
+
+  const mobileMq = window.matchMedia("(max-width: 860px)");
+  const VIEW_LABELS = {
+    portal: "Quick Sign In",
+    home: "Home",
+    about: "About Wapas Mila",
+    "how-it-works": "How It Works",
+    safety: "Safety Guidelines",
+    contact: "Contact Us & Support"
+  };
+
+  function viewFromHash(hash) {
+    const clean = String(hash || "").replace(/^#/, "").toLowerCase();
+    if (clean === "about") return "about";
+    if (clean === "how-it-works") return "how-it-works";
+    if (clean === "safety") return "safety";
+    if (clean === "contact" || clean === "help-support") return "contact";
+    if (clean === "recent-items" || clean === "return-stories" || clean === "home") return "home";
+    return "portal";
+  }
+
+  function syncSidebarActive(view, explicitLink = null) {
+    const activeView = (!mobileMq.matches && view === "portal") ? "home" : view;
     sidebar.querySelectorAll(".home-side-link.active").forEach(a => a.classList.remove("active"));
-    link.classList.add("active");
+    if (explicitLink && (mobileMq.matches || !explicitLink.classList.contains("mobile-only-side-link"))) {
+      explicitLink.classList.add("active");
+      return;
+    }
+    const matching = sidebar.querySelector(`[data-mobile-nav="${activeView}"]`);
+    if (matching) matching.classList.add("active");
+  }
+
+  function setMobileHomeView(view, { scroll = true, updateHash = false, explicitLink = null } = {}) {
+    if (!isHome || isCrawler) return;
+    const nextView = VIEW_LABELS[view] ? view : "portal";
+    document.body.dataset.mobileView = nextView;
+    const titleEl = document.getElementById("mobileSectionTitle");
+    if (titleEl) titleEl.textContent = VIEW_LABELS[nextView] || "Home";
+
+    syncSidebarActive(nextView, explicitLink);
+
+    if (updateHash && mobileMq.matches) {
+      const targetUrl = nextView === "portal"
+        ? (window.location.pathname + window.location.search)
+        : `#${nextView}`;
+      try { window.history.replaceState(null, "", targetUrl); } catch { /* ignore */ }
+    }
+
+    if (!window.matchMedia("(min-width: 1080px)").matches) {
+      setDrawerOpen(false);
+    }
+    if (scroll && mobileMq.matches) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  if (isHome && !isCrawler) {
+    setMobileHomeView(viewFromHash(window.location.hash), { scroll: false, updateHash: false });
+    window.addEventListener("hashchange", () => {
+      if (mobileMq.matches) {
+        setMobileHomeView(viewFromHash(window.location.hash), { scroll: true, updateHash: false });
+      }
+    });
+    const onViewportChange = () => {
+      syncSidebarActive(document.body.dataset.mobileView || "portal");
+    };
+    if (mobileMq.addEventListener) mobileMq.addEventListener("change", onViewportChange);
+    else if (mobileMq.addListener) mobileMq.addListener(onViewportChange);
+  }
+
+  document.addEventListener("click", event => {
+    const navTarget = event.target.closest("[data-mobile-nav]");
+    if (navTarget && isHome && !isCrawler && mobileMq.matches) {
+      const targetView = navTarget.getAttribute("data-mobile-nav");
+      if (targetView && VIEW_LABELS[targetView]) {
+        event.preventDefault();
+        setMobileHomeView(targetView, {
+          scroll: true,
+          updateHash: true,
+          explicitLink: navTarget.classList.contains("home-side-link") ? navTarget : null
+        });
+        return;
+      }
+    }
+
+    const inPageAnchor = event.target.closest('a[href^="#"]');
+    if (inPageAnchor && isHome && !isCrawler && mobileMq.matches) {
+      const v = viewFromHash(inPageAnchor.getAttribute("href"));
+      if (v && v !== "portal") {
+        event.preventDefault();
+        setMobileHomeView(v, { scroll: true, updateHash: true });
+      }
+    }
+  });
+
+  sidebar.addEventListener("click", event => {
+    const link = event.target.closest("a.home-side-link, button.home-side-link");
+    if (!link) return;
+    if (link.tagName === "A") {
+      sidebar.querySelectorAll(".home-side-link.active").forEach(a => a.classList.remove("active"));
+      link.classList.add("active");
+    }
     if (!window.matchMedia("(min-width: 1080px)").matches) setDrawerOpen(false);
   });
 })();

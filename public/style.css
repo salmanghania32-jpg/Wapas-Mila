@@ -2701,5 +2701,221 @@ body.has-wm-install-bar .site-footer{padding-bottom:84px}
 }
 @media(min-width:861px){
   .wm-install-bar{display:none!important}
+  .mobile-portal-view,
+  .mobile-section-backbar,
+  .mobile-only-side-link{display:none!important}
+}
+
+/* =========================================================
+   v31 — Mobile App-First Compact Login Card & Left Menu Views
+   (Desktop / Laptop > 860px remains untouched)
+   ========================================================= */
+html,body{overflow-x:clip;max-width:100%}
+body[data-mobile-crawler="1"] .mobile-portal-view,
+body[data-mobile-crawler="1"] .mobile-section-backbar,
+body[data-mobile-crawler="1"] .mobile-only-side-link{display:none!important}
+
+@media(max-width:860px){
+  body[data-page="home"]:not([data-mobile-crawler="1"]) .mobile-section-backbar{
+    display:none;
+    position:sticky;
+    top:68px;
+    z-index:30;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    padding:9px 14px;
+    background:rgba(244,250,246,.97);
+    backdrop-filter:blur(8px);
+    border-bottom:1px solid #D4E7DA;
+  }
+  body[data-page="home"]:not([data-mobile-crawler="1"]):not([data-mobile-view="portal"]) .mobile-section-backbar{
+    display:flex;
+  }
+  .mobile-back-btn{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    min-height:36px;
+    padding:0 12px;
+    border-radius:10px;
+    border:1px solid #B7DEC3;
+    background:#fff;
+    color:var(--dark);
+    font:inherit;
+    font-size:.86rem;
+    font-weight:700;
+    cursor:pointer;
+  }
+  .mobile-back-btn svg{width:16px;height:16px}
+  .mobile-section-title{
+    font-family:var(--serif);
+    font-size:.86rem;
+    font-weight:800;
+    color:var(--deep);
+    text-align:right;
+  }
+
+  body[data-page="home"]:not([data-mobile-crawler="1"]) .mobile-portal-view{
+    display:none;
+  }
+  body[data-page="home"][data-mobile-view="portal"]:not([data-mobile-crawler="1"]) main > section:not(#mobilePortalSection),
+  body[data-page="home"][data-mobile-view="portal"]:not([data-mobile-crawler="1"]) .site-footer{
+    display:none!important;
+  }
+  body[data-page="home"][data-mobile-view="portal"]:not([data-mobile-crawler="1"]) .mobile-portal-view{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-height:calc(100dvh - 68px);
+    padding:16px 14px 96px;
+    background:
+      radial-gradient(600px 320px at 50% 0%, rgba(21,128,61,.11), transparent 70%),
+      linear-gradient(180deg, #F5FBF7 0%, #FFFFFF 100%);
+  }
+
+  body[data-page="home"][data-mobile-view="about"]:not([data-mobile-crawler="1"]) main > section:not(#about),
+  body[data-page="home"][data-mobile-view="how-it-works"]:not([data-mobile-crawler="1"]) main > section:not(#how-it-works),
+  body[data-page="home"][data-mobile-view="safety"]:not([data-mobile-crawler="1"]) main > section:not(#safety),
+  body[data-page="home"][data-mobile-view="contact"]:not([data-mobile-crawler="1"]) main > section:not(#help-support){
+    display:none!important;
+  }
+  body[data-page="home"][data-mobile-view="about"]:not([data-mobile-crawler="1"]) #about,
+  body[data-page="home"][data-mobile-view="how-it-works"]:not([data-mobile-crawler="1"]) #how-it-works,
+  body[data-page="home"][data-mobile-view="safety"]:not([data-mobile-crawler="1"]) #safety,
+  body[data-page="home"][data-mobile-view="contact"]:not([data-mobile-crawler="1"]) #help-support{
+    padding:28px 0 42px;
+  }
+
+  .mobile-portal-card{
+    width:100%;
+    max-width:400px;
+    background:#fff;
+    border:1px solid #D3E6D8;
+    border-radius:22px;
+    padding:20px 18px 16px;
+    box-shadow:0 20px 44px -18px rgba(10,37,23,.22), 0 4px 12px rgba(21,128,61,.06);
+    display:grid;
+    gap:13px;
+  }
+  .mobile-portal-head{
+    text-align:center;
+    display:grid;
+    justify-items:center;
+    gap:6px;
+  }
+  .mobile-portal-head img{
+    width:52px;
+    height:52px;
+    border-radius:14px;
+    box-shadow:0 8px 20px -6px rgba(21,128,61,.35);
+  }
+  .mobile-portal-badge{
+    display:inline-flex;
+    align-items:center;
+    padding:4px 10px;
+    border-radius:999px;
+    background:#EAF7EE;
+    color:var(--dark);
+    font-size:.72rem;
+    font-weight:800;
+    letter-spacing:.04em;
+    text-transform:uppercase;
+  }
+  .mobile-portal-head h2{
+    margin:0;
+    font-family:var(--serif);
+    font-size:1.48rem;
+    font-weight:800;
+    color:var(--deep);
+    letter-spacing:-.02em;
+  }
+  .mobile-portal-urdu{
+    margin:0;
+    font-size:.9rem;
+    color:var(--dark);
+    font-weight:700;
+    line-height:1.55;
+  }
+  .mobile-portal-sub{
+    margin:0;
+    font-size:.84rem;
+    color:var(--muted);
+    line-height:1.45;
+  }
+  .mobile-portal-actions{
+    display:grid;
+    gap:9px;
+  }
+  .mobile-portal-actions .btn{
+    width:100%;
+    min-height:46px;
+    justify-content:center;
+    font-size:.95rem;
+  }
+  .mobile-portal-member{
+    display:grid;
+    gap:12px;
+    padding:14px;
+    border-radius:14px;
+    background:#F6FBF8;
+    border:1px solid #CFE3D5;
+  }
+  .mobile-portal-member strong{display:block;color:var(--deep);font-size:1rem}
+  .mobile-portal-member small{display:block;color:var(--muted);font-size:.85rem;margin-top:2px}
+  .mobile-portal-member .hero-member-actions{
+    display:grid;
+    grid-template-columns:1fr auto;
+    gap:8px;
+  }
+  .mobile-portal-quick{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-wrap:wrap;
+    gap:4px 14px;
+    padding-top:9px;
+    border-top:1px solid #E7F0EA;
+  }
+  .mobile-portal-quick a{
+    color:var(--green);
+    font-weight:700;
+    font-size:.85rem;
+    text-decoration:none;
+    padding:6px 4px;
+  }
+  .mobile-portal-quick a:hover{text-decoration:underline}
+
+  body[data-page="home"] .nav{
+    flex-wrap:nowrap;
+    padding-inline:10px;
+    gap:7px;
+  }
+  body[data-page="home"] .brand{
+    min-width:0;
+    gap:7px;
+  }
+  body[data-page="home"] .brand span{
+    font-size:1rem;
+    white-space:nowrap;
+  }
+  body[data-page="home"] .home-nav-install{
+    margin-left:0;
+    padding:0 10px;
+    min-height:36px;
+    font-size:.8rem;
+  }
+  body[data-page="home"] .language-toggle{
+    min-height:36px;
+    padding:0 10px;
+    font-size:.8rem;
+  }
+}
+@media(max-width:460px){
+  body[data-page="home"] .home-sidebar-trigger{padding:0 9px;font-size:.82rem;min-height:36px;gap:5px}
+  body[data-page="home"] .brand img{width:30px;height:30px}
+  body[data-page="home"] .brand span{font-size:.94rem}
+  body[data-page="home"] .home-nav-install{width:36px;padding:0;justify-content:center}
+  body[data-page="home"] .home-nav-install span{display:none}
 }
 
