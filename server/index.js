@@ -24,6 +24,7 @@ import {
   findNearestPakistanCity, evaluateVpnSignals, analyzeLostFoundQuery
 } from "../cloudflare-workers/workspace-logic.js";
 import { toMs, unreadCount } from "../public/chat-receipts.js";
+import { fetchDailyOnlineWelcomePhotos } from "../public/welcome-feed.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -112,7 +113,7 @@ app.use((req, res, next) => {
     "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app",
     "script-src 'self' https://www.gstatic.com https://apis.google.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com",
+    "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com https://www.bing.com https://picsum.photos https://fastly.picsum.photos",
     "font-src 'self' data: https://fonts.gstatic.com",
     "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://firebasestorage.googleapis.com https://apis.google.com https://accounts.google.com https://www.gstatic.com https://*.cloudfunctions.net",
     "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com",
@@ -181,6 +182,18 @@ async function getProfileWithFallback(uid, idToken) {
   }
   return null;
 }
+
+app.get("/api/public/welcome-photos", async (_req, res) => {
+  try {
+    const payload = await fetchDailyOnlineWelcomePhotos();
+    res.setHeader("Cache-Control", "public, max-age=1800, stale-while-revalidate=3600");
+    res.json(payload);
+  } catch {
+    const fallback = await fetchDailyOnlineWelcomePhotos({ fetchImpl: null });
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(fallback);
+  }
+});
 
 app.get("/api/public/signup-bootstrap", async (_req, res) => {
   try {

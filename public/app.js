@@ -4,7 +4,14 @@ import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import * as A from "./auth.js";
 import { COUNTRY } from "./cities.js";
-import { WELCOME_PHOTOS, getDailyWelcomeIndex, getDailyWelcomePhoto, welcomeSrcset } from "./welcome-photos.js";
+import {
+  WELCOME_PHOTOS,
+  fallbackWelcomeScene,
+  getDailyWelcomeIndex,
+  getDailyWelcomePhoto,
+  loadDailyWelcomePhotos,
+  welcomeSrcset
+} from "./welcome-photos.js";
 import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
 import { renderSupportThreadList } from "./support-composer.js";
 import "./pwa.js";
@@ -570,10 +577,12 @@ function initDailyHeroShowcase() {
 
   let dailyIndex = getDailyWelcomeIndex();
   let activeIndex = dailyIndex;
+  let userNavigated = false;
+  let lastUtcKey = globalThis.WM_WELCOME?.getDateKey?.() || new Date().toISOString().slice(0, 10);
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const preloadedUrls = new Set();
 
-  const warmScene = item => {
+  const warmScene = (item, idx) => {
     if (!item) return Promise.resolve();
     const preferred = window.innerWidth <= 900 ? (item.src640 || item.src) : item.src;
     if (preloadedUrls.has(preferred)) return Promise.resolve();
@@ -581,7 +590,13 @@ function initDailyHeroShowcase() {
       const loader = new Image();
       loader.referrerPolicy = "no-referrer";
       loader.onload = () => { preloadedUrls.add(preferred); resolve(); };
-      loader.onerror = resolve;
+      loader.onerror = () => {
+        if (item.source && item.source !== "local-fallback") {
+          const fb = fallbackWelcomeScene(idx);
+          if (fb) preloadedUrls.add(window.innerWidth <= 900 ? (fb.src640 || fb.src) : fb.src);
+        }
+        resolve();
+      };
       loader.srcset = welcomeSrcset(item);
       loader.sizes = "(max-width: 900px) 94vw, 600px";
       loader.src = preferred;
@@ -598,7 +613,10 @@ function initDailyHeroShowcase() {
       dot.setAttribute("role", "tab");
       dot.setAttribute("aria-selected", idx === activeIndex ? "true" : "false");
       dot.setAttribute("aria-label", `Scene ${idx + 1}: ${photo.title}`);
-      dot.addEventListener("click", () => showScene(idx));
+      dot.addEventListener("click", () => {
+        userNavigated = true;
+        showScene(idx);
+      });
       dotsWrap.appendChild(dot);
     });
   };
@@ -606,6 +624,7 @@ function initDailyHeroShowcase() {
   let swapSeq = 0;
   let swapTimer = null;
   const applyTextAndImage = (idx, item) => {
+    if (!item) return;
     if (dotsWrap) {
       dotsWrap.querySelectorAll(".hero-slide-dot").forEach((dot, i) => {
         dot.setAttribute("aria-selected", i === idx ? "true" : "false");
@@ -618,18 +637,27 @@ function initDailyHeroShowcase() {
     }
     if (noteTitle) noteTitle.textContent = item.title;
     if (noteSubtitle) noteSubtitle.textContent = item.subtitle;
-    if (captionEl) captionEl.textContent = `Demo Spotlight: ${item.title} — ${item.subtitle}.`;
+    if (captionEl) captionEl.textContent = `Daily Spotlight: ${item.title} — ${item.subtitle}.`;
 
     const srcset = welcomeSrcset(item);
     const targetSrc = window.innerWidth <= 900 ? (item.src640 || item.src) : item.src;
-    if (img.dataset.sceneIdx !== String(idx)) {
+    const nextKey = `${idx}|${item.src}`;
+    if (img.dataset.sceneKey !== nextKey) {
       img.srcset = srcset;
       img.sizes = "(max-width: 900px) 94vw, 600px";
       img.src = targetSrc;
       img.alt = item.alt;
-      img.dataset.sceneIdx = String(idx);
+      img.dataset.sceneKey = nextKey;
     }
   };
+
+  img.addEventListener("error", () => {
+    const current = WELCOME_PHOTOS[activeIndex];
+    if (current && current.source !== "local-fallback") {
+      const fb = fallbackWelcomeScene(activeIndex);
+      if (fb) applyTextAndImage(activeIndex, fb);
+    }
+  });
 
   const showScene = (idx, immediate = false) => {
     activeIndex = ((idx % WELCOME_PHOTOS.length) + WELCOME_PHOTOS.length) % WELCOME_PHOTOS.length;
@@ -641,43 +669,69 @@ function initDailyHeroShowcase() {
       return;
     }
     clearTimeout(swapTimer);
-    warmScene(item).then(() => {
+    warmScene(item, activeIndex).then(() => {
       if (seq !== swapSeq) return;
+      const verifiedItem = WELCOME_PHOTOS[activeIndex];
       img.classList.add("is-fading");
       swapTimer = setTimeout(() => {
         if (seq !== swapSeq) return;
-        applyTextAndImage(activeIndex, item);
+        applyTextAndImage(activeIndex, verifiedItem);
         requestAnimationFrame(() => img.classList.remove("is-fading"));
       }, 140);
     });
   };
 
-  renderDots();
-  applyTextAndImage(activeIndex, WELCOME_PHOTOS[activeIndex]);
-
   const scheduleWarmRemaining = () => {
     const run = () => {
       WELCOME_PHOTOS.forEach((item, idx) => {
-        if (idx !== activeIndex) warmScene(item);
+        if (idx !== activeIndex) warmScene(item, idx);
       });
     };
     if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 1500 });
     else setTimeout(run, 350);
   };
+
+  renderDots();
+  applyTextAndImage(activeIndex, WELCOME_PHOTOS[activeIndex]);
+
   if (img.complete) scheduleWarmRemaining();
   else img.addEventListener("load", scheduleWarmRemaining, { once: true });
 
+  const hydrateOnlinePhotos = (force = false) => {
+    loadDailyWelcomePhotos({ force }).then(result => {
+      if (!result?.updated) return;
+      dailyIndex = getDailyWelcomeIndex();
+      if (!userNavigated) activeIndex = dailyIndex;
+      renderDots();
+      showScene(activeIndex, reducedMotion);
+      scheduleWarmRemaining();
+    });
+  };
+  hydrateOnlinePhotos(false);
+
   const syncIfNewDay = () => {
+    const nowUtcKey = new Date().toISOString().slice(0, 10);
+    if (nowUtcKey !== lastUtcKey) {
+      lastUtcKey = nowUtcKey;
+      hydrateOnlinePhotos(true);
+      return;
+    }
     const nextDaily = getDailyWelcomeIndex();
     if (nextDaily !== dailyIndex) {
       dailyIndex = nextDaily;
-      showScene(dailyIndex, true);
+      if (!userNavigated) showScene(dailyIndex, true);
     }
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) syncIfNewDay(); });
 
-  prevBtn?.addEventListener("click", () => showScene(activeIndex - 1));
-  nextBtn?.addEventListener("click", () => showScene(activeIndex + 1));
+  prevBtn?.addEventListener("click", () => {
+    userNavigated = true;
+    showScene(activeIndex - 1);
+  });
+  nextBtn?.addEventListener("click", () => {
+    userNavigated = true;
+    showScene(activeIndex + 1);
+  });
 
   if (!reducedMotion) {
     let paused = false;
@@ -695,19 +749,48 @@ function initDailyHeroShowcase() {
 function initDailyAuthPhoto() {
   const img = $("#authWelcomeImg");
   if (!img) return;
+  let currentIdx = getDailyWelcomeIndex();
   const apply = () => {
-    const daily = getDailyWelcomePhoto();
+    currentIdx = getDailyWelcomeIndex();
+    const daily = WELCOME_PHOTOS[currentIdx] || getDailyWelcomePhoto();
+    if (!daily) return;
     const titleEl = $("#authPhotoTitle");
     const subtitleEl = $("#authPhotoSubtitle");
-    img.srcset = welcomeSrcset(daily);
-    img.sizes = "(max-width: 900px) 100vw, 520px";
-    img.src = window.innerWidth <= 900 ? (daily.src640 || daily.src) : daily.src;
-    img.alt = daily.alt;
+    const key = `${currentIdx}|${daily.src}`;
+    if (img.dataset.sceneKey !== key) {
+      img.srcset = welcomeSrcset(daily);
+      img.sizes = "(max-width: 900px) 100vw, 520px";
+      img.src = window.innerWidth <= 900 ? (daily.src640 || daily.src) : daily.src;
+      img.alt = daily.alt;
+      img.dataset.sceneKey = key;
+    }
     if (titleEl) titleEl.textContent = daily.title;
     if (subtitleEl) subtitleEl.textContent = daily.subtitle;
   };
-  apply();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) apply(); });
+  img.addEventListener("error", () => {
+    const current = WELCOME_PHOTOS[currentIdx];
+    if (current && current.source !== "local-fallback") {
+      if (fallbackWelcomeScene(currentIdx)) apply();
+    }
+  });
+  const refresh = (force = false) => {
+    apply();
+    loadDailyWelcomePhotos({ force }).then(result => {
+      if (!result?.updated) return;
+      const idx = getDailyWelcomeIndex();
+      const target = WELCOME_PHOTOS[idx];
+      if (!target) return;
+      const loader = new Image();
+      loader.referrerPolicy = "no-referrer";
+      loader.onload = () => apply();
+      loader.onerror = () => { fallbackWelcomeScene(idx); apply(); };
+      loader.srcset = welcomeSrcset(target);
+      loader.sizes = "(max-width: 900px) 100vw, 520px";
+      loader.src = window.innerWidth <= 900 ? (target.src640 || target.src) : target.src;
+    });
+  };
+  refresh(false);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(false); });
 }
 
 function initScrollReveal() {

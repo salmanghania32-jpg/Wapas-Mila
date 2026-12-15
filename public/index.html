@@ -13,8 +13,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=31">
-<script src="welcome-init.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=32">
+<script src="welcome-init.js?v=4"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -126,17 +126,17 @@
 </script>
 </head>
 <body data-page="home">
-<div id="wmIntroCurtain" class="wm-intro-curtain" role="dialog" aria-modal="true" aria-labelledby="wmIntroTitle">
+<div id="wmIntroCurtain" class="wm-intro-curtain" role="dialog" aria-modal="true" aria-labelledby="wmIntroTitle" tabindex="-1">
   <canvas id="wmIntroCanvas" class="wm-intro-canvas" aria-hidden="true"></canvas>
   <div class="wm-intro-top">
     <span class="wm-intro-brand-mark"><img src="assets/logo.svg" alt="" width="28" height="28"><span>Wapas Mila</span></span>
-    <button id="wmIntroSkip" class="wm-intro-skip" type="button" aria-label="Skip welcome screen">Skip · 4s →</button>
+    <button id="wmIntroSkip" class="wm-intro-skip" type="button" aria-label="Skip welcome screen">Skip · 4s</button>
   </div>
   <div id="wmIntroStage" class="wm-intro-stage">
     <div class="wm-intro-medallion-wrap" title="Move cursor or touch to tilt 3D emblem">
       <div class="wm-intro-halo" aria-hidden="true"></div>
       <div id="wmIntroMedallion" class="wm-intro-medallion">
-        <img id="wmIntroCrestImg" src="assets/welcome/crest-3d.webp?v=2" referrerpolicy="no-referrer" width="768" height="768" alt="Wapas Mila sculpted emerald and brushed gold 3D return compass emblem" decoding="sync" fetchpriority="high">
+        <img id="wmIntroCrestImg" src="assets/welcome/crest-3d.webp?v=2" referrerpolicy="no-referrer" width="768" height="768" alt="Wapas Mila emerald and gold compass emblem" decoding="sync" fetchpriority="high">
         <div id="wmIntroCrestFallback" class="wm-intro-svg-fallback" hidden aria-hidden="true">
           <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="32" cy="32" r="26" stroke-opacity=".35"/>
@@ -148,7 +148,7 @@
     </div>
     <div class="wm-intro-copy">
       <span class="wm-intro-kicker">Pakistan’s Home of Honesty &amp; Care</span>
-      <p id="wmIntroGreeting" class="wm-intro-greeting">Dil Se Khush Amdeed · خوش آمدید</p>
+      <p id="wmIntroGreeting" class="wm-intro-greeting">Assalam-o-Alaikum · خوش آمدید</p>
       <h2 id="wmIntroTitle" class="wm-intro-title">Wapas Mila</h2>
       <p class="wm-intro-urdu ur" lang="ur">کسی کی کھوئی ہوئی امانت اور مسکراہٹ لوٹانا، سب سے خوبصورت نیکی ہے</p>
       <p class="wm-intro-sub">Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye. Every honest hand heals a heart.</p>
@@ -157,10 +157,10 @@
   <div class="wm-intro-foot">
     <button id="wmIntroEnter" class="wm-intro-enter" type="button">
       <span>Enter Wapas Mila</span>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
     </button>
     <div class="wm-intro-progress-track" aria-hidden="true"><span id="wmIntroProgress" class="wm-intro-progress-bar"></span></div>
-    <p class="wm-intro-hint">Tilt 3D emblem or tap Enter · Opening homepage automatically in 4s</p>
+    <p class="wm-intro-hint">Trusted Lost &amp; Found Community · Pakistan</p>
   </div>
 </div>
 <div id="configBanner" class="config-banner" hidden></div>
@@ -560,9 +560,9 @@
     </footer>
   </div>
 </div>
-<script src="welcome-intro.js?v=4" defer></script>
+<script src="welcome-intro.js?v=5" defer></script>
 <script src="site.js?v=7" defer></script>
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

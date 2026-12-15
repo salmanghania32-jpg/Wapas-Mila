@@ -36,6 +36,7 @@ import {
   shouldAttempt
 } from "./workspace-logic.js";
 import { unreadCount } from "../public/chat-receipts.js";
+import { fetchDailyOnlineWelcomePhotos } from "../public/welcome-feed.js";
 
 const CATEGORIES = ["Mobile", "Wallet", "ID Card", "Keys", "Bag", "Laptop", "Watch", "Jewellery", "Documents", "Pets", "Other"];
 const POST_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -4207,6 +4208,16 @@ register("POST", "/api/ai/assist", "public", async ({ body, db }) => {
   }
 });
 
+register("GET", "/api/public/welcome-photos", "public", async () => {
+  try {
+    const payload = await fetchDailyOnlineWelcomePhotos();
+    return json(payload, 200, { "Cache-Control": "public, max-age=1800, stale-while-revalidate=3600" });
+  } catch {
+    const fallback = await fetchDailyOnlineWelcomePhotos({ fetchImpl: null });
+    return json(fallback, 200, { "Cache-Control": "public, max-age=300" });
+  }
+});
+
 const adapterCache = new WeakMap();
 
 function getAdapter(env) {
@@ -4233,7 +4244,7 @@ function responseHeaders(response, origin, allowedOrigins) {
     "form-action 'self'",
     "script-src 'self' https://www.gstatic.com https://apis.google.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com",
+    "img-src 'self' data: blob: https://*.googleusercontent.com https://firebasestorage.googleapis.com https://www.bing.com https://picsum.photos https://fastly.picsum.photos",
     "font-src 'self' data: https://fonts.gstatic.com",
     "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://firebasestorage.googleapis.com",
     "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
