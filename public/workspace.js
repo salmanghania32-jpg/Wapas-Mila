@@ -82,7 +82,7 @@ function revealWorkspaceNow() {
   if (!curtain) return;
   curtain.classList.add("is-leaving");
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  window.setTimeout(() => { curtain.hidden = true; }, reduced ? 10 : 420);
+  window.setTimeout(() => { curtain.hidden = true; }, reduced ? 10 : 250);
   if (initialUrlParams.get("welcome") === "1") {
     try {
       const nextUrl = new URL(location.href);
@@ -102,18 +102,7 @@ function consumeWorkspaceLogoCycle() {
     setSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY, WS_LOGO_SKIPS);
     return true;
   }
-  let raw = getSafeStored(localStorage, WS_LOGO_CYCLE_KEY) || getSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY);
-  if (raw !== "") {
-    const rem = Number.parseInt(raw, 10);
-    if (Number.isFinite(rem) && rem > 0) {
-      setSafeStored(localStorage, WS_LOGO_CYCLE_KEY, rem - 1);
-      setSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY, rem - 1);
-      return false;
-    }
-  }
-  setSafeStored(localStorage, WS_LOGO_CYCLE_KEY, WS_LOGO_SKIPS);
-  setSafeStored(sessionStorage, WS_LOGO_CYCLE_KEY, WS_LOGO_SKIPS);
-  return true;
+  return false;
 }
 
 function completeOpeningCurtain() {
@@ -134,7 +123,7 @@ function completeOpeningCurtain() {
   if (skipBtn) skipBtn.hidden = false;
   setSafeStored(sessionStorage, "wm_just_joined", null);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  openingState.autoTimer = window.setTimeout(revealWorkspaceNow, reduced ? 800 : (isNewWelcome ? 2000 : 1600));
+  openingState.autoTimer = window.setTimeout(revealWorkspaceNow, reduced ? 300 : 950);
 }
 
 function showOpeningError(message) {
@@ -198,11 +187,11 @@ const SECTIONS = {
   profile: ["My Profile", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0"],
   help: ["Help & Support", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01"]
 };
-const NAV_GROUPS = [
-  ["Main", ["dashboard", "allposts", "ai", "messages", "posts", "community"]],
-  ["Activity", ["notifications", "rewards", "returned"]],
-  ["Preferences", ["account", "help"]]
-];
+const PRIMARY_NAV = ["dashboard", "allposts", "ai", "messages", "posts", "rewards"];
+const SETTINGS_NAV = ["account", "profile", "notifications", "returned", "community", "help"];
+const SETTINGS_LABELS = {
+  account: "Profile & Preferences"
+};
 const BROWSE = { explore: "", lost: "LOST", found: "FOUND" };
 
 let user = null, profile = null, dash = null, currentSection = "";
@@ -903,32 +892,79 @@ function buildMemberPostCard(post) {
 }
 
 // ---------- navigation ----------
+function navSvg(pathData) {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  shape.setAttribute("d", pathData);
+  icon.append(shape);
+  return icon;
+}
+
+function setSettingsNavOpen(open) {
+  const btn = $("#settingsToggleBtn");
+  const sub = $("#settingsSubNav");
+  if (!btn || !sub) return;
+  const next = Boolean(open);
+  sub.hidden = !next;
+  btn.setAttribute("aria-expanded", String(next));
+  btn.classList.toggle("is-open", next);
+}
+
 function buildNav() {
   const nav = $("#nav");
   nav.replaceChildren();
-  for (const [groupLabel, keys] of NAV_GROUPS) {
-    nav.append(el("span", { class: "ws-nav-label", text: groupLabel }));
-    for (const key of keys) {
-      const entry = SECTIONS[key];
-      if (!entry) continue;
-      const [label, path] = entry;
-      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      icon.setAttribute("viewBox", "0 0 24 24");
-      icon.setAttribute("aria-hidden", "true");
-      const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      shape.setAttribute("d", path);
-      icon.append(shape);
-      const link = el("a", { href: `#${key}`, "data-key": key }, icon, el("span", { text: label }));
-      if (key === "messages" || key === "notifications") link.append(el("span", { class: "ws-pill", id: `pill-${key}`, hidden: true, text: "0" }));
-      else if (key === "allposts") link.append(el("span", { class: "ws-pill ws-pill-soft", id: "pill-allposts", hidden: true, text: "0" }));
-      nav.append(link);
-    }
+  nav.append(el("span", { class: "ws-nav-label", text: "Workspace" }));
+  for (const key of PRIMARY_NAV) {
+    const entry = SECTIONS[key];
+    if (!entry) continue;
+    const [label, path] = entry;
+    const link = el("a", { href: `#${key}`, "data-key": key }, navSvg(path), el("span", { text: label }));
+    if (key === "messages") link.append(el("span", { class: "ws-pill", id: "pill-messages", hidden: true, text: "0" }));
+    else if (key === "allposts") link.append(el("span", { class: "ws-pill ws-pill-soft", id: "pill-allposts", hidden: true, text: "0" }));
+    nav.append(link);
   }
+
+  nav.append(el("span", { class: "ws-nav-label", text: "Preferences" }));
+  const chevron = navSvg("m6 9 6 6 6-6");
+  chevron.classList.add("ws-settings-chevron");
+  const settingsBtn = el("button", {
+    class: "ws-settings-toggle",
+    id: "settingsToggleBtn",
+    type: "button",
+    "aria-expanded": "false",
+    "aria-controls": "settingsSubNav",
+    onclick: () => {
+      const sub = $("#settingsSubNav");
+      setSettingsNavOpen(sub ? sub.hidden : true);
+    }
+  },
+    navSvg(SECTIONS.account[1]),
+    el("span", { text: "Settings" }),
+    el("span", { class: "ws-pill", id: "pill-settings", hidden: true, text: "0" }),
+    chevron);
+
+  const subWrap = el("div", { class: "ws-settings-sub", id: "settingsSubNav", hidden: true });
+  for (const key of SETTINGS_NAV) {
+    const entry = SECTIONS[key];
+    if (!entry) continue;
+    const [defaultLabel, path] = entry;
+    const label = SETTINGS_LABELS[key] || defaultLabel;
+    const link = el("a", { href: `#${key}`, "data-key": key }, navSvg(path), el("span", { text: label }));
+    if (key === "notifications") {
+      link.append(el("span", { class: "ws-pill", id: "pill-notifications", hidden: true, text: "0" }));
+    }
+    subWrap.append(link);
+  }
+
+  nav.append(el("div", { class: "ws-nav-settings" }, settingsBtn, subWrap));
+
   const out = el("button", { class: "ws-logout", type: "button", onclick: async () => {
     if (isPreview) { location.href = "index.html"; return; }
     await A.logout(); location.href = "login.html";
   } },
-    (() => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"); s.append(p); return s; })(),
+    navSvg("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"),
     el("span", { text: isPreview ? "Exit Preview" : "Logout" }));
   nav.append(out);
 }
@@ -947,6 +983,18 @@ function setPill(id, count) {
       mob.textContent = value;
     }
   }
+  if (id === "pill-notifications") {
+    const settingsPill = $("#pill-settings");
+    if (settingsPill) {
+      settingsPill.hidden = !count;
+      settingsPill.textContent = value;
+    }
+    const hubCount = $("#hubNotifCount");
+    if (hubCount) {
+      hubCount.hidden = !count;
+      hubCount.textContent = value;
+    }
+  }
 }
 
 function route() {
@@ -958,19 +1006,20 @@ function show(key) {
   currentSection = key;
   const domKey = key === "ai" ? "dashboard" : (BROWSE[key] !== undefined ? "explore" : key);
   document.querySelectorAll(".ws-section").forEach(section => { section.hidden = section.id !== `sec-${domKey}`; });
-  const navActiveKey = (key === "explore" || key === "lost" || key === "found")
-    ? "allposts"
-    : (key === "profile" ? "account" : key);
+  const navActiveKey = (key === "explore" || key === "lost" || key === "found") ? "allposts" : key;
+  const inSettings = SETTINGS_NAV.includes(navActiveKey);
   document.querySelectorAll("#nav a").forEach(link => {
     if (link.dataset.key === navActiveKey) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
+  $("#settingsToggleBtn")?.classList.toggle("has-active", inSettings);
+  if (inSettings) setSettingsNavOpen(true);
   document.querySelectorAll("#wsMobileNav a").forEach(link => {
     const targetKey = link.dataset.key;
     const isMatch = targetKey === key
       || (targetKey === "dashboard" && key === "ai")
       || (targetKey === "allposts" && (key === "explore" || key === "lost" || key === "found"))
-      || (targetKey === "account" && key === "profile");
+      || (targetKey === "account" && inSettings);
     if (isMatch) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   });
   $("#ws").classList.remove("open");
@@ -2719,10 +2768,14 @@ window.addEventListener("wm:support-sent", () => {
 
 async function start() {
   setOpeningStep(1, "Verifying your approved profile...");
-  const hint = isPreview ? null : A.peekProfileHint(user.uid);
-  const canPrefetchDash = isPreview || (hint?.status === "APPROVED" && user.emailVerified);
-  const dashPrefetch = canPrefetchDash ? loadDashboard() : null;
-  const stored = isPreview ? { status: "APPROVED", ...previewData.profile } : await A.getProfile(user.uid);
+  const canPrefetchDash = isPreview || Boolean(user?.emailVerified);
+  let prefetchError = null;
+  const dashPrefetch = canPrefetchDash
+    ? loadDashboard().catch(err => { prefetchError = err; return null; })
+    : null;
+  const stored = isPreview
+    ? { status: "APPROVED", ...previewData.profile }
+    : (A.peekProfileHint(user.uid) || await A.getProfile(user.uid));
   if (!stored) { location.href = "signup.html?complete=1"; return; }
   if (stored.status === "PENDING" || stored.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }
@@ -2731,6 +2784,25 @@ async function start() {
   setSafeStored(localStorage, "wm_user_first_name", stored.fullName || "");
   setOpeningGreetingName(stored.fullName || "");
   setOpeningStep(2, "Syncing your city feed, chats & matches...");
+  if (dashPrefetch) {
+    await dashPrefetch;
+    if (!dash) {
+      if (prefetchError) throw prefetchError;
+      await loadDashboard();
+    }
+  } else {
+    await loadDashboard();
+  }
+  buildNav();
+  syncProfileChrome();
+  const waWrap = $("#wsWhatsappWrap");
+  const waBtn = $("#wsWhatsappBtn");
+  if (waWrap && waBtn) {
+    const text = `Assalam-o-Alaikum Salman Ghani, I am ${dash.profile.fullName || "Member"} (${user.email || ""}) from Wapas Mila.`;
+    waBtn.href = `https://wa.me/923017088369?text=${encodeURIComponent(text)}`;
+    waBtn.textContent = "WhatsApp Direct (+923017088369)";
+    waWrap.hidden = false;
+  }
   if (!isPreview) {
     initLocationVpnGuard({
       requireLocation: true,
@@ -2743,19 +2815,12 @@ async function start() {
       }
     }).catch(() => {});
   }
-  await (dashPrefetch || loadDashboard());
-  buildNav();
-  syncProfileChrome();
-  const waWrap = $("#wsWhatsappWrap");
-  const waBtn = $("#wsWhatsappBtn");
-  if (waWrap && waBtn) {
-    const text = `Assalam-o-Alaikum Salman Ghani, I am ${dash.profile.fullName || "Member"} (${user.email || ""}) from Wapas Mila.`;
-    waBtn.href = `https://wa.me/923017088369?text=${encodeURIComponent(text)}`;
-    waBtn.textContent = "WhatsApp Direct (+923017088369)";
-    waWrap.hidden = false;
-  }
   startNotifications();
-  initWorkspaceAiAssistant();
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => initWorkspaceAiAssistant());
+  } else {
+    initWorkspaceAiAssistant();
+  }
   $("#wsFirstWelcomeDismiss")?.addEventListener("click", () => {
     setSafeStored(localStorage, "wm_first_welcome_pending", null);
     setSafeStored(sessionStorage, "wm_just_joined", null);

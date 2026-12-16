@@ -160,9 +160,14 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
   function renderEmailHeaderAndStats() {
     const banner = $("#emailConfigBanner");
     const retryAllBtn = $("#emailRetryAllBtn");
+    const testBtn = $("#emailTestBtn");
     const configured = Boolean(emailConfigCache?.configured);
     const missing = Array.isArray(emailConfigCache?.missing) ? emailConfigCache.missing : [];
     const attentionCount = emailDeliveriesCache.filter(d => !["SENT", "HANDLED_MANUALLY"].includes(d.status)).length;
+
+    if (testBtn) {
+      testBtn.hidden = !configured;
+    }
 
     if (retryAllBtn) {
       retryAllBtn.hidden = !configured || attentionCount === 0;
@@ -179,19 +184,22 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       banner.hidden = false;
       banner.className = `admin-email-banner ${configured ? "is-ok" : "is-setup"}`;
       if (configured) {
+        const sourceTag = emailConfigCache?.providerSource ? ` via ${emailConfigCache.providerSource}` : "";
+        const senderNote = emailConfigCache?.fromAddress ? ` Sender: ${emailConfigCache.fromAddress}.` : "";
         const domainNote = emailConfigCache?.siteUrl ? ` Active domain: ${emailConfigCache.siteUrl}.` : "";
         banner.replaceChildren(
           h("div", { class: "admin-email-banner-copy" },
-            h("strong", {}, `Automated Email Delivery Active (${emailConfigCache.provider || "Configured"})`),
-            h("p", {}, `Approved accounts automatically receive an email notification along with their instant in-app approval alert.${domainNote}`))
+            h("strong", {}, `Automated Email Delivery Active (${emailConfigCache.provider || "Configured"}${sourceTag})`),
+            h("p", {}, `Approved accounts automatically receive an email notification along with their instant in-app approval alert.${senderNote}${domainNote}`))
         );
       } else {
         const missingList = missing.length ? missing.join(", ") : "EMAIL_SMTP_URL or EMAIL_API_KEY, EMAIL_FROM, PUBLIC_SITE_URL";
+        const runtimeLabel = emailConfigCache?.runtime ? ` (${emailConfigCache.runtime})` : "";
         banner.replaceChildren(
           h("div", { class: "admin-email-banner-copy" },
-            h("strong", {}, "Automated Email Setup Pending (In-App Approval Alerts Are Active)"),
-            h("p", {}, "Members already receive instant in-app approval notifications and can log in immediately. To also send automated emails from this server, set in your runtime secrets: ", h("code", {}, missingList), "."),
-            h("p", { class: "hint", style: "margin:4px 0 0" }, "On Cloudflare, save ", h("code", {}, "EMAIL_API_KEY"), " as a Secret on the ", h("strong", {}, "wapas-mila Worker"), " (Workers & Pages -> wapas-mila -> Settings -> Variables and Secrets), not only in Pages, then redeploy. Until active here, notify members using 'Email App', 'Copy Text', or 'Mark Handled' below."))
+            h("strong", {}, `Automated Email Setup Pending${runtimeLabel} — In-App Approval Alerts Are Active`),
+            h("p", {}, "Members already receive instant in-app approval notifications and can log in immediately. The live backend does not yet see: ", h("code", {}, missingList), "."),
+            h("p", { class: "hint", style: "margin:4px 0 0" }, "On Cloudflare, save ", h("code", {}, "EMAIL_API_KEY"), " (or ", h("code", {}, "RESEND_API_KEY"), ") as a Production Secret on the ", h("strong", {}, "wapas-mila Worker"), " (Workers & Pages -> wapas-mila -> Settings -> Variables and Secrets), not only in Pages, then redeploy. Also verify ", h("code", {}, "wapasmila.store"), " in Resend for ", h("code", {}, "noreply@wapasmila.store"), ". Until active here, use 'Email App', 'Copy Text', or 'Mark Handled' below."))
         );
       }
     }
@@ -253,15 +261,20 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
             const restore = setBusy(retryBtn, "Sending...");
             try {
               const result = await api(`/email-deliveries/${delivery.id}/retry`, "POST");
+              if (result.emailConfig) emailConfigCache = result.emailConfig;
               delivery.status = result.status || delivery.status;
               if (typeof result.attempts === "number") delivery.attempts = result.attempts;
               if (result.status === "SENT") {
                 delivery.sentAt = Date.now();
+                delivery.lastError = "";
                 toast("Approval email sent successfully.");
-              } else if (result.status === "NOT_CONFIGURED") {
-                toast("Automated email provider is still not configured on the server.", true);
               } else {
-                toast(`Email status: ${result.status}`, true);
+                delivery.lastError = result.lastError || delivery.lastError || "";
+                if (result.status === "NOT_CONFIGURED") {
+                  toast("Automated email provider is still not configured on the server.", true);
+                } else {
+                  toast(friendlyEmailError(delivery) || `Email status: ${result.status}`, true);
+                }
               }
               renderEmailHeaderAndStats();
               renderEmailTable();
@@ -333,6 +346,18 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         toast(error.message, true);
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "Refresh"; }
+      }
+    });
+    $("#emailTestBtn")?.addEventListener("click", async () => {
+      const btn = $("#emailTestBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Testing..."; }
+      try {
+        const result = await api("/email-deliveries/test", "POST");
+        toast(`Test email sent to ${result.to || "admin email"}.`);
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Send Test Email"; }
       }
     });
     $("#emailRetryAllBtn")?.addEventListener("click", async () => {

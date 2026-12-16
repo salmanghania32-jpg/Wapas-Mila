@@ -31,8 +31,8 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 94);
-  assert.equal(apiRouteInventory.length, 93);
+  assert.equal(body.migratedRoutes.length, 95);
+  assert.equal(apiRouteInventory.length, 94);
   assert.ok(body.migratedRoutes.includes("GET /api/admin/settings"));
   assert.ok(body.migratedRoutes.includes("POST /api/admin/cities/all-pakistan"));
   assert.ok(body.migratedRoutes.includes("GET /api/public/welcome-photos"));
@@ -187,5 +187,16 @@ test("Worker /api/notification-capabilities and /api/health reflect EMAIL_API_KE
   const health = await healthRes.json();
   assert.equal(health.emailConfigured, true);
   assert.equal(health.emailFromConfigured, true);
+  assert.equal(health.emailProviderSource, "EMAIL_API_KEY");
   assert.equal(health.publicSiteUrl, "https://wapasmila.store");
+
+  const aliasEnv = {
+    FIREBASE_PROJECT_ID: "wapas-mila",
+    RESEND_API_KEY: "Bearer re_alias_placeholder",
+    EMAIL_FROM: "Wapas Mila <noreply@wapasmila.store>",
+    PUBLIC_SITE_URL: "https://wapasmila.store"
+  };
+  const aliasHealth = await (await handleRequest(new Request("https://worker.local/api/health"), aliasEnv)).json();
+  assert.equal(aliasHealth.emailConfigured, true);
+  assert.equal(aliasHealth.emailProviderSource, "RESEND_API_KEY");
 });

@@ -1425,7 +1425,7 @@ register("DELETE", "/api/saved-searches/:id", "member", async ({ params, member,
 });
 
 register("GET", "/api/notification-capabilities", "public", async ({ env }) => {
-  const emailAlerts = Boolean(String(env.EMAIL_API_KEY || "").trim() && String(env.EMAIL_FROM || "").trim());
+  const emailAlerts = Boolean(resolveEmailApiKey(env).apiKey && resolveEmailFrom(env));
   return json({ ok: true, emailAlerts, pushAlerts: Boolean(env.FIREBASE_PROJECT_ID) });
 });
 
@@ -2347,17 +2347,54 @@ async function isBlockedBetween(db, firstUid, secondUid) {
 // concurrent calls can never both send. A SENT delivery is never sent again.
 // ---------------------------------------------------------------------------
 const DEFAULT_PUBLIC_SITE_URL = "https://wapasmila.store";
+const EMAIL_KEY_CANDIDATES = ["EMAIL_API_KEY", "RESEND_API_KEY", "RESEND_KEY", "MAIL_API_KEY", "EMAIL_KEY"];
+
+function cleanSecretEnvValue(raw) {
+  let value = String(raw ?? "").trim();
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  if (/^bearer\s+/i.test(value)) {
+    value = value.replace(/^bearer\s+/i, "").trim();
+  }
+  return value;
+}
+
+function resolveEmailApiKey(env = {}) {
+  for (const name of EMAIL_KEY_CANDIDATES) {
+    const cleaned = cleanSecretEnvValue(env?.[name]);
+    if (cleaned) return { apiKey: cleaned, source: name };
+  }
+  return { apiKey: "", source: "" };
+}
+
+function resolveEmailFrom(env = {}) {
+  for (const name of ["EMAIL_FROM", "MAIL_FROM", "RESEND_FROM"]) {
+    let value = String(env?.[name] ?? "").trim();
+    if (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+    ) {
+      value = value.slice(1, -1).trim();
+    }
+    if (value) return value;
+  }
+  return "";
+}
 
 async function sendEmail(db, env, message) {
-  const apiKey = String(env.EMAIL_API_KEY || "").trim();
-  const from = String(env.EMAIL_FROM || "").trim();
+  const { apiKey } = resolveEmailApiKey(env);
+  const from = resolveEmailFrom(env);
   if (!apiKey || !from) return { ok: false, code: "NOT_CONFIGURED", retryable: true };
   const doFetch = typeof db.fetch === "function"
     ? (...args) => db.fetch(...args)
     : (...args) => globalThis.fetch(...args);
   let response;
   try {
-    response = await doFetch(String(env.EMAIL_API_URL || "https://api.resend.com/emails"), {
+    response = await doFetch(cleanSecretEnvValue(env.EMAIL_API_URL) || "https://api.resend.com/emails", {
       method: "POST",
       headers: {
         authorization: `Bearer ${apiKey}`,
@@ -2406,8 +2443,10 @@ function resolveSiteUrlWorker(env, request, fallback = "") {
 }
 
 function getEmailConfigStatusWorker(env, request) {
-  const hasApiKey = Boolean(String(env.EMAIL_API_KEY || "").trim());
-  const hasFrom = Boolean(String(env.EMAIL_FROM || "").trim());
+  const keyInfo = resolveEmailApiKey(env);
+  const fromAddress = resolveEmailFrom(env);
+  const hasApiKey = Boolean(keyInfo.apiKey);
+  const hasFrom = Boolean(fromAddress);
   const resolvedSite = resolveSiteUrlWorker(env, request);
   const hasSiteUrl = Boolean(resolvedSite);
   const missing = [];
@@ -2417,6 +2456,9 @@ function getEmailConfigStatusWorker(env, request) {
   return {
     configured: Boolean(hasApiKey && hasFrom && hasSiteUrl),
     provider: hasApiKey ? "RESEND" : "NONE",
+    runtime: "cloudflare-workers",
+    providerSource: keyInfo.source,
+    fromAddress,
     hasProvider: hasApiKey,
     hasFrom,
     hasSiteUrl,
@@ -2476,7 +2518,7 @@ async function deliverEmail(db, env, deliveryId, { force = false, siteUrlOverrid
       providerMessageId: outcome.providerMessageId || "", lastError: FirestoreFieldValue.delete(),
       leaseUntil: FirestoreFieldValue.delete(), nextRetryAt: FirestoreFieldValue.delete(), updatedAt: finishedAt
     });
-    return { status: "SENT", attempts: previousAttempts + 1 };
+    return { status: "SENT", attempts: previousAttempts + 1, lastError: "" };
   }
   if (outcome.code === "NOT_CONFIGURED") {
     // Not a real attempt: nothing was sent. The sweep retries once the provider is configured.
@@ -2485,20 +2527,21 @@ async function deliverEmail(db, env, deliveryId, { force = false, siteUrlOverrid
       leaseUntil: FirestoreFieldValue.delete(),
       nextRetryAt: FirestoreTimestamp.fromMillis(finishedAt.toMillis() + 15 * 60_000), updatedAt: finishedAt
     });
-    return { status: "NOT_CONFIGURED", attempts: previousAttempts };
+    return { status: "NOT_CONFIGURED", attempts: previousAttempts, lastError: "NOT_CONFIGURED" };
   }
   const attempts = previousAttempts + 1;
   const giveUp = !outcome.retryable || attempts >= EMAIL_MAX_ATTEMPTS;
   const status = giveUp ? "FAILED_PERMANENT" : "FAILED";
+  const lastError = String(outcome.code).slice(0, 40);
   await db.updateDocument(path, {
-    status, attempts, lastError: String(outcome.code).slice(0, 40), lastAttemptAt: finishedAt,
+    status, attempts, lastError, lastAttemptAt: finishedAt,
     leaseUntil: FirestoreFieldValue.delete(),
     ...(giveUp
       ? { nextRetryAt: FirestoreFieldValue.delete() }
       : { nextRetryAt: FirestoreTimestamp.fromMillis(finishedAt.toMillis() + retryDelayMs(attempts)) }),
     updatedAt: finishedAt
   });
-  return { status, attempts };
+  return { status, attempts, lastError };
 }
 
 async function queueApprovalEmail(db, env, uid, user, siteUrlOverride = "") {
@@ -2846,11 +2889,52 @@ register("POST", "/api/admin/email-deliveries/:id/retry", "admin", async ({ requ
     const emailConfig = getEmailConfigStatusWorker(env, request);
     const outcome = await deliverEmail(db, env, params.id, { force: true, siteUrlOverride: resolveSiteUrlWorker(env, request) });
     if (outcome.skipped === "MISSING") return apiError("Delivery not found.", 404);
-    await writeLog(db, admin, "EMAIL_RETRY", "email_delivery", params.id, `result ${outcome.status}`);
+    await writeLog(db, admin, "EMAIL_RETRY", "email_delivery", params.id, `result ${outcome.status}${outcome.lastError ? ` (${outcome.lastError})` : ""}`);
     return json({ ok: true, ...outcome, emailConfig });
   } catch (error) {
     cleanError(error, "Admin e-mail retry");
     return apiError("Could not retry this e-mail.");
+  }
+});
+
+register("POST", "/api/admin/email-deliveries/test", "admin", async ({ request, admin, db, env }) => {
+  try {
+    const emailConfig = getEmailConfigStatusWorker(env, request);
+    if (!emailConfig.configured) {
+      return json({
+        error: `Automated email sending is not configured yet (missing: ${emailConfig.missing.join(", ")}).`,
+        emailConfig
+      }, 400);
+    }
+    const targetEmail = String(admin.email || env.OWNER_EMAIL || "").trim();
+    if (!EMAIL_SHAPE.test(targetEmail)) {
+      return apiError("No valid admin email address is available for the test.", 400);
+    }
+    const siteUrl = resolveSiteUrlWorker(env, request);
+    const outcome = await sendEmail(db, env, {
+      idempotencyKey: `admin_test_${admin.uid}_${Date.now()}`,
+      to: targetEmail,
+      subject: "Wapas Mila Automated Email Test",
+      text: `Assalam-o-Alaikum,\n\nYour Wapas Mila email configuration is active and working.\nSender: ${emailConfig.fromAddress}\nSite: ${siteUrl}\nRuntime: cloudflare-workers`,
+      html: `<p>Assalam-o-Alaikum,</p><p>Your <strong>Wapas Mila</strong> automated email configuration is active and working.</p><p>Sender: <code>${escapeHtmlText(emailConfig.fromAddress)}</code><br>Site: ${escapeHtmlText(siteUrl)}</p>`
+    });
+    if (!outcome.ok) {
+      const code = outcome.code || "ERROR";
+      const message = code === "HTTP_401"
+        ? "Email provider rejected your API key (HTTP 401). Check EMAIL_API_KEY / RESEND_API_KEY in Cloudflare Worker Secrets."
+        : code === "HTTP_403"
+          ? "Email provider rejected the sender domain or key (HTTP 403). Verify wapasmila.store in Resend."
+          : code === "HTTP_422"
+            ? "Email provider rejected the sender or recipient format (HTTP 422)."
+            : `Test email failed (${code}).`;
+      await writeLog(db, admin, "EMAIL_TEST_FAILED", "email_delivery", targetEmail, code);
+      return json({ error: message, code, emailConfig }, 400);
+    }
+    await writeLog(db, admin, "EMAIL_TEST_SENT", "email_delivery", targetEmail, `id ${outcome.providerMessageId || "ok"}`);
+    return json({ ok: true, to: targetEmail, providerMessageId: outcome.providerMessageId || "", emailConfig });
+  } catch (error) {
+    cleanError(error, "Admin e-mail test");
+    return apiError("Could not send the test e-mail.");
   }
 });
 
@@ -3953,7 +4037,7 @@ register("POST", "/api/contact", "auth", async ({ authUser, body, db, env }) => 
     };
     const id = await db.addDocument(CONTACT_COLLECTION, record);
     let emailSent = false;
-    if (String(env.EMAIL_API_KEY || "").trim() && String(env.EMAIL_FROM || "").trim()) {
+    if (resolveEmailApiKey(env).apiKey && resolveEmailFrom(env)) {
       const outcome = await sendEmail(db, env, {
         idempotencyKey: `contact_${id}`,
         to: recipientEmail,
@@ -4010,7 +4094,7 @@ register("POST", "/api/public/contact", "public", async ({ body, db, env }) => {
     };
     const id = await db.addDocument(CONTACT_COLLECTION, record);
     let emailSent = false;
-    if (String(env.EMAIL_API_KEY || "").trim() && String(env.EMAIL_FROM || "").trim()) {
+    if (resolveEmailApiKey(env).apiKey && resolveEmailFrom(env)) {
       const outcome = await sendEmail(db, env, {
         idempotencyKey: `contact_${id}`,
         to: recipientEmail,
@@ -4217,7 +4301,7 @@ register("POST", "/api/admin/contact-messages/:id/reply", "admin", async ({ para
         message: reply, read: false, createdAt: now
       });
     }
-    if (msg.senderEmail && String(env.EMAIL_API_KEY || "").trim() && String(env.EMAIL_FROM || "").trim()) {
+    if (msg.senderEmail && resolveEmailApiKey(env).apiKey && resolveEmailFrom(env)) {
       sendEmail(db, env, {
         idempotencyKey: `contact_reply_${params.id}_${Date.now()}`,
         to: msg.senderEmail,
@@ -4645,8 +4729,10 @@ export async function handleRequest(request, env = {}, options = {}) {
     const hasPair = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
     const hasCode = Boolean(env.ADMIN_CODE_HASH);
     const hasService = Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON || env.FIREBASE_CLIENT_EMAIL || env.FIRESTORE_EMULATOR_HOST);
-    const emailFromConfigured = Boolean(String(env.EMAIL_FROM || "").trim());
-    const emailConfigured = Boolean(String(env.EMAIL_API_KEY || "").trim() && emailFromConfigured);
+    const emailFromValue = resolveEmailFrom(env);
+    const emailFromConfigured = Boolean(emailFromValue);
+    const emailKeyInfo = resolveEmailApiKey(env);
+    const emailConfigured = Boolean(emailKeyInfo.apiKey && emailFromConfigured);
     return applyHeaders(json({
       ok: true,
       provinces: PROVINCES.length,
@@ -4659,6 +4745,7 @@ export async function handleRequest(request, env = {}, options = {}) {
       adminUnlockReady: hasOwner && hasService,
       emailConfigured,
       emailFromConfigured,
+      emailProviderSource: emailKeyInfo.source,
       publicSiteUrl: resolveSiteUrlWorker(env, request),
       migratedRoutes: apiRoutes.map(route => `${route.method} ${route.path}`).concat("GET /api/health")
     }), request, env);

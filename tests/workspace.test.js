@@ -529,6 +529,26 @@ test("only the Admin can list or retry e-mail deliveries", async () => {
   assert.equal((await runEmailRetrySweep(unconfigured.env, { adapter: unconfigured.db })).attempted, 0);
 });
 
+test("RESEND_API_KEY alias, Bearer/quote normalization, test email, and retry lastError work cleanly", async () => {
+  const world = buildWorld({ emailConfigured: false });
+  world.env.RESEND_API_KEY = '  "Bearer re_alias_test_key"  ';
+  world.env.EMAIL_FROM = "Wapas Mila <noreply@wapasmila.store>";
+
+  assert.equal((await call(world, "POST", "/api/admin/email-deliveries/test", "owner")).status, 403);
+  const testOk = await call(world, "POST", "/api/admin/email-deliveries/test", "admin");
+  assert.equal(testOk.status, 200);
+  assert.equal(testOk.body.emailConfig.configured, true);
+  assert.equal(testOk.body.emailConfig.providerSource, "RESEND_API_KEY");
+  assert.equal(world.db.fetchCalls[0].init.headers.authorization, "Bearer re_alias_test_key");
+
+  world.db.emailBehaviour = () => ({ status: 403, body: {} });
+  await call(world, "POST", "/api/admin/users/u-pending/approve", "admin");
+  const retryRes = await call(world, "POST", "/api/admin/email-deliveries/approval_u-pending/retry", "admin");
+  assert.equal(retryRes.status, 200);
+  assert.equal(retryRes.body.status, "FAILED_PERMANENT");
+  assert.equal(retryRes.body.lastError, "HTTP_403");
+});
+
 // ===========================================================================
 // 5. Returned items
 // ===========================================================================

@@ -59,9 +59,48 @@ if (String(process.env.RATE_LIMIT_HMAC_KEY || "").length < 32) {
   console.warn("INFO: RATE_LIMIT_HMAC_KEY not configured (min 32 chars); using ephemeral in-memory rate-limit key.");
 }
 const DEFAULT_PUBLIC_SITE_URL = "https://wapasmila.store";
-const EMAIL_FROM = String(process.env.EMAIL_FROM || "").trim();
-const EMAIL_API_KEY = String(process.env.EMAIL_API_KEY || "").trim();
-const EMAIL_API_URL = String(process.env.EMAIL_API_URL || "https://api.resend.com/emails").trim();
+const EMAIL_KEY_CANDIDATES = ["EMAIL_API_KEY", "RESEND_API_KEY", "RESEND_KEY", "MAIL_API_KEY", "EMAIL_KEY"];
+
+function cleanSecretEnvValue(raw) {
+  let value = String(raw ?? "").trim();
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  if (/^bearer\s+/i.test(value)) {
+    value = value.replace(/^bearer\s+/i, "").trim();
+  }
+  return value;
+}
+
+function resolveEmailApiKeyExpress(env = process.env) {
+  for (const name of EMAIL_KEY_CANDIDATES) {
+    const cleaned = cleanSecretEnvValue(env?.[name]);
+    if (cleaned) return { apiKey: cleaned, source: name };
+  }
+  return { apiKey: "", source: "" };
+}
+
+function resolveEmailFromExpress(env = process.env) {
+  for (const name of ["EMAIL_FROM", "MAIL_FROM", "RESEND_FROM"]) {
+    let value = String(env?.[name] ?? "").trim();
+    if (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+    ) {
+      value = value.slice(1, -1).trim();
+    }
+    if (value) return value;
+  }
+  return "";
+}
+
+const EMAIL_FROM = resolveEmailFromExpress(process.env);
+const EMAIL_KEY_INFO = resolveEmailApiKeyExpress(process.env);
+const EMAIL_API_KEY = EMAIL_KEY_INFO.apiKey;
+const EMAIL_API_URL = cleanSecretEnvValue(process.env.EMAIL_API_URL) || "https://api.resend.com/emails";
 const PUBLIC_SITE_URL = String(process.env.PUBLIC_SITE_URL || "").replace(/\/+$/, "");
 let mailTransport = null;
 if (process.env.EMAIL_SMTP_URL && EMAIL_FROM) {
@@ -106,6 +145,9 @@ function getEmailConfigStatusExpress(req) {
   return {
     configured: Boolean((hasSmtp || hasResend) && hasFrom && hasSiteUrl),
     provider: hasSmtp ? "SMTP" : hasResend ? "RESEND" : "NONE",
+    runtime: "node-express",
+    providerSource: hasSmtp ? "EMAIL_SMTP_URL" : EMAIL_KEY_INFO.source,
+    fromAddress: EMAIL_FROM,
     hasProvider: hasSmtp || hasResend,
     hasFrom,
     hasSiteUrl,
@@ -114,7 +156,7 @@ function getEmailConfigStatusExpress(req) {
   };
 }
 
-if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL (or EMAIL_API_KEY) and EMAIL_FROM are configured.");
+if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL (or EMAIL_API_KEY / RESEND_API_KEY) and EMAIL_FROM are configured.");
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
@@ -175,6 +217,7 @@ app.use("/api", (req, res, next) => {
 app.get("/api/health", (req, res) => res.json({
   ok: true,
   provinces: PROVINCES.length,
+  runtime: "node-express",
   adminConfigured,
   ownerEmailConfigured: Boolean(OWNER_EMAIL),
   adminCodeConfigured: ADMIN_SECRET_VALID,
@@ -183,6 +226,7 @@ app.get("/api/health", (req, res) => res.json({
   adminUnlockReady,
   emailConfigured: emailAlertsEnabled,
   emailFromConfigured: Boolean(EMAIL_FROM),
+  emailProviderSource: mailTransport ? "EMAIL_SMTP_URL" : EMAIL_KEY_INFO.source,
   publicSiteUrl: resolveSiteUrlExpress(req)
 }));
 
@@ -2569,7 +2613,7 @@ async function deliverEmailExpress(deliveryId, { force = false, siteUrlOverride 
       status: "NOT_CONFIGURED", lastError: "NOT_CONFIGURED", lastAttemptAt: now,
       leaseUntil: FieldValue.delete(), nextRetryAt: Timestamp.fromMillis(now.toMillis() + 15 * 60_000), updatedAt: now
     });
-    return { status: "NOT_CONFIGURED", attempts: Number(delivery.attempts || 0) };
+    return { status: "NOT_CONFIGURED", attempts: Number(delivery.attempts || 0), lastError: "NOT_CONFIGURED" };
   }
   const previousAttempts = Number(delivery.attempts || 0);
   try {
@@ -2581,18 +2625,19 @@ async function deliverEmailExpress(deliveryId, { force = false, siteUrlOverride 
       status: "SENT", attempts: previousAttempts + 1, sentAt: finishedAt, lastAttemptAt: finishedAt,
       lastError: FieldValue.delete(), leaseUntil: FieldValue.delete(), nextRetryAt: FieldValue.delete(), updatedAt: finishedAt
     });
-    return { status: "SENT", attempts: previousAttempts + 1 };
+    return { status: "SENT", attempts: previousAttempts + 1, lastError: "" };
   } catch (err) {
     const finishedAt = Timestamp.now();
     const attemptsCount = previousAttempts + 1;
     const status = attemptsCount >= EMAIL_MAX_ATTEMPTS ? "FAILED_PERMANENT" : "FAILED";
+    const lastError = String(err?.code || "SMTP_ERROR").slice(0, 40);
     await ref.update({
-      status, attempts: attemptsCount, lastError: String(err?.code || "SMTP_ERROR").slice(0, 40),
+      status, attempts: attemptsCount, lastError,
       lastAttemptAt: finishedAt, leaseUntil: FieldValue.delete(),
       ...(status === "FAILED_PERMANENT" ? { nextRetryAt: FieldValue.delete() } : { nextRetryAt: Timestamp.fromMillis(finishedAt.toMillis() + retryDelayMs(attemptsCount)) }),
       updatedAt: finishedAt
     });
-    return { status, attempts: attemptsCount };
+    return { status, attempts: attemptsCount, lastError };
   }
 }
 
@@ -3192,9 +3237,46 @@ app.post("/api/admin/email-deliveries/:id/retry", requireAdmin, async (req, res)
     const emailConfig = getEmailConfigStatusExpress(req);
     const outcome = await deliverEmailExpress(req.params.id, { force: true, siteUrlOverride: resolveSiteUrlExpress(req) });
     if (outcome.skipped === "MISSING") return res.status(404).json({ error: "Delivery not found." });
-    await writeLog(req.admin, "EMAIL_RETRY", "email_delivery", req.params.id, `result ${outcome.status}`);
+    await writeLog(req.admin, "EMAIL_RETRY", "email_delivery", req.params.id, `result ${outcome.status}${outcome.lastError ? ` (${outcome.lastError})` : ""}`);
     res.json({ ok: true, ...outcome, emailConfig });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not retry this e-mail." }); }
+});
+
+app.post("/api/admin/email-deliveries/test", requireAdmin, async (req, res) => {
+  try {
+    const emailConfig = getEmailConfigStatusExpress(req);
+    if (!emailConfig.configured) {
+      return res.status(400).json({
+        error: `Automated email sending is not configured yet (missing: ${emailConfig.missing.join(", ")}).`,
+        emailConfig
+      });
+    }
+    const targetEmail = String(req.admin.email || OWNER_EMAIL || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail)) {
+      return res.status(400).json({ error: "No valid admin email address is available for the test." });
+    }
+    const siteUrl = resolveSiteUrlExpress(req);
+    try {
+      await sendEmailExpress({
+        idempotencyKey: `admin_test_${req.admin.uid}_${Date.now()}`,
+        to: targetEmail,
+        subject: "Wapas Mila Automated Email Test",
+        text: `Assalam-o-Alaikum,\n\nYour Wapas Mila email configuration is active and working.\nSender: ${EMAIL_FROM}\nSite: ${siteUrl}`,
+        html: `<p>Assalam-o-Alaikum,</p><p>Your <strong>Wapas Mila</strong> automated email configuration is active and working.</p><p>Sender: <code>${escapeHtmlText(EMAIL_FROM)}</code><br>Site: ${escapeHtmlText(siteUrl)}</p>`
+      });
+      await writeLog(req.admin, "EMAIL_TEST_SENT", "email_delivery", targetEmail, "ok");
+      res.json({ ok: true, to: targetEmail, emailConfig });
+    } catch (mailError) {
+      const code = String(mailError?.code || mailError?.message || "ERROR");
+      const message = code === "HTTP_401"
+        ? "Email provider rejected your API key (HTTP 401). Check EMAIL_API_KEY / RESEND_API_KEY."
+        : code === "HTTP_403"
+          ? "Email provider rejected the sender domain or key (HTTP 403). Verify wapasmila.store in Resend."
+          : `Test email failed (${code}).`;
+      await writeLog(req.admin, "EMAIL_TEST_FAILED", "email_delivery", targetEmail, code);
+      res.status(400).json({ error: message, code, emailConfig });
+    }
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not send the test e-mail." }); }
 });
 
 app.post("/api/admin/email-deliveries/:id/mark-handled", requireAdmin, async (req, res) => {
