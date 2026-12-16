@@ -180,7 +180,10 @@ app.get("/api/health", (req, res) => res.json({
   adminCodeConfigured: ADMIN_SECRET_VALID,
   adminPairConfigured: ADMIN_PAIR_VALID,
   adminPasscodeConfigured: ADMIN_HASH_VALID,
-  adminUnlockReady
+  adminUnlockReady,
+  emailConfigured: emailAlertsEnabled,
+  emailFromConfigured: Boolean(EMAIL_FROM),
+  publicSiteUrl: resolveSiteUrlExpress(req)
 }));
 
 function decodeRestValue(val) {

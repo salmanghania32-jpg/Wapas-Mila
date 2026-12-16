@@ -166,3 +166,26 @@ test("FirebaseRestAdapter invokes fetch without binding `this` to the adapter (C
     err => err.message === "Firebase ID token signing key was not found."
   );
 });
+
+test("Worker /api/notification-capabilities and /api/health reflect EMAIL_API_KEY and EMAIL_FROM", async () => {
+  const unconfiguredCap = await handleRequest(new Request("https://worker.local/api/notification-capabilities"), {});
+  assert.equal(unconfiguredCap.status, 200);
+  assert.equal((await unconfiguredCap.json()).emailAlerts, false);
+
+  const configuredEnv = {
+    FIREBASE_PROJECT_ID: "wapas-mila",
+    EMAIL_API_KEY: "re_test_placeholder_key",
+    EMAIL_FROM: "Wapas Mila <noreply@wapasmila.store>",
+    PUBLIC_SITE_URL: "https://wapasmila.store"
+  };
+  const configuredCap = await handleRequest(new Request("https://worker.local/api/notification-capabilities"), configuredEnv);
+  assert.equal(configuredCap.status, 200);
+  assert.deepEqual(await configuredCap.json(), { ok: true, emailAlerts: true, pushAlerts: true });
+
+  const healthRes = await handleRequest(new Request("https://worker.local/api/health"), configuredEnv);
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.emailConfigured, true);
+  assert.equal(health.emailFromConfigured, true);
+  assert.equal(health.publicSiteUrl, "https://wapasmila.store");
+});

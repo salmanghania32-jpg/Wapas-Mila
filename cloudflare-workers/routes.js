@@ -1425,7 +1425,8 @@ register("DELETE", "/api/saved-searches/:id", "member", async ({ params, member,
 });
 
 register("GET", "/api/notification-capabilities", "public", async ({ env }) => {
-  return json({ ok: true, emailAlerts: false, pushAlerts: Boolean(env.FIREBASE_PROJECT_ID) });
+  const emailAlerts = Boolean(String(env.EMAIL_API_KEY || "").trim() && String(env.EMAIL_FROM || "").trim());
+  return json({ ok: true, emailAlerts, pushAlerts: Boolean(env.FIREBASE_PROJECT_ID) });
 });
 
 register("POST", "/api/push-tokens/status", "member", async ({ body, member, db }) => {
@@ -4644,6 +4645,8 @@ export async function handleRequest(request, env = {}, options = {}) {
     const hasPair = Boolean(env.ADMIN_ID_CARD_HASH && env.ADMIN_FAV_THING_HASH);
     const hasCode = Boolean(env.ADMIN_CODE_HASH);
     const hasService = Boolean(env.FIREBASE_SERVICE_ACCOUNT_JSON || env.FIREBASE_CLIENT_EMAIL || env.FIRESTORE_EMULATOR_HOST);
+    const emailFromConfigured = Boolean(String(env.EMAIL_FROM || "").trim());
+    const emailConfigured = Boolean(String(env.EMAIL_API_KEY || "").trim() && emailFromConfigured);
     return applyHeaders(json({
       ok: true,
       provinces: PROVINCES.length,
@@ -4654,6 +4657,9 @@ export async function handleRequest(request, env = {}, options = {}) {
       adminPasscodeConfigured: hasCode,
       adminCodeConfigured: hasPair || hasCode,
       adminUnlockReady: hasOwner && hasService,
+      emailConfigured,
+      emailFromConfigured,
+      publicSiteUrl: resolveSiteUrlWorker(env, request),
       migratedRoutes: apiRoutes.map(route => `${route.method} ${route.path}`).concat("GET /api/health")
     }), request, env);
   }

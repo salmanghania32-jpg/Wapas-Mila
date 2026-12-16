@@ -279,7 +279,7 @@ export async function loadMemberDashboard(user, profile) {
     $("#saveSearchForm").dataset.emailEnabled = String(capabilities.emailAlerts);
     $("#emailAlertStatus").textContent = capabilities.emailAlerts
       ? "Optional email alerts are available."
-      : "Email alerts need private SMTP settings on the server.";
+      : "Optional email alerts are pending server email setup.";
   } catch (error) {
     showMessage($("#memberDashboardMessage"), error.message, "error");
   }

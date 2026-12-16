@@ -13,8 +13,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=34">
-<script src="welcome-init.js?v=5"></script>
+<link rel="stylesheet" href="style.css?v=38">
+<script src="welcome-init.js?v=7"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -159,14 +159,14 @@
 <div id="wmIntroCurtain" class="wm-intro-curtain" role="dialog" aria-modal="true" aria-labelledby="wmIntroTitle" tabindex="-1" hidden>
   <canvas id="wmIntroCanvas" class="wm-intro-canvas" aria-hidden="true"></canvas>
   <div class="wm-intro-top">
-    <span class="wm-intro-brand-mark"><img src="assets/logo.svg" alt="" width="28" height="28"><span>Wapas Mila</span></span>
-    <button id="wmIntroSkip" class="wm-intro-skip" type="button" aria-label="Skip welcome screen">Skip · 4s</button>
+    <span class="wm-intro-brand-mark"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="32" height="32"></span><span>Wapas Mila</span></span>
+    <button id="wmIntroSkip" class="wm-intro-skip" type="button" aria-label="Skip welcome screen">Skip · 2s</button>
   </div>
   <div id="wmIntroStage" class="wm-intro-stage">
     <div class="wm-intro-medallion-wrap" title="Move cursor or touch to tilt 3D emblem">
       <div class="wm-intro-halo" aria-hidden="true"></div>
       <div id="wmIntroMedallion" class="wm-intro-medallion">
-        <img id="wmIntroCrestImg" src="assets/welcome/crest-3d.webp?v=2" referrerpolicy="no-referrer" width="768" height="768" alt="Wapas Mila emerald and gold compass emblem" decoding="sync" fetchpriority="high">
+        <img id="wmIntroCrestImg" src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" width="768" height="768" alt="Wapas Mila circular green and white emblem" decoding="sync" fetchpriority="high">
         <div id="wmIntroCrestFallback" class="wm-intro-svg-fallback" hidden aria-hidden="true">
           <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="32" cy="32" r="26" stroke-opacity=".35"/>
@@ -178,10 +178,10 @@
     </div>
     <div class="wm-intro-copy">
       <span class="wm-intro-kicker">Pakistan’s Home of Honesty &amp; Care</span>
-      <p id="wmIntroGreeting" class="wm-intro-greeting">Assalam-o-Alaikum · خوش آمدید</p>
+      <p id="wmIntroGreeting" class="wm-intro-greeting" hidden>Assalam-o-Alaikum · خوش آمدید</p>
       <h2 id="wmIntroTitle" class="wm-intro-title">Wapas Mila</h2>
-      <p class="wm-intro-urdu ur" lang="ur">کسی کی کھوئی ہوئی امانت اور مسکراہٹ لوٹانا، سب سے خوبصورت نیکی ہے</p>
-      <p class="wm-intro-sub">Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye. Every honest hand heals a heart.</p>
+      <p class="wm-intro-quote">To return what was lost is to restore a piece of someone’s peace.</p>
+      <p class="wm-intro-sub">Every honest hand brings back hope, trust, and a smile.</p>
     </div>
   </div>
   <div class="wm-intro-foot">
@@ -199,7 +199,7 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
     <span>Menu</span>
   </button>
-  <a class="brand" href="index.html" data-mobile-nav="portal"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a>
+  <a class="brand" href="index.html" data-mobile-nav="portal"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a>
   <button class="btn btn-install btn-sm home-nav-install" type="button" data-install-app id="homeNavInstallBtn" aria-label="Install Wapas Mila App">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
     <span>Install App</span>
@@ -295,7 +295,7 @@
       <section class="mobile-portal-view" id="mobilePortalSection" aria-label="Quick Sign In to Wapas Mila">
         <div class="mobile-portal-card" id="mobilePortalCard">
           <div class="mobile-portal-head">
-            <img src="assets/logo.svg" alt="Wapas Mila" width="54" height="54">
+            <span class="wm-logo-ring wm-logo-ring-portal"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="Wapas Mila" width="60" height="60"></span>
             <span class="mobile-portal-badge">Pakistan’s Lost &amp; Found</span>
             <h2>Wapas Mila</h2>
             <p id="mobilePortalLocation" class="mobile-portal-location" hidden></p>
@@ -589,7 +589,7 @@
 
     <footer class="site-footer">
       <div class="footer-main section-shell">
-        <div class="footer-about"><a class="brand footer-brand" href="index.html"><img src="assets/logo.svg" alt="" width="38" height="38"><span>Wapas Mila</span></a><p>A trusted Lost &amp; Found platform for Pakistan that reunites owners with belongings and celebrates honest helpers.</p></div>
+        <div class="footer-about"><a class="brand footer-brand" href="index.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a><p>A trusted Lost &amp; Found platform for Pakistan that reunites owners with belongings and celebrates honest helpers.</p></div>
         <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html" data-requires-auth="1">Lost &amp; Found</a><a href="heroes.html" data-requires-auth="1">Hero Wall</a><a href="community.html">Community Feedback</a></div>
         <div class="footer-col"><h4>Account</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html" data-requires-auth="1">User Workspace</a><a href="pending.html" data-requires-auth="1">Approval Status</a></div>
         <div class="footer-col"><h4>Contact &amp; safety</h4><p>Administrator: Salman Ghani (<a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a>)</p><a href="#contact">Contact Us</a><a href="#safety">Safety guidelines</a></div>
@@ -624,7 +624,7 @@
     </div>
   </div>
 </dialog>
-<script src="welcome-intro.js?v=6" defer></script>
+<script src="welcome-intro.js?v=8" defer></script>
 <script src="site.js?v=7" defer></script>
 <script type="module" src="support-composer.js?v=1"></script>
 <script type="module" src="app.js?v=9"></script>

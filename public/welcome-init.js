@@ -280,14 +280,14 @@
     if (isHome) {
       var willShowIntro = true;
       try {
-        var rawCycle = localStorage.getItem("wm_intro_cycle_v1") ?? sessionStorage.getItem("wm_intro_cycle_v1");
+        var rawCycle = localStorage.getItem("wm_intro_cycle_v3") ?? sessionStorage.getItem("wm_intro_cycle_v3");
         if (rawCycle !== null && rawCycle !== "") {
           var rem = Number.parseInt(rawCycle, 10);
           if (Number.isFinite(rem) && rem > 0) willShowIntro = false;
         }
       } catch { willShowIntro = true; }
       if (willShowIntro) {
-        preloadHeadImage("assets/welcome/crest-3d.webp?v=2");
+        preloadHeadImage("assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg");
       }
       preloadHeadImage(today.src640 || today.src, srcsetFor(today), "(max-width: 900px) 94vw, 600px");
     } else if (/\/(login|signup)\.html?$/i.test(path)) {

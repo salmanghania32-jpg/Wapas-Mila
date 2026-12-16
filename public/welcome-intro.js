@@ -14,7 +14,7 @@
   const crestFallback = document.getElementById("wmIntroCrestFallback");
   const replayBtns = document.querySelectorAll("[data-replay-welcome]");
 
-  const AUTO_MS = 4000;
+  const AUTO_MS = 2000;
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
   let rafId = 0;
   let autoTimer = 0;
@@ -44,9 +44,13 @@
   function updateGreeting(name) {
     if (!greetingEl) return;
     const clean = String(name || "").trim().split(/\s+/)[0];
-    greetingEl.textContent = clean
-      ? `Assalam-o-Alaikum, ${clean} · خوش آمدید`
-      : timeGreeting();
+    if (clean) {
+      greetingEl.textContent = `Assalam-o-Alaikum, ${clean} · خوش آمدید`;
+      greetingEl.hidden = false;
+    } else {
+      greetingEl.textContent = timeGreeting();
+      greetingEl.hidden = true;
+    }
   }
 
   try {
@@ -56,7 +60,7 @@
     updateGreeting("");
   }
 
-  const INTRO_CYCLE_KEY = "wm_intro_cycle_v1";
+  const INTRO_CYCLE_KEY = "wm_intro_cycle_v3";
   const SKIPS_BETWEEN_LOGOS = 5;
 
   function readCycleRemaining() {
@@ -129,19 +133,38 @@
       }
     }
     const t = now * 0.001;
-    const focal = 560;
+
+    // Flowing emerald & warm gold aurora waves across the dark backdrop
+    const waveOffset = Math.sin(t * 0.7) * 18;
+    const ribbonSpecs = [
+      { y0: h * 0.78, c1y: h * 0.42, c2y: h * 0.62, y1: h * 0.16, width: Math.max(44, h * 0.11), color: "rgba(52, 211, 153, 0.10)" },
+      { y0: h * 0.84, c1y: h * 0.56, c2y: h * 0.28, y1: h * 0.24, width: Math.max(22, h * 0.055), color: "rgba(232, 196, 122, 0.11)" },
+      { y0: h * 0.72, c1y: h * 0.68, c2y: h * 0.34, y1: h * 0.20, width: 2.2, color: "rgba(167, 243, 208, 0.22)" },
+      { y0: h * 0.81, c1y: h * 0.48, c2y: h * 0.52, y1: h * 0.28, width: 1.4, color: "rgba(246, 229, 184, 0.22)" }
+    ];
+    ctx.save();
+    ctx.lineCap = "round";
+    for (const r of ribbonSpecs) {
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.08, r.y0 + waveOffset * 0.4);
+      ctx.bezierCurveTo(w * 0.28, r.c1y - waveOffset, w * 0.68, r.c2y + waveOffset, w * 1.08, r.y1 - waveOffset * 0.5);
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.width;
+      ctx.stroke();
+    }
+    ctx.restore();
 
     curTiltX += (targetTiltX - curTiltX) * 0.08;
     curTiltY += (targetTiltY - curTiltY) * 0.08;
 
     if (medallion && !reducedMotion) {
-      const idleX = Math.sin(t * 1.05) * 0.18;
-      const idleY = Math.cos(t * 0.85) * 0.14;
+      const idleX = Math.sin(t * 1.2) * 0.16;
+      const idleY = Math.cos(t * 0.95) * 0.12;
       const tiltX = curTiltX + idleX;
       const tiltY = curTiltY + idleY;
       const rx = (-tiltY * 11).toFixed(2);
       const ry = (tiltX * 13).toFixed(2);
-      const floatY = (Math.sin(t * 1.6) * 4).toFixed(2);
+      const floatY = (Math.sin(t * 1.8) * 3.5).toFixed(2);
       const mx = Math.max(12, Math.min(88, 36 + tiltX * 24)).toFixed(1);
       const my = Math.max(12, Math.min(88, 28 + tiltY * 20)).toFixed(1);
       medallion.style.setProperty("--mx", `${mx}%`);
@@ -150,31 +173,43 @@
         `perspective(1200px) rotateX(${rx}deg) rotateY(${ry}deg) translate3d(0, ${floatY}px, 20px)`;
     }
 
-    const baseR = Math.max(70, medallionR);
-    const trackConfigs = [
-      { r: baseR * 1.24, rx: 1.08 + curTiltY * 0.12, rz: t * 0.16 + curTiltX * 0.12, color: "rgba(232, 196, 122, 0.22)" },
-      { r: baseR * 1.38, rx: 1.22 - curTiltY * 0.10, rz: -t * 0.11 - curTiltX * 0.10, color: "rgba(74, 222, 128, 0.14)" }
+    // Two crossed luminous orbital ellipse rings framing the medallion
+    const baseR = Math.max(66, medallionR);
+    const orbits = [
+      { rx: baseR * 1.62, ry: baseR * 0.52, tilt: -0.30 + curTiltY * 0.06, color: "rgba(232, 196, 122, 0.46)", dotColor: "rgba(250, 231, 182, 0.92)", speed: 1.35 },
+      { rx: baseR * 1.54, ry: baseR * 0.48, tilt: 0.28 - curTiltY * 0.06, color: "rgba(94, 234, 212, 0.36)", dotColor: "rgba(134, 239, 172, 0.88)", speed: -1.10 }
     ];
-    for (const tr of trackConfigs) {
+    for (const orb of orbits) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(orb.tilt);
       ctx.beginPath();
-      const steps = 64;
-      for (let s = 0; s <= steps; s++) {
-        const a = (s / steps) * Math.PI * 2;
-        const x0 = Math.cos(a) * tr.r;
-        const y0 = Math.sin(a) * tr.r;
-        const x1 = x0 * Math.cos(tr.rz) - y0 * Math.sin(tr.rz);
-        const y1 = x0 * Math.sin(tr.rz) + y0 * Math.cos(tr.rz);
-        const y2 = y1 * Math.cos(tr.rx);
-        const z2 = y1 * Math.sin(tr.rx);
-        const p = focal / (focal + z2);
-        const px = cx + x1 * p;
-        const py = cy + y2 * p;
-        if (s === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.strokeStyle = tr.color;
-      ctx.lineWidth = 1;
+      ctx.ellipse(0, 0, orb.rx, orb.ry, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = orb.color;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
+
+      const dotA = t * orb.speed;
+      const dx = Math.cos(dotA) * orb.rx;
+      const dy = Math.sin(dotA) * orb.ry;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = orb.dotColor;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle floating golden motes around the emblem stage
+    for (let i = 0; i < 14; i++) {
+      const angle = i * 0.72 + t * 0.14;
+      const dist = baseR * (1.25 + ((i * 37) % 100) / 70);
+      const px = cx + Math.cos(angle) * dist * 1.45;
+      const py = cy + Math.sin(angle * 1.3) * dist * 0.72;
+      const alpha = 0.22 + 0.28 * Math.abs(Math.sin(t * 1.4 + i));
+      ctx.beginPath();
+      ctx.arc(px, py, (i % 3 === 0 ? 1.8 : 1.15), 0, Math.PI * 2);
+      ctx.fillStyle = i % 2 === 0 ? `rgba(246, 229, 184, ${alpha.toFixed(2)})` : `rgba(134, 239, 172, ${alpha.toFixed(2)})`;
+      ctx.fill();
     }
   }
 

@@ -92,7 +92,7 @@ function revealWorkspaceNow() {
   }
 }
 
-const WS_LOGO_CYCLE_KEY = "wm_ws_intro_cycle_v1";
+const WS_LOGO_CYCLE_KEY = "wm_ws_intro_cycle_v2";
 const WS_LOGO_SKIPS = 5;
 let showWorkspaceLogoCurtain = isNewWelcome;
 
@@ -134,7 +134,7 @@ function completeOpeningCurtain() {
   if (skipBtn) skipBtn.hidden = false;
   setSafeStored(sessionStorage, "wm_just_joined", null);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  openingState.autoTimer = window.setTimeout(revealWorkspaceNow, reduced ? 800 : (isNewWelcome ? 2400 : 1800));
+  openingState.autoTimer = window.setTimeout(revealWorkspaceNow, reduced ? 800 : (isNewWelcome ? 2000 : 1600));
 }
 
 function showOpeningError(message) {
