@@ -169,7 +169,7 @@ async function fetchJsonSafe(fetchImpl, url, timeoutMs = 3800) {
     const res = await fetchImpl(url, {
       headers: {
         "Accept": "application/json",
-        "User-Agent": "WapasMila/1.0 (+https://wapas-mila.salmanghania32.workers.dev)"
+        "User-Agent": "WapasMila/1.0 (+https://wapasmila.store)"
       },
       ...(controller ? { signal: controller.signal } : {})
     });

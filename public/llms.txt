@@ -6,12 +6,12 @@ Wapas Mila ("returned" in Urdu) helps people across Pakistan recover lost wallet
 
 ## Key Pages
 
-- [Home](https://wapas-mila.salmanghania32.workers.dev/): Overview, live search, safety guidelines, active cities across Pakistan, and support center.
-- [About Wapas Mila](https://wapas-mila.salmanghania32.workers.dev/about.html): Mission, how Wapas Mila works in 4 safe steps, and community safety rules.
-- [Lost & Found Board](https://wapas-mila.salmanghania32.workers.dev/lost-found.html): Browse and filter approved lost and found item reports by city, category, and keywords.
-- [Hero Wall](https://wapas-mila.salmanghania32.workers.dev/heroes.html): Community recognition wall honoring verified helpers who returned lost items.
-- [Create Account](https://wapas-mila.salmanghania32.workers.dev/signup.html): Free member registration across supported cities, universities, and campuses in Pakistan.
-- [Login](https://wapas-mila.salmanghania32.workers.dev/login.html): Member sign-in for reporting items, chatting privately, and tracking verified returns.
+- [Home](https://wapasmila.store/): Overview, live search, safety guidelines, active cities across Pakistan, and support center.
+- [About Wapas Mila](https://wapasmila.store/about.html): Mission, how Wapas Mila works in 4 safe steps, and community safety rules.
+- [Lost & Found Board](https://wapasmila.store/lost-found.html): Browse and filter approved lost and found item reports by city, category, and keywords.
+- [Hero Wall](https://wapasmila.store/heroes.html): Community recognition wall honoring verified helpers who returned lost items.
+- [Create Account](https://wapasmila.store/signup.html): Free member registration across supported cities, universities, and campuses in Pakistan.
+- [Login](https://wapasmila.store/login.html): Member sign-in for reporting items, chatting privately, and tracking verified returns.
 
 ## How Wapas Mila Keeps Users Safe
 
@@ -24,5 +24,5 @@ Wapas Mila ("returned" in Urdu) helps people across Pakistan recover lost wallet
 ## Contact
 
 - Founder & Administrator: Salman Ghani (`salmanghania32@gmail.com`)
-- Website: https://wapas-mila.salmanghania32.workers.dev/
-- Sitemap: https://wapas-mila.salmanghania32.workers.dev/sitemap.xml
+- Website: https://wapasmila.store/
+- Sitemap: https://wapasmila.store/sitemap.xml

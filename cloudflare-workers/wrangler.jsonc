@@ -14,7 +14,9 @@
     "FIREBASE_STORAGE_BUCKET": "wapas-mila.firebasestorage.app",
     "OWNER_EMAIL": "salmanghania32@gmail.com",
     "OWNER_NAME": "Salman Ghani",
-    "ADMIN_SESSION_MINUTES": "120"
+    "ADMIN_SESSION_MINUTES": "120",
+    "PUBLIC_SITE_URL": "https://wapasmila.store",
+    "EMAIL_FROM": "Wapas Mila <noreply@wapasmila.store>"
   },
   // Retries approval e-mails that failed or were waiting for e-mail setup (every 15 minutes).
   "triggers": {

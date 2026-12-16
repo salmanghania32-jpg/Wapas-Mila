@@ -53,4 +53,4 @@ Disallow: /profile.html
 Disallow: /chat.html
 Disallow: /certificate.html
 
-Sitemap: https://wapas-mila.salmanghania32.workers.dev/sitemap.xml
+Sitemap: https://wapasmila.store/sitemap.xml

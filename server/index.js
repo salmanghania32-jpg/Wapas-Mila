@@ -58,6 +58,7 @@ const RATE_LIMIT_HMAC_KEY = String(process.env.RATE_LIMIT_HMAC_KEY || "").length
 if (String(process.env.RATE_LIMIT_HMAC_KEY || "").length < 32) {
   console.warn("INFO: RATE_LIMIT_HMAC_KEY not configured (min 32 chars); using ephemeral in-memory rate-limit key.");
 }
+const DEFAULT_PUBLIC_SITE_URL = "https://wapasmila.store";
 const EMAIL_FROM = String(process.env.EMAIL_FROM || "").trim();
 const EMAIL_API_KEY = String(process.env.EMAIL_API_KEY || "").trim();
 const EMAIL_API_URL = String(process.env.EMAIL_API_URL || "https://api.resend.com/emails").trim();
@@ -70,7 +71,7 @@ if (process.env.EMAIL_SMTP_URL && EMAIL_FROM) {
     console.warn("INFO: Invalid EMAIL_SMTP_URL; SMTP alerts disabled:", error.message);
   }
 }
-const emailAlertsEnabled = Boolean((mailTransport || EMAIL_API_KEY) && EMAIL_FROM && PUBLIC_SITE_URL);
+const emailAlertsEnabled = Boolean((mailTransport || EMAIL_API_KEY) && EMAIL_FROM);
 
 function resolveSiteUrlExpress(req, fallback = "") {
   const configuredUrl = String(PUBLIC_SITE_URL || fallback || "").trim().replace(/\/+$/, "");
@@ -89,7 +90,7 @@ function resolveSiteUrlExpress(req, fallback = "") {
       } catch { /* ignore invalid */ }
     }
   }
-  return "";
+  return DEFAULT_PUBLIC_SITE_URL;
 }
 
 function getEmailConfigStatusExpress(req) {
@@ -108,11 +109,12 @@ function getEmailConfigStatusExpress(req) {
     hasProvider: hasSmtp || hasResend,
     hasFrom,
     hasSiteUrl,
+    siteUrl: resolvedSite,
     missing
   };
 }
 
-if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL (or EMAIL_API_KEY), EMAIL_FROM and PUBLIC_SITE_URL are configured.");
+if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled until EMAIL_SMTP_URL (or EMAIL_API_KEY) and EMAIL_FROM are configured.");
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
@@ -1009,7 +1011,7 @@ async function createNotificationOnce(notificationId, data) {
 }
 
 async function sendSavedSearchEmail(uid, post) {
-  if (!mailTransport || !emailAlertsEnabled) return;
+  if (!emailAlertsEnabled) return;
   const deliveryRef = adminDb.doc("email_alert_deliveries/" + deterministicId(uid + "|" + post.id));
   const claim = await adminDb.runTransaction(async transaction => {
     const snapshot = await transaction.get(deliveryRef);
@@ -1032,10 +1034,10 @@ async function sendSavedSearchEmail(uid, post) {
       await deliveryRef.delete();
       return;
     }
-    const itemUrl = new URL(`/post.html?id=${encodeURIComponent(post.id)}`, PUBLIC_SITE_URL).href;
-    await mailTransport.sendMail({
-      from: EMAIL_FROM,
+    const itemUrl = new URL(`/post.html?id=${encodeURIComponent(post.id)}`, resolveSiteUrlExpress(null, DEFAULT_PUBLIC_SITE_URL)).href;
+    await sendEmailExpress({
       to: account.email,
+      idempotencyKey: `saved_search_${deterministicId(uid + "|" + post.id)}`,
       subject: "A Wapas Mila saved search matched",
       text: [
         `A new ${post.postType.toLowerCase()} item may match your saved search.`,
@@ -1056,8 +1058,8 @@ async function sendSavedSearchEmail(uid, post) {
 async function sendApprovalEmail(uid) {
   const deliveryRef = adminDb.doc("approval_email_deliveries/" + uid);
   const now = Timestamp.now();
-  if (!mailTransport || !emailAlertsEnabled) {
-    await deliveryRef.set({ status: "skipped", reason: "SMTP_NOT_CONFIGURED", updatedAt: now }, { merge: true });
+  if (!emailAlertsEnabled) {
+    await deliveryRef.set({ status: "skipped", reason: "EMAIL_NOT_CONFIGURED", updatedAt: now }, { merge: true });
     return "skipped";
   }
   try {
@@ -1067,10 +1069,10 @@ async function sendApprovalEmail(uid) {
       return "skipped";
     }
     await deliveryRef.set({ status: "sending", updatedAt: now }, { merge: true });
-    const profileUrl = new URL("/profile.html", PUBLIC_SITE_URL).href;
-    await mailTransport.sendMail({
-      from: EMAIL_FROM,
+    const profileUrl = new URL("/profile.html", resolveSiteUrlExpress(null, DEFAULT_PUBLIC_SITE_URL)).href;
+    await sendEmailExpress({
       to: account.email,
+      idempotencyKey: `approval_legacy_${uid}`,
       subject: "Your Wapas Mila account is approved",
       text: [
         "Good news! Your Wapas Mila account has been approved.",
@@ -1082,7 +1084,7 @@ async function sendApprovalEmail(uid) {
     });
     await deliveryRef.set({ status: "sent", updatedAt: Timestamp.now() }, { merge: true });
     return "sent";
-  } catch (error) {
+  } catch {
     await deliveryRef.set({ status: "failed", updatedAt: Timestamp.now() }, { merge: true });
     console.error("Approval email delivery failed.");
     return "failed";
@@ -2504,9 +2506,9 @@ async function resolveOpenReviewRequestExpress(uid) {
   });
 }
 
-async function sendEmailExpress({ to, subject, text, html, idempotencyKey }) {
+async function sendEmailExpress({ to, subject, text, html, replyTo, idempotencyKey }) {
   if (mailTransport && EMAIL_FROM) {
-    await mailTransport.sendMail({ from: EMAIL_FROM, to, subject, text, html });
+    await mailTransport.sendMail({ from: EMAIL_FROM, to, ...(replyTo ? { replyTo } : {}), subject, text, html });
     return;
   }
   if (EMAIL_API_KEY && EMAIL_FROM) {
@@ -2517,7 +2519,14 @@ async function sendEmailExpress({ to, subject, text, html, idempotencyKey }) {
         "Content-Type": "application/json",
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {})
       },
-      body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject, text, html }),
+      body: JSON.stringify({
+        from: EMAIL_FROM,
+        to: [to],
+        ...(replyTo ? { reply_to: replyTo } : {}),
+        subject,
+        text,
+        ...(html ? { html } : {})
+      }),
       signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(10_000) : undefined
     });
     if (!res.ok) {
@@ -3815,10 +3824,10 @@ app.post("/api/contact", requireSignedIn, async (req, res) => {
     };
     const docRef = await adminDb.collection(CONTACT_COLLECTION).add(record);
     let emailSent = false;
-    if (mailTransport && EMAIL_FROM) {
+    if ((mailTransport || EMAIL_API_KEY) && EMAIL_FROM) {
       try {
-        await mailTransport.sendMail({
-          from: EMAIL_FROM,
+        await sendEmailExpress({
+          idempotencyKey: `contact_${docRef.id}`,
           to: recipientEmail,
           replyTo: record.senderEmail || undefined,
           subject: `[Wapas Mila Contact] ${subject}`,
@@ -3871,10 +3880,10 @@ app.post("/api/public/contact", rateLimit(10, 15 * 60 * 1000, "public-contact"),
     };
     const docRef = await adminDb.collection(CONTACT_COLLECTION).add(record);
     let emailSent = false;
-    if (mailTransport && EMAIL_FROM) {
+    if ((mailTransport || EMAIL_API_KEY) && EMAIL_FROM) {
       try {
-        await mailTransport.sendMail({
-          from: EMAIL_FROM,
+        await sendEmailExpress({
+          idempotencyKey: `contact_${docRef.id}`,
           to: recipientEmail,
           replyTo: senderEmail,
           subject: `[Wapas Mila Guest Contact] ${subject}`,
@@ -4076,12 +4085,13 @@ app.post("/api/admin/contact-messages/:id/reply", requireAdmin, async (req, res)
         message: reply, read: false, createdAt: now
       });
     }
-    if (mailTransport && EMAIL_FROM && msg.senderEmail) {
-      mailTransport.sendMail({
-        from: EMAIL_FROM,
+    if ((mailTransport || EMAIL_API_KEY) && EMAIL_FROM && msg.senderEmail) {
+      sendEmailExpress({
+        idempotencyKey: `contact_reply_${id}_${Date.now()}`,
         to: msg.senderEmail,
         subject: `Re: ${msg.subject || "Wapas Mila Support"}`,
-        text: `Salman Ghani (Wapas Mila Admin) replied to your message:\n\n${reply}`
+        text: `Salman Ghani (Wapas Mila Admin) replied to your message:\n\n${reply}`,
+        html: `<p>Salman Ghani (Wapas Mila Admin) replied to your message:</p><p>${escapeHtmlText(reply).replace(/\n/g, "<br>")}</p>`
       }).catch(() => {});
     }
     await writeLog(req.admin, "CONTACT_MESSAGE_REPLIED", "contact_message", id, `${status}: ${msg.senderEmail || msg.uid}`);

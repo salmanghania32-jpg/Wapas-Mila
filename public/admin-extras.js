@@ -125,6 +125,12 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     if (err === "INVALID_RECIPIENT") return "Invalid recipient email address";
     if (err === "NETWORK") return "Temporary network error";
     if (err === "SMTP_ERROR") return "SMTP delivery error";
+    if (err === "HTTP_401") return "Invalid EMAIL_API_KEY (email provider rejected authentication)";
+    if (err === "HTTP_403") return "Sender domain (wapasmila.store) or API key rejected by email provider (HTTP 403)";
+    if (err === "HTTP_422") return "Email provider rejected sender/recipient format (HTTP 422)";
+    if (err === "HTTP_429") return "Email rate limit reached (will retry automatically)";
+    if (/^HTTP_5\d\d$/.test(err)) return `Temporary email provider error (${err}, will retry)`;
+    if (err === "UNEXPECTED") return "Unexpected error while sending email";
     return err;
   }
 
@@ -173,18 +179,19 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       banner.hidden = false;
       banner.className = `admin-email-banner ${configured ? "is-ok" : "is-setup"}`;
       if (configured) {
+        const domainNote = emailConfigCache?.siteUrl ? ` Active domain: ${emailConfigCache.siteUrl}.` : "";
         banner.replaceChildren(
           h("div", { class: "admin-email-banner-copy" },
             h("strong", {}, `Automated Email Delivery Active (${emailConfigCache.provider || "Configured"})`),
-            h("p", {}, "Approved accounts automatically receive an email notification along with their instant in-app approval alert."))
+            h("p", {}, `Approved accounts automatically receive an email notification along with their instant in-app approval alert.${domainNote}`))
         );
       } else {
         const missingList = missing.length ? missing.join(", ") : "EMAIL_SMTP_URL or EMAIL_API_KEY, EMAIL_FROM, PUBLIC_SITE_URL";
         banner.replaceChildren(
           h("div", { class: "admin-email-banner-copy" },
             h("strong", {}, "Automated Email Setup Pending (In-App Approval Alerts Are Active)"),
-            h("p", {}, "Members already receive instant in-app approval notifications and can log in immediately. To also send automated emails from the server, configure: ", h("code", {}, missingList), "."),
-            h("p", { class: "hint", style: "margin:4px 0 0" }, "Until configured, you can notify members using 'Email App', 'Copy Text', or 'Mark Handled' below."))
+            h("p", {}, "Members already receive instant in-app approval notifications and can log in immediately. To also send automated emails from this server, set in your runtime secrets: ", h("code", {}, missingList), "."),
+            h("p", { class: "hint", style: "margin:4px 0 0" }, "On Cloudflare, save ", h("code", {}, "EMAIL_API_KEY"), " as a Secret on the ", h("strong", {}, "wapas-mila Worker"), " (Workers & Pages -> wapas-mila -> Settings -> Variables and Secrets), not only in Pages, then redeploy. Until active here, notify members using 'Email App', 'Copy Text', or 'Mark Handled' below."))
         );
       }
     }

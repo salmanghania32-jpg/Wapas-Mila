@@ -2345,6 +2345,8 @@ async function isBlockedBetween(db, firstUid, secondUid) {
 // Approval e-mail: one delivery document per user, claimed with a short lease so two
 // concurrent calls can never both send. A SENT delivery is never sent again.
 // ---------------------------------------------------------------------------
+const DEFAULT_PUBLIC_SITE_URL = "https://wapasmila.store";
+
 async function sendEmail(db, env, message) {
   const apiKey = String(env.EMAIL_API_KEY || "").trim();
   const from = String(env.EMAIL_FROM || "").trim();
@@ -2361,7 +2363,14 @@ async function sendEmail(db, env, message) {
         "content-type": "application/json",
         "idempotency-key": message.idempotencyKey
       },
-      body: JSON.stringify({ from, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
+      body: JSON.stringify({
+        from,
+        to: [message.to],
+        ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+        subject: message.subject,
+        text: message.text,
+        html: message.html
+      }),
       signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(10_000) : undefined
     });
   } catch {
@@ -2392,13 +2401,14 @@ function resolveSiteUrlWorker(env, request, fallback = "") {
       if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.origin;
     } catch { /* ignore */ }
   }
-  return "";
+  return DEFAULT_PUBLIC_SITE_URL;
 }
 
 function getEmailConfigStatusWorker(env, request) {
   const hasApiKey = Boolean(String(env.EMAIL_API_KEY || "").trim());
   const hasFrom = Boolean(String(env.EMAIL_FROM || "").trim());
-  const hasSiteUrl = Boolean(resolveSiteUrlWorker(env, request));
+  const resolvedSite = resolveSiteUrlWorker(env, request);
+  const hasSiteUrl = Boolean(resolvedSite);
   const missing = [];
   if (!hasApiKey) missing.push("EMAIL_API_KEY");
   if (!hasFrom) missing.push("EMAIL_FROM");
@@ -2409,6 +2419,7 @@ function getEmailConfigStatusWorker(env, request) {
     hasProvider: hasApiKey,
     hasFrom,
     hasSiteUrl,
+    siteUrl: resolvedSite,
     missing
   };
 }
@@ -3945,6 +3956,7 @@ register("POST", "/api/contact", "auth", async ({ authUser, body, db, env }) => 
       const outcome = await sendEmail(db, env, {
         idempotencyKey: `contact_${id}`,
         to: recipientEmail,
+        replyTo: record.senderEmail || undefined,
         subject: `[Wapas Mila Contact] ${subject}`,
         text: `From: ${record.senderName} (${record.senderEmail})\nStatus: ${record.accountStatus}\nTopic: ${category}\n\n${message}`,
         html: `<p><strong>From:</strong> ${escapeHtmlText(record.senderName)} (${escapeHtmlText(record.senderEmail)})</p>` +
@@ -4001,6 +4013,7 @@ register("POST", "/api/public/contact", "public", async ({ body, db, env }) => {
       const outcome = await sendEmail(db, env, {
         idempotencyKey: `contact_${id}`,
         to: recipientEmail,
+        replyTo: senderEmail,
         subject: `[Wapas Mila Guest Contact] ${subject}`,
         text: `From: ${senderName} (${senderEmail})\nStatus: GUEST\nTopic: ${category}\n\n${message}`,
         html: `<p><strong>From:</strong> ${escapeHtmlText(senderName)} (${escapeHtmlText(senderEmail)})</p>` +

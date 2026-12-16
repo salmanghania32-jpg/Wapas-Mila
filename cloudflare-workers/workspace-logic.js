@@ -198,7 +198,7 @@ export function heroSummary({ monthlyStars = 0, verifiedReturns = 0, approvedPri
 // Chat & attachment moderation (phone numbers, contact phrases, external links)
 // ---------------------------------------------------------------------------
 const URDU_ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
-const OWN_DOMAIN_RE = /^(?:www\.)?(?:wapas[-.]?mila\.(?:com|pk|workers\.dev|pages\.dev))$/i;
+const OWN_DOMAIN_RE = /^(?:www\.)?(?:wapas[-.]?mila\.(?:store|com|pk|workers\.dev|pages\.dev))$/i;
 
 export function normalizeModerationDigits(rawValue) {
   return String(rawValue || "")
