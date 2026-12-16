@@ -3550,4 +3550,79 @@ body.admin .sidebar .brand .wm-logo-ring{width:34px;height:34px}
   .brand .wm-logo-ring{width:32px;height:32px}
 }
 
-
+/* =========================================================
+   FAQ Accordion & Platform Quick Facts (Search & User Clarity)
+   ========================================================= */
+.entity-facts{
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(175px, 1fr));
+  gap:12px;
+  margin-bottom:24px;
+}
+.entity-fact{
+  background:var(--surface, #fff);
+  border:1px solid var(--line, #dbe5de);
+  border-radius:14px;
+  padding:14px 16px;
+}
+.entity-fact dt{
+  font-size:.76rem;
+  font-weight:700;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+  color:var(--muted, #4f6256);
+  margin-bottom:4px;
+}
+.entity-fact dd{
+  margin:0;
+  font-weight:700;
+  font-size:.98rem;
+  color:var(--deep, #0b2817);
+}
+.faq-list{
+  display:grid;
+  gap:12px;
+  max-width:860px;
+  margin-inline:auto;
+}
+.faq-item{
+  background:var(--surface, #fff);
+  border:1px solid var(--line, #dbe5de);
+  border-radius:14px;
+  padding:0;
+  overflow:hidden;
+  transition:border-color .2s ease, box-shadow .2s ease;
+}
+.faq-item[open]{
+  border-color:#86efac;
+  box-shadow:0 8px 24px -10px rgba(13,52,29,.16);
+}
+.faq-item summary{
+  list-style:none;
+  cursor:pointer;
+  padding:16px 20px;
+  font-weight:700;
+  font-size:1rem;
+  color:var(--deep, #0b2817);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+}
+.faq-item summary::-webkit-details-marker{display:none}
+.faq-item summary::after{
+  content:"+";
+  font-size:1.25rem;
+  font-weight:700;
+  color:#15803d;
+  line-height:1;
+  flex:none;
+}
+.faq-item[open] summary::after{content:"−"}
+.faq-item p{
+  margin:0;
+  padding:0 20px 18px;
+  color:var(--muted, #42564a);
+  font-size:.95rem;
+  line-height:1.65;
+}
