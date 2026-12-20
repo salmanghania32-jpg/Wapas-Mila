@@ -1044,3 +1044,11 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
   .verify-step{flex-direction:row;text-align:left;gap:10px}
   .verify-step small{margin-left:auto}
 }
+
+.ws-share-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.ws-share-badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:#dcfce7;color:#14532d;font-size:.75rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.ws-share-hint{margin:0 0 12px;color:var(--mute);font-size:.9rem;line-height:1.5}
+.ws-share-site{margin:12px 0 0;font-size:.8rem;color:var(--mute);text-align:center}
+.ws-share-site strong{color:var(--gd)}
+.ws-dlg-share-wrap{margin:0 0 14px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:#f4faf6}
+.ws-dlg-share-wrap .ws-dlg-share-title{display:block;font-size:.78rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--gd);margin-bottom:8px}

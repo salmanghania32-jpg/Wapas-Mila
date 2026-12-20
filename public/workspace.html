@@ -16,12 +16,12 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preload" as="image" href="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg">
-<link rel="modulepreload" href="workspace.js?v=20">
+<link rel="modulepreload" href="workspace.js?v=21">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=40">
-<link rel="stylesheet" href="workspace.css?v=20">
+<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="workspace.css?v=21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -774,7 +774,11 @@
   </div>
   <h2 id="wsItemDlgTitle" style="margin:0 0 8px">Item Details</h2>
   <div class="ws-dlg-specs" id="wsItemDlgSpecs" hidden></div>
-  <p id="wsItemDlgDesc" style="margin:0 0 16px;color:var(--mute);line-height:1.55"></p>
+  <p id="wsItemDlgDesc" style="margin:0 0 14px;color:var(--mute);line-height:1.55"></p>
+  <div id="wsItemDlgShareWrap" class="ws-dlg-share-wrap">
+    <span class="ws-dlg-share-title">Share with Wapas Mila Link</span>
+    <div id="wsItemDlgShare"></div>
+  </div>
   <div class="ws-actions" style="justify-content:flex-end">
     <button type="button" class="wbtn ghost small" id="wsItemDlgClose">Close</button>
     <a class="wbtn ghost small" id="wsItemDlgFullLink" href="#" hidden>Full Page</a>
@@ -782,7 +786,21 @@
   </div>
 </dialog>
 
+<dialog id="wsSharePostDialog" class="ws-dialog ws-dialog-wide" aria-labelledby="wsSharePostTitle">
+  <div class="ws-share-head">
+    <span class="ws-share-badge" id="wsSharePostBadge">Share Post</span>
+  </div>
+  <h2 id="wsSharePostTitle" style="margin:0 0 6px">Share on WhatsApp &amp; Facebook</h2>
+  <p class="ws-share-hint" id="wsSharePostHint">Send this ready-made message to WhatsApp &amp; Facebook groups with your Wapas Mila link so more people help faster.</p>
+  <pre id="wsSharePostPreview" class="wm-share-preview"></pre>
+  <div id="wsSharePostBar"></div>
+  <p class="ws-share-site">Includes link: <strong id="wsSharePostLinkText">https://wapasmila.store</strong></p>
+  <div class="ws-actions" style="justify-content:flex-end;margin-top:14px">
+    <button type="button" class="wbtn ghost small" id="wsSharePostClose">Done</button>
+  </div>
+</dialog>
+
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=20"></script>
+<script type="module" src="workspace.js?v=21"></script>
 </body>
 </html>

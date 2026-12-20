@@ -12,6 +12,7 @@ import { messageReceipt, toMs } from "./chat-receipts.js";
 import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
 import { renderSupportThreadList } from "./support-composer.js";
 import { mountCommunityBoard } from "./community-board.js";
+import { createShareBar, buildPostShareData } from "./share-post.js?v=1";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -580,6 +581,13 @@ function openItemDetailModal(item) {
       fullLink.hidden = true;
     }
   }
+  const dlgShare = $("#wsItemDlgShare");
+  if (dlgShare) {
+    dlgShare.replaceChildren(createShareBar({ ...item, status: item.status || "APPROVED" }, {
+      compact: true,
+      onCopy: ok => { if (ok) flash("Ready-made message & Wapas Mila link copied!"); }
+    }));
+  }
   const chatBtn = $("#wsItemDlgChat");
   if (chatBtn) {
     chatBtn.textContent = item.isOwner ? "Manage My Post" : (item.postType === "FOUND" ? "Message Finder" : "Message Owner");
@@ -589,6 +597,36 @@ function openItemDetailModal(item) {
   dlg.showModal();
 }
 const openPreviewItemModal = openItemDetailModal;
+
+function openSharePostDialog(post, { justCreated = false } = {}) {
+  const dlg = $("#wsSharePostDialog");
+  if (!dlg) return;
+  const data = buildPostShareData(post);
+  if ($("#wsSharePostBadge")) {
+    $("#wsSharePostBadge").textContent = justCreated
+      ? (data.isLive ? "Post Live!" : "Post Submitted!")
+      : "Share Post";
+  }
+  if ($("#wsSharePostTitle")) {
+    $("#wsSharePostTitle").textContent = justCreated
+      ? "Share Your Post on WhatsApp & Facebook"
+      : "Share on WhatsApp & Facebook";
+  }
+  if ($("#wsSharePostHint")) {
+    $("#wsSharePostHint").textContent = data.isLive
+      ? "Your post is live! Tap WhatsApp or Facebook below to share it with your Wapas Mila link in one click."
+      : "Your post is waiting for Admin approval. Share this ready-made message with https://wapasmila.store in your WhatsApp & Facebook groups right now!";
+  }
+  if ($("#wsSharePostPreview")) $("#wsSharePostPreview").textContent = data.message;
+  if ($("#wsSharePostLinkText")) $("#wsSharePostLinkText").textContent = data.postUrl;
+  if ($("#wsSharePostBar")) {
+    $("#wsSharePostBar").replaceChildren(createShareBar(post, {
+      onCopy: ok => { if (ok) flash("Message & Wapas Mila link copied! Paste it in any group."); }
+    }));
+  }
+  if ($("#wsSharePostClose")) $("#wsSharePostClose").onclick = () => dlg.close();
+  dlg.showModal();
+}
 
 function previewApiResponse(path, method, body) {
   if (path === "/me/dashboard") {
@@ -2221,15 +2259,21 @@ $("#editPostForm")?.addEventListener("submit", async event => {
       const exactText = $("#epExact")?.value.trim() || "";
       saveBtn.textContent = files.length ? "Saving & uploading photos..." : "Submitting post...";
 
+      let shareableCreated = null;
       if (isPreview) {
         const previewPhotoUrl = files[0] ? await fileToDataUrl(files[0]) : "";
-        await apiJson("/posts", "POST", {
+        const previewCreated = await apiJson("/posts", "POST", {
           ...payload,
           exactLocation: exactText,
           privateClues: exactText,
           photoCount: files.length,
           ...(previewPhotoUrl ? { photoUrl: previewPhotoUrl } : {})
         });
+        shareableCreated = {
+          id: previewCreated?.id || "",
+          status: previewCreated?.status || "PENDING",
+          ...payload
+        };
         $("#editPostDialog").close();
         flash(files.length
           ? `Post created with ${files.length} photo(s) in preview!`
@@ -2284,6 +2328,11 @@ $("#editPostForm")?.addEventListener("submit", async event => {
             }
           }));
         }
+        shareableCreated = {
+          id: created?.id || "",
+          status: created?.status || "PENDING",
+          ...payload
+        };
         $("#editPostDialog").close();
         const isAutoApproved = created?.status === "APPROVED";
         if (isAutoApproved) {
@@ -2301,6 +2350,9 @@ $("#editPostForm")?.addEventListener("submit", async event => {
       loadDashboardFeed(true);
       if (currentSection !== "posts") location.hash = "#posts";
       else renderPosts();
+      if (shareableCreated) {
+        openSharePostDialog(shareableCreated, { justCreated: true });
+      }
       return;
     }
 
@@ -2334,6 +2386,7 @@ function renderPosts() {
       }
       if (post.status !== "REMOVED") {
         actions.append(
+          el("button", { class: "wbtn ghost small", type: "button", text: "Share", onclick: () => openSharePostDialog(post) }),
           el("button", { class: "wbtn ghost small", type: "button", text: "Edit", onclick: () => openEditPostDialog(post) }),
           el("button", {
             class: "wbtn ghost small", type: "button", text: "Close",

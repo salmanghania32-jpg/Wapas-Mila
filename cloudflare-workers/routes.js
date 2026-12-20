@@ -2020,6 +2020,30 @@ register("POST", "/api/admin/posts/:id/extend", "admin", async ({ params, body, 
   }
 });
 
+register("DELETE", "/api/admin/posts/:id", "admin", async ({ params, admin, db }) => {
+  try {
+    if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
+    const postId = params.id;
+    const path = `lost_found_posts/${postId}`;
+    const post = await readDocument(db, path);
+    if (!post) return apiError("Post not found.", 404);
+    if (post.status === "RETURNED" || post.returnedAt) {
+      return apiError("Verified returned items are kept in permanent history and cannot be deleted.", 409);
+    }
+    if (post.ownerId) {
+      const files = await db.listStorageFiles(`lost-found/${post.ownerId}/${postId}/`).catch(() => []);
+      await Promise.all((files || []).map(file => db.deleteStorageObject(file.name).catch(() => {})));
+    }
+    await db.deleteDocument(path);
+    await db.deleteDocument(`expired_posts/${postId}`).catch(() => {});
+    await writeLog(db, admin, "POST_DELETED", "lost_found_post", postId, `${post.postType || "ITEM"}: ${post.title || postId}`);
+    return json({ ok: true, deleted: true, id: postId });
+  } catch (error) {
+    cleanError(error, "Admin post delete");
+    return apiError("Could not permanently delete this post.");
+  }
+});
+
 register("POST", "/api/admin/appeals/:id/:action", "admin", async ({ params, admin, db }) => {
   if (!["approve", "reject"].includes(params.action)) return apiError("Unknown appeal action.", 400);
   try {

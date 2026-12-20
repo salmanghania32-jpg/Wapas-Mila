@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=41">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila"><meta name="apple-mobile-web-app-title" content="Wapas Mila">
 <title>Lost &amp; Found Board — Wapas Mila Pakistan</title>
@@ -68,6 +68,12 @@
     <h1>Lost &amp; Found</h1>
     <p class="sub">Browse approved posts or submit a new lost/found item for Admin approval.</p>
     <div id="lfMsg" class="alert" hidden></div>
+    <div id="lfPostShareBox" class="wm-share-card" hidden>
+      <h3 id="lfPostShareTitle">Share Your Post &amp; Wapas Mila Link</h3>
+      <p id="lfPostShareHint">Send this ready-made message to WhatsApp &amp; Facebook groups so more people can help right away.</p>
+      <pre id="lfPostSharePreview" class="wm-share-preview"></pre>
+      <div id="lfPostShareBar"></div>
+    </div>
     <p id="createCallout" class="hint" hidden>Sign in and get your account approved to report an item. <a href="login.html">Login</a> or <a href="signup.html">create an account</a>.</p>
     <div class="toolbar">
       <select id="lfType" aria-label="Post type"><option value="">Lost + Found</option><option>LOST</option><option>FOUND</option></select>
@@ -179,7 +185,17 @@
   </form>
 </dialog>
 
+<dialog id="lfShareDialog" aria-labelledby="lfShareTitle">
+  <h3 id="lfShareTitle" style="margin-top:0">Share on WhatsApp &amp; Facebook</h3>
+  <p id="lfShareHint" class="hint" style="margin-top:0">Share this post with a ready-made message and your Wapas Mila link.</p>
+  <pre id="lfSharePreview" class="wm-share-preview"></pre>
+  <div id="lfShareBar"></div>
+  <div class="acts" style="justify-content:flex-end;margin-top:14px">
+    <button class="btn btn-outline btn-sm" id="lfShareClose" type="button">Close</button>
+  </div>
+</dialog>
+
 <script src="site.js?v=4" defer></script>
-<script type="module" src="lost-found.js?v=3"></script>
+<script type="module" src="lost-found.js?v=4"></script>
 </body>
 </html>

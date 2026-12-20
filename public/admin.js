@@ -529,17 +529,67 @@ $("#adminMenuBtn")?.addEventListener("click", () => {
 });
 adminScrim?.addEventListener("click", closeAdminMenu);
 
-function openAdminTab(tabName) {
-  const btn = document.querySelector(`.sidebar .tab[data-tab="${tabName}"]`);
-  if (!btn) return;
-  document.querySelectorAll(".sidebar .tab").forEach(b => b.classList.remove("active"));
-  btn.classList.add("active");
-  const target = "tab-" + tabName;
-  document.querySelectorAll(".admin-main > section").forEach(s => { s.hidden = s.id !== target; });
-  const rawTitle = btn.querySelector(".admin-tab-label")?.textContent || btn.textContent;
-  if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = rawTitle.replace(/^\d+\.\s*/, "");
-  closeAdminMenu();
+const SETTINGS_SUB_TABS = new Map([
+  ["contact-messages", "Contact Messages"],
+  ["community-messages", "Community Feedback"],
+  ["reviews", "Review Requests"],
+  ["notifications", "Notifications"],
+  ["emails", "Email Management"],
+  ["moderation", "Messages & Moderation"],
+  ["cities", "Cities & Universities"],
+  ["rewards", "Rewards Management"],
+  ["website", "Website Management"],
+  ["logs", "Audit Logs"],
+  ["admin-settings", "Admin Security & Health"],
+  ["admin-account", "My Admin Account"]
+]);
+
+function syncSettingsTabBadge() {
+  const target = $("#settingsTabBadge");
+  if (!target) return;
+  const sum = ["#contactTabBadge", "#communityTabBadge", "#emailTabBadge"].reduce((acc, sel) => {
+    const el = $(sel);
+    if (!el || el.hidden) return acc;
+    const n = Number.parseInt(el.textContent || "0", 10);
+    return acc + (Number.isFinite(n) && n > 0 ? n : 0);
+  }, 0);
+  target.hidden = sum === 0;
+  target.textContent = String(sum);
 }
+
+const settingsBadgeObserver = typeof MutationObserver !== "undefined"
+  ? new MutationObserver(syncSettingsTabBadge)
+  : null;
+if (settingsBadgeObserver) {
+  ["#contactTabBadge", "#communityTabBadge", "#emailTabBadge"].forEach(sel => {
+    const el = $(sel);
+    if (el) settingsBadgeObserver.observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
+  });
+}
+
+function openAdminTab(tabName) {
+  const section = document.getElementById("tab-" + tabName);
+  if (!section) return;
+  const isSettingsSub = SETTINGS_SUB_TABS.has(tabName);
+  const sidebarKey = isSettingsSub ? "settings-hub" : tabName;
+  const btn = document.querySelector(`.sidebar .tab[data-tab="${sidebarKey}"]`);
+  document.querySelectorAll(".sidebar .tab").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  document.querySelectorAll(".admin-main > section").forEach(s => { s.hidden = s !== section; });
+  const backBar = $("#adminSettingsBackBar");
+  if (backBar) backBar.hidden = !isSettingsSub;
+  if (isSettingsSub && $("#adminSettingsBreadcrumb")) {
+    $("#adminSettingsBreadcrumb").textContent = `Settings / ${SETTINGS_SUB_TABS.get(tabName)}`;
+  }
+  const titleText = isSettingsSub
+    ? SETTINGS_SUB_TABS.get(tabName)
+    : (btn?.querySelector(".admin-tab-label")?.textContent || btn?.textContent || "Overview");
+  if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = titleText.replace(/^\d+\.\s*/, "");
+  closeAdminMenu();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+$("#adminBackToSettingsBtn")?.addEventListener("click", () => openAdminTab("settings-hub"));
 
 document.querySelectorAll(".sidebar .tab[data-tab]").forEach(btn => btn.addEventListener("click", () => {
   openAdminTab(btn.dataset.tab);
@@ -1197,6 +1247,38 @@ async function extendPost(id, btn = null) {
   finally { restoreBtn(); }
 }
 
+async function deletePost(post, btn = null, rowEl = null) {
+  const id = post?.id || post?.postId;
+  if (!id) return;
+  const label = post.title ? `"${post.title}"` : "this post";
+  const ok = await adminConfirm({
+    title: "Delete Post Permanently?",
+    text: `Permanently delete ${label} and its uploaded photos? This cannot be undone.`,
+    okText: "Delete Permanently",
+    danger: true
+  });
+  if (!ok) return;
+  const restoreBtn = setAdminBtnBusy(btn, "Deleting...");
+  try {
+    await api(`/posts/${encodeURIComponent(id)}`, "DELETE");
+    adminPosts = adminPosts.filter(p => p.id !== id);
+    if (rowEl?.remove) {
+      const parent = rowEl.parentElement;
+      rowEl.remove();
+      if (parent && !parent.children.length) {
+        parent.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No expired post history.")));
+      }
+    }
+    renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch"));
+    renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch"));
+    toast("Post permanently deleted.");
+    scheduleBackgroundRefresh([() => loadExpired(), () => loadStats(), () => loadLogs()]);
+  } catch (e) {
+    toast(e.message, true);
+    restoreBtn();
+  }
+}
+
 let adminPosts = [];
 async function loadPosts() {
   try {
@@ -1251,9 +1333,14 @@ function renderTypedPosts(type, body, filterEl, searchEl) {
     if (p.status === "APPROVED") {
       const extBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, "Extend");
       extBtn.onclick = () => extendPost(id, extBtn);
-      acts.append(act("remove", "Remove", "btn-danger"), extBtn);
+      acts.append(act("remove", "Remove", "btn-warn"), extBtn);
     }
     if (p.status === "REMOVED" || p.status === "EXPIRED" || p.status === "REJECTED") acts.append(act("restore", "Restore"));
+    if (p.status !== "RETURNED") {
+      const delBtn = h("button", { class: "btn btn-sm btn-danger", type: "button" }, "Delete");
+      delBtn.onclick = () => deletePost(p, delBtn);
+      acts.append(delBtn);
+    }
     body.append(h("tr", {}, h("td", {}, buildPostThumb(p)), h("td", {}, p.title), h("td", {}, p.postType), h("td", {}, p.category),
       h("td", {}, p.cityName), h("td", {}, badge(p.status)), h("td", {}, acts)));
   });
@@ -1286,14 +1373,18 @@ async function loadExpired() {
   if (snap.empty) return body.append(h("tr", {}, h("td", { colspan: "5", class: "empty" }, "No expired post history.")));
   snap.docs.forEach(d => {
     const p = d.data();
+    const row = h("tr", {});
     const extBtn = h("button", { class: "btn btn-sm", type: "button" }, "Extend");
     extBtn.onclick = () => extendPost(p.postId, extBtn);
     const resBtn = h("button", { class: "btn btn-sm btn-outline", type: "button" }, "Restore");
     resBtn.onclick = () => postAction(p.postId, "restore", resBtn);
-    body.append(h("tr", {},
+    const delBtn = h("button", { class: "btn btn-sm btn-danger", type: "button" }, "Delete");
+    delBtn.onclick = () => deletePost({ id: p.postId, title: p.title }, delBtn, row);
+    row.append(
       h("td", {}, p.title), h("td", {}, p.city), h("td", {}, fmtDate(p.expiryDate)),
       h("td", {}, fmtDate(p.expiredTimestamp)),
-      h("td", {}, h("div", { class: "acts" }, extBtn, resBtn))));
+      h("td", {}, h("div", { class: "acts" }, extBtn, resBtn, delBtn)));
+    body.append(row);
   });
 }
 

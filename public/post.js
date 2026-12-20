@@ -2,6 +2,7 @@ import { auth, API_BASE } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getProfile, canAccess } from "./auth.js";
 import { initLocationVpnGuard } from "./location-guard.js";
+import { createShareBar } from "./share-post.js?v=1";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -62,8 +63,16 @@ async function loadPost() {
       photos.append(image);
     });
 
-    const shareText = `Wapas Mila ${post.postType.toLowerCase()} item: ${post.title} in ${post.cityName}.`;
-    $("#shareWhatsApp").href = "https://wa.me/?text=" + encodeURIComponent(`${shareText} ${location.href}`);
+    const shareWrap = $("#postShareWrap");
+    const shareBarHost = $("#postShareBar");
+    if (shareWrap && shareBarHost) {
+      shareBarHost.replaceChildren(createShareBar({ ...post, status: post.status || "APPROVED", id: post.id || postId }, {
+        onCopy: ok => {
+          if (ok) notice("Message & Wapas Mila link copied! Paste it in any WhatsApp or Facebook group.", "success");
+        }
+      }));
+      shareWrap.hidden = false;
+    }
     $("#startChat").hidden = !canAccess(currentUser, profile);
     $("#reportPost").hidden = !canAccess(currentUser, profile);
   } catch (error) {

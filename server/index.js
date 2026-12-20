@@ -2233,6 +2233,32 @@ app.post("/api/admin/posts/:id/extend", requireAdmin, async (req, res) => {
   }
 });
 
+app.delete("/api/admin/posts/:id", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
+    const postId = req.params.id;
+    const ref = adminDb.doc("lost_found_posts/" + postId);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Post not found." });
+    const post = snap.data() || {};
+    if (isReturnedPost(post)) {
+      return res.status(409).json({ error: "Verified returned items are kept in permanent history and cannot be deleted." });
+    }
+    if (post.ownerId) {
+      const prefix = `lost-found/${post.ownerId}/${postId}/`;
+      const [files] = await adminStorage.bucket().getFiles({ prefix }).catch(() => [[]]);
+      await Promise.all((files || []).map(file => file.delete({ ignoreNotFound: true }).catch(() => {})));
+    }
+    await ref.delete();
+    await adminDb.doc("expired_posts/" + postId).delete().catch(() => {});
+    await writeLog(req.admin, "POST_DELETED", "lost_found_post", postId, `${post.postType || "ITEM"}: ${post.title || postId}`);
+    res.json({ ok: true, deleted: true, id: postId });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not permanently delete this post." });
+  }
+});
+
 app.post("/api/admin/appeals/:id/:action", requireAdmin, async (req, res) => {
   if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Appeal not found." });
   if (!["approve","reject"].includes(req.params.action)) return res.status(400).json({ error: "Unknown appeal action." });

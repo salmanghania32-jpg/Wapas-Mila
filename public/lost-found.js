@@ -8,6 +8,7 @@ import "./i18n.js";
 import { histogramSimilarity } from "./photo-similarity.js";
 import { coarseCoordinates, distanceKm } from "./geo.js";
 import { generateItemVisualFile } from "./item-visual-generator.js";
+import { createShareBar, buildPostShareData } from "./share-post.js?v=1";
 
 const $ = s => document.querySelector(s);
 let currentUser = null, profile = null, posts = [], nearbyPosition = null, photoResults = null;
@@ -328,7 +329,12 @@ function renderPosts() {
     detailsLink.className = "btn btn-sm btn-outline details";
     detailsLink.href = `post.html?id=${encodeURIComponent(p.id)}`;
     detailsLink.textContent = "Details";
-    acts.append(detailsLink);
+    const shareBtn = document.createElement("button");
+    shareBtn.type = "button";
+    shareBtn.className = "btn btn-sm btn-outline";
+    shareBtn.textContent = "Share";
+    shareBtn.addEventListener("click", () => openLfShareDialog({ ...p, status: p.status || "APPROVED" }));
+    acts.append(detailsLink, shareBtn);
 
     if (memberCanAct) {
       const reportBtn = document.createElement("button");
@@ -358,6 +364,38 @@ function renderPosts() {
     card.append(typeBadge, heading, desc, meta, acts);
     box.append(card);
   });
+}
+
+function openLfShareDialog(post) {
+  const dlg = $("#lfShareDialog");
+  if (!dlg) return;
+  const data = buildPostShareData(post);
+  if ($("#lfSharePreview")) $("#lfSharePreview").textContent = data.message;
+  if ($("#lfShareBar")) {
+    $("#lfShareBar").replaceChildren(createShareBar(post, {
+      onCopy: ok => { if (ok) notice("Message & Wapas Mila link copied!", "success"); }
+    }));
+  }
+  if ($("#lfShareClose")) $("#lfShareClose").onclick = () => dlg.close();
+  dlg.showModal();
+}
+
+function showInlinePostShare(post) {
+  const box = $("#lfPostShareBox");
+  if (!box) return;
+  const data = buildPostShareData(post);
+  if ($("#lfPostSharePreview")) $("#lfPostSharePreview").textContent = data.message;
+  if ($("#lfPostShareHint")) {
+    $("#lfPostShareHint").textContent = data.isLive
+      ? "Your post is live! Share it in WhatsApp & Facebook groups with one tap."
+      : "While Admin reviews your post, share this ready-made message with https://wapasmila.store in your groups.";
+  }
+  if ($("#lfPostShareBar")) {
+    $("#lfPostShareBar").replaceChildren(createShareBar(post, {
+      onCopy: ok => { if (ok) notice("Message & Wapas Mila link copied! Paste it in any group.", "success"); }
+    }));
+  }
+  box.hidden = false;
 }
 
 function askReportReason() {
@@ -743,7 +781,16 @@ $("#submitPostForm").addEventListener("submit", async e => {
         : statusText,
       "success"
     );
-    $("#lfMsg")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    showInlinePostShare({
+      id: out?.id || "",
+      status: out?.status || "PENDING",
+      postType: body.postType,
+      title: body.title,
+      category: body.category,
+      cityName: body.cityName,
+      approximateLocation: body.approximateLocation
+    });
+    $("#lfPostShareBox")?.scrollIntoView({ behavior: "smooth", block: "center" });
     await loadPosts();
   } catch (e2) {
     notice(e2.message || "Could not submit your post.", "error");

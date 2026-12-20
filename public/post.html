@@ -11,7 +11,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
 <link rel="shortcut icon" href="/favicon.ico">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=41">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -42,7 +42,10 @@
     <div class="acts">
       <button id="startChat" class="btn" type="button" hidden>Chat with item owner</button>
       <button id="reportPost" class="btn btn-outline" type="button" hidden>Report this post</button>
-      <a id="shareWhatsApp" class="btn btn-outline" target="_blank" rel="noopener noreferrer">Share safely on WhatsApp</a>
+    </div>
+    <div id="postShareWrap" class="post-share-wrap" hidden>
+      <span class="post-share-label">Help spread the word with your Wapas Mila link</span>
+      <div id="postShareBar"></div>
     </div>
   </article>
 </main>
@@ -69,7 +72,7 @@
 </dialog>
 
 <script type="module" src="app.js?v=2"></script>
-<script type="module" src="post.js?v=3"></script>
+<script type="module" src="post.js?v=4"></script>
 <script src="site.js?v=4" defer></script>
 <script type="module" src="pwa.js"></script>
 </body>
