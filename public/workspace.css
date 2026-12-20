@@ -1,4 +1,4 @@
-/* Wapas Mila 2026/2027 Member Workspace & Pending Experience */
+/* Wapas Mila 2027 Member Workspace & Pending Experience */
 .ws-body{
   --g:#15803D; --gd:#14532D; --deep:#0C2919;
   --gl:#ECFDF3; --gs:#F2F8F4; --line:#D3E4D7;
@@ -415,7 +415,7 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
 }
 .ws-account-photo-panel .ws-avatar{width:76px;height:76px;font-size:1.6rem}
 
-/* ---------- 2026/2027 Upgraded Private Chat ---------- */
+/* ---------- 2027 Upgraded Private Chat ---------- */
 .chat{
   display:grid;grid-template-columns:330px 1fr;gap:0;border:1px solid var(--line);
   border-radius:18px;background:#fff;overflow:hidden;height:calc(100vh - 185px);min-height:500px;
