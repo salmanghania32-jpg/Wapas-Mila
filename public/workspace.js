@@ -9,7 +9,7 @@ import { ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebase
 import * as A from "./auth.js";
 import { readProfilePhoto, precompressProfilePhoto } from "./profile-photos.js?v=2";
 import { messageReceipt, toMs } from "./chat-receipts.js";
-import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
+import { initLocationVpnGuard, refreshLocationVerification, triggerOneClickLocation, startLocationPermissionWatcher, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
 import { renderSupportThreadList } from "./support-composer.js";
 import { mountCommunityBoard } from "./community-board.js";
 import { createShareBar, buildPostShareData } from "./share-post.js?v=1";
@@ -178,6 +178,7 @@ const SECTIONS = {
   explore: ["Explore Items", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-4.5-4.5"],
   lost: ["Lost Items", "M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
   found: ["Found Items", "M20 6 9 17l-5-5"],
+  stolen: ["Stolen Alerts", "M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm0 7v4m0 4h.01"],
   posts: ["My Posts", "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"],
   community: ["Community", "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"],
   messages: ["Messages", "M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"],
@@ -193,11 +194,12 @@ const SETTINGS_NAV = ["account", "profile", "notifications", "returned", "commun
 const SETTINGS_LABELS = {
   account: "Profile & Preferences"
 };
-const BROWSE = { explore: "", lost: "LOST", found: "FOUND" };
+const BROWSE = { explore: "", lost: "LOST", found: "FOUND", stolen: "STOLEN" };
 
 let user = null, profile = null, dash = null, currentSection = "";
 let postsCache = null, postsLoadPromise = null, activeChat = null, conversations = [], exploreTypeFilter = "", pendingChatToOpen = null;
 let dashFeedType = "", dashFeedLimit = 12, allPostsView = "split";
+let dashOnlyMyCity = false, apOnlyMyCity = false;
 let chatUnsubs = [], notifUnsub = null, listTimer = null, chatDoc = null;
 const photoUrls = new Map();
 const photoPromises = new Map();
@@ -245,6 +247,13 @@ const previewData = {
       approximateLocation: "University Road Bus Stop",
       description: "Left my backpack containing semester notes and an empty pouch. Please help return it safely.",
       photoUrl: "assets/photos/personal-bag-640.webp", createdAt: Date.now() - 1000 * 60 * 780
+    },
+    {
+      id: "pv-post-5", postType: "STOLEN", status: "APPROVED", title: "Black Honda CD 125 Stolen near Cantt Bazar",
+      category: "Vehicles", brand: "Honda", color: "Black", cityName: "Lahore", province: "Punjab",
+      approximateLocation: "Cantt Main Market Parking",
+      description: "Stolen motorcycle with slight scratch on the tank side. If spotted, please message privately without sharing personal phone numbers.",
+      photoUrl: "", createdAt: Date.now() - 1000 * 60 * 55
     }
   ],
   myPosts: [
@@ -636,6 +645,7 @@ function previewApiResponse(path, method, body) {
       stats: {
         totalLostPosts: previewData.publicPosts.filter(p => p.postType === "LOST").length,
         totalFoundPosts: previewData.publicPosts.filter(p => p.postType === "FOUND").length,
+        totalStolenPosts: previewData.publicPosts.filter(p => p.postType === "STOLEN").length,
         activePosts: previewData.myPosts.filter(p => p.status === "APPROVED").length,
         returnedItems: previewData.returnedItems.length,
         pendingRequests: previewData.myPosts.filter(p => p.status === "PENDING").length,
@@ -887,7 +897,8 @@ function stat(value, label, href) {
 }
 
 function itemCard(item, { href, imageNode, tags = [], footerNode = null } = {}) {
-  const media = imageNode || el("div", { class: "ph", text: item.postType === "FOUND" ? "Found" : "Lost" });
+  const phLabel = item.postType === "FOUND" ? "Found" : item.postType === "STOLEN" ? "Stolen" : "Lost";
+  const media = imageNode || el("div", { class: `ph${item.postType === "STOLEN" ? " is-stolen" : ""}`, text: phLabel });
   const when = relativeTimeText(item.publishedAt || item.createdAt);
   return el(href ? "a" : "div", { class: "ws-item", ...(href ? { href } : {}) }, media,
     el("div", { class: "ws-item-body" },
@@ -906,24 +917,39 @@ function publicImage(item) {
 }
 
 function buildMemberPostCard(post) {
+  const msgLabel = post.postType === "FOUND"
+    ? "Message Finder"
+    : post.postType === "STOLEN"
+      ? "Report Sighting"
+      : "Message Owner";
   const actionBtn = post.isOwner
     ? el("a", {
       class: "wbtn ghost small ws-item-msg-btn",
       href: "#posts",
-      text: "Your Post · Manage",
+      text: "Manage Post",
       onclick: ev => ev.stopPropagation()
     })
     : el("button", {
-      class: "wbtn small ws-item-msg-btn",
+      class: `wbtn small ws-item-msg-btn${post.postType === "STOLEN" ? " stolen" : ""}`,
       type: "button",
-      text: post.postType === "FOUND" ? "Message Finder" : "Message Owner",
+      text: msgLabel,
       onclick: ev => {
         ev.stopPropagation();
         startChatFromPost(post, ev.currentTarget);
       }
     });
+  const shareBtn = el("button", {
+    class: "wbtn ghost small ws-item-share-btn",
+    type: "button",
+    "aria-label": `Share ${post.title || "post"} on WhatsApp or Facebook`,
+    title: "Share on WhatsApp / Facebook",
+    onclick: ev => {
+      ev.stopPropagation();
+      openSharePostDialog(post);
+    }
+  }, navSvg("M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"), el("span", { text: "Share" }));
   const areaHint = post.approximateLocation ? el("small", { text: post.approximateLocation }) : null;
-  const foot = el("div", { class: "ws-item-card-foot" }, actionBtn);
+  const foot = el("div", { class: "ws-item-card-foot" }, actionBtn, shareBtn);
   const card = itemCard(post, {
     imageNode: publicImage(post),
     tags: [post.postType],
@@ -1058,7 +1084,7 @@ function show(key) {
   currentSection = key;
   const domKey = key === "ai" ? "dashboard" : (BROWSE[key] !== undefined ? "explore" : key);
   document.querySelectorAll(".ws-section").forEach(section => { section.hidden = section.id !== `sec-${domKey}`; });
-  const navActiveKey = (key === "explore" || key === "lost" || key === "found") ? "allposts" : key;
+  const navActiveKey = (key === "explore" || key === "lost" || key === "found" || key === "stolen") ? "allposts" : key;
   const inSettings = SETTINGS_NAV.includes(navActiveKey);
   document.querySelectorAll("#nav a").forEach(link => {
     if (link.dataset.key === navActiveKey) link.setAttribute("aria-current", "page");
@@ -1070,7 +1096,7 @@ function show(key) {
     const targetKey = link.dataset.key;
     const isMatch = targetKey === key
       || (targetKey === "dashboard" && key === "ai")
-      || (targetKey === "allposts" && (key === "explore" || key === "lost" || key === "found"))
+      || (targetKey === "allposts" && (key === "explore" || key === "lost" || key === "found" || key === "stolen"))
       || (targetKey === "account" && inSettings);
     if (isMatch) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
   });
@@ -1167,13 +1193,17 @@ function renderDashboard() {
   if ($("#heroProgressFill")) $("#heroProgressFill").style.width = `${pct}%`;
   if ($("#heroProgressBarWrap")) $("#heroProgressBarWrap").setAttribute("aria-valuenow", String(Math.min(10, stars)));
 
+  const stolenCount = Array.isArray(postsCache)
+    ? postsCache.filter(p => p.postType === "STOLEN").length
+    : Number(dash.stats.totalStolenPosts ?? 0);
   const stats = $("#stats");
   stats.replaceChildren(
-    stat(dash.stats.totalLostPosts ?? 0, "Total Lost Posts", "#lost"),
-    stat(dash.stats.totalFoundPosts ?? 0, "Total Found Posts", "#found"),
-    stat(dash.stats.activePosts ?? 0, "My Active Posts", "#posts"),
-    stat(dash.stats.unreadMessages ?? 0, "Unread Messages", "#messages")
+    stat(dash.stats.totalLostPosts ?? 0, "Lost Posts", "#lost"),
+    stat(dash.stats.totalFoundPosts ?? 0, "Found Posts", "#found"),
+    stat(stolenCount, "Stolen Alerts", "#stolen"),
+    stat(dash.stats.activePosts ?? 0, "My Active Posts", "#posts")
   );
+  syncMyCityButtons();
   const activity = $("#activity");
   activity.replaceChildren(...(dash.activity.length ? dash.activity.map(entry =>
     el("li", {}, el("div", {}, entry.href ? el("a", { href: entry.href, text: entry.title }) : el("b", { text: entry.title }),
@@ -1193,7 +1223,9 @@ function renderDashboard() {
       chat.unread ? el("span", { class: "ws-pill", text: String(chat.unread) }) : null);
   }) : [el("li", {}, empty("No conversations yet."))]));
 
-  setPill("pill-allposts", Number(dash.stats.totalLostPosts || 0) + Number(dash.stats.totalFoundPosts || 0));
+  setPill("pill-allposts", Array.isArray(postsCache)
+    ? postsCache.length
+    : Number(dash.stats.totalLostPosts || 0) + Number(dash.stats.totalFoundPosts || 0) + Number(dash.stats.totalStolenPosts || 0));
   loadSmartMatches();
   loadDashboardFeed();
 }
@@ -1205,6 +1237,8 @@ async function ensurePublicPosts(force = false) {
     .then(data => {
       postsCache = Array.isArray(data?.posts) ? data.posts : [];
       setPill("pill-allposts", postsCache.length);
+      const stolenCardNum = document.querySelector('#stats a[href="#stolen"] b');
+      if (stolenCardNum) stolenCardNum.textContent = String(postsCache.filter(p => p.postType === "STOLEN").length);
       syncBrowseFilterOptions();
       syncDashFeedFilterOptions();
       syncAllPostsFilterOptions();
@@ -1274,15 +1308,40 @@ function syncAllPostsFilterOptions() {
   }
 }
 
+function getMemberCityName() {
+  return String(dash?.profile?.cityName || dash?.profile?.detectedLocation?.city || profile?.cityName || "").trim();
+}
+
+function syncMyCityButtons() {
+  const myCity = getMemberCityName();
+  const labelText = myCity ? `Sirf ${myCity}` : "Sirf Mera Shehar";
+  const dashBtn = $("#dashMyCityBtn");
+  const apBtn = $("#apMyCityBtn");
+  if (dashBtn) {
+    dashBtn.setAttribute("aria-pressed", String(dashOnlyMyCity));
+    dashBtn.classList.toggle("is-active", dashOnlyMyCity);
+    if ($("#dashMyCityLabel")) $("#dashMyCityLabel").textContent = labelText;
+    dashBtn.hidden = !myCity;
+  }
+  if (apBtn) {
+    apBtn.setAttribute("aria-pressed", String(apOnlyMyCity));
+    apBtn.classList.toggle("is-active", apOnlyMyCity);
+    if ($("#apMyCityLabel")) $("#apMyCityLabel").textContent = labelText;
+    apBtn.hidden = !myCity;
+  }
+}
+
 async function renderAllPosts(force = false) {
   const lostGrid = $("#apLostGrid");
   const foundGrid = $("#apFoundGrid");
+  const stolenGrid = $("#apStolenGrid");
   const singleGrid = $("#apSingleGrid");
   const splitWrap = $("#apSplitWrap");
   const singleWrap = $("#apSingleWrap");
   const tabsWrap = $("#apViewTabs");
   if (!lostGrid || !foundGrid || !singleGrid) return;
 
+  syncMyCityButtons();
   if (tabsWrap) {
     tabsWrap.querySelectorAll("button[data-ap-view]").forEach(btn => {
       btn.setAttribute("aria-pressed", String((btn.dataset.apView || "split") === allPostsView));
@@ -1293,6 +1352,7 @@ async function renderAllPosts(force = false) {
     if (allPostsView === "split") {
       lostGrid.replaceChildren(empty("Loading Lost posts..."));
       foundGrid.replaceChildren(empty("Loading Found posts..."));
+      if (stolenGrid) stolenGrid.replaceChildren(empty("Loading Stolen alerts..."));
     } else {
       singleGrid.replaceChildren(empty("Loading all website posts..."));
     }
@@ -1302,6 +1362,7 @@ async function renderAllPosts(force = false) {
       const errNode = empty(error.message || "Could not load website posts.");
       lostGrid.replaceChildren(errNode);
       foundGrid.replaceChildren(errNode.cloneNode(true));
+      if (stolenGrid) stolenGrid.replaceChildren(errNode.cloneNode(true));
       singleGrid.replaceChildren(errNode.cloneNode(true));
       return;
     }
@@ -1313,15 +1374,19 @@ async function renderAllPosts(force = false) {
   const city = $("#apCity")?.value || "";
   const category = $("#apCategory")?.value || "";
   const sortMode = $("#apSort")?.value || "newest";
-  const myCity = (dash?.profile?.cityName || profile?.cityName || "").toLowerCase();
+  const myCity = getMemberCityName().toLowerCase();
   const postTs = p => Date.parse(p.publishedAt || p.createdAt || "") || toMs(p.publishedAt) || toMs(p.createdAt);
 
   const filtered = postsCache
-    .filter(post =>
-      (!city || post.cityName === city)
-      && (!category || post.category === category)
-      && (!needle || [post.title, post.description, post.color, post.category, post.cityName, post.brand, post.approximateLocation]
-        .join(" ").toLowerCase().includes(needle)))
+    .filter(post => {
+      const postCity = String(post.cityName || "").trim().toLowerCase();
+      const cityHit = !apOnlyMyCity || !myCity || postCity.includes(myCity) || myCity.includes(postCity);
+      return cityHit
+        && (!city || post.cityName === city)
+        && (!category || post.category === category)
+        && (!needle || [post.title, post.description, post.color, post.category, post.cityName, post.brand, post.approximateLocation]
+          .join(" ").toLowerCase().includes(needle));
+    })
     .sort((a, b) => {
       if (sortMode === "city" && myCity) {
         const aHit = (a.cityName || "").toLowerCase() === myCity ? 1 : 0;
@@ -1333,22 +1398,34 @@ async function renderAllPosts(force = false) {
 
   const lostRows = filtered.filter(p => p.postType === "LOST");
   const foundRows = filtered.filter(p => p.postType === "FOUND");
+  const stolenRows = filtered.filter(p => p.postType === "STOLEN");
 
   if ($("#apTotalCount")) $("#apTotalCount").textContent = String(filtered.length);
   if ($("#apLostKpi")) $("#apLostKpi").textContent = String(lostRows.length);
   if ($("#apFoundKpi")) $("#apFoundKpi").textContent = String(foundRows.length);
+  if ($("#apStolenKpi")) $("#apStolenKpi").textContent = String(stolenRows.length);
   if ($("#apLostCount")) $("#apLostCount").textContent = `${lostRows.length} item${lostRows.length === 1 ? "" : "s"}`;
   if ($("#apFoundCount")) $("#apFoundCount").textContent = `${foundRows.length} item${foundRows.length === 1 ? "" : "s"}`;
+  if ($("#apStolenCount")) $("#apStolenCount").textContent = `${stolenRows.length} alert${stolenRows.length === 1 ? "" : "s"}`;
 
   if (allPostsView === "split") {
     if (splitWrap) splitWrap.hidden = false;
     if (singleWrap) singleWrap.hidden = true;
     lostGrid.replaceChildren(...(lostRows.length ? lostRows.map(buildMemberPostCard) : [empty("No matching Lost posts right now.")]));
     foundGrid.replaceChildren(...(foundRows.length ? foundRows.map(buildMemberPostCard) : [empty("No matching Found posts right now.")]));
+    if (stolenGrid) {
+      stolenGrid.replaceChildren(...(stolenRows.length ? stolenRows.map(buildMemberPostCard) : [empty("No matching Stolen alerts right now.")]));
+    }
   } else {
     if (splitWrap) splitWrap.hidden = true;
     if (singleWrap) singleWrap.hidden = false;
-    const shown = allPostsView === "LOST" ? lostRows : allPostsView === "FOUND" ? foundRows : filtered;
+    const shown = allPostsView === "LOST"
+      ? lostRows
+      : allPostsView === "FOUND"
+        ? foundRows
+        : allPostsView === "STOLEN"
+          ? stolenRows
+          : filtered;
     singleGrid.replaceChildren(...(shown.length ? shown.map(buildMemberPostCard) : [empty("No matching posts found. Try clearing filters.")]));
   }
 }
@@ -1360,6 +1437,7 @@ function renderDashboardFeed() {
   const moreBtn = $("#dashFeedMoreBtn");
   if (!grid || !Array.isArray(postsCache)) return;
 
+  syncMyCityButtons();
   const pillsWrap = $("#dashFeedTypePills");
   if (pillsWrap) {
     pillsWrap.querySelectorAll("button[data-feed-type]").forEach(btn => {
@@ -1370,21 +1448,26 @@ function renderDashboardFeed() {
   const needle = ($("#dashFeedSearch")?.value || "").trim().toLowerCase();
   const city = $("#dashFeedCity")?.value || "";
   const category = $("#dashFeedCategory")?.value || "";
+  const myCity = getMemberCityName().toLowerCase();
   const postTs = p => Date.parse(p.publishedAt || p.createdAt || "") || toMs(p.publishedAt) || toMs(p.createdAt);
 
   const rows = postsCache
-    .filter(post =>
-      (!dashFeedType || post.postType === dashFeedType)
-      && (!city || post.cityName === city)
-      && (!category || post.category === category)
-      && (!needle || [post.title, post.description, post.color, post.category, post.cityName, post.brand, post.approximateLocation]
-        .join(" ").toLowerCase().includes(needle)))
+    .filter(post => {
+      const postCity = String(post.cityName || "").trim().toLowerCase();
+      const myCityHit = !dashOnlyMyCity || !myCity || postCity.includes(myCity) || myCity.includes(postCity);
+      return myCityHit
+        && (!dashFeedType || post.postType === dashFeedType)
+        && (!city || post.cityName === city)
+        && (!category || post.category === category)
+        && (!needle || [post.title, post.description, post.color, post.category, post.cityName, post.brand, post.approximateLocation]
+          .join(" ").toLowerCase().includes(needle));
+    })
     .sort((a, b) => postTs(b) - postTs(a));
 
   if (countEl) countEl.textContent = `${rows.length} post${rows.length === 1 ? "" : "s"}`;
 
   const visible = rows.slice(0, dashFeedLimit);
-  grid.replaceChildren(...(visible.length ? visible.map(buildMemberPostCard) : [empty("No matching platform posts found.")]));
+  grid.replaceChildren(...(visible.length ? visible.map(buildMemberPostCard) : [empty(dashOnlyMyCity ? `No matching posts in ${getMemberCityName()} yet. Tap "${getMemberCityName()}" again to view all cities.` : "No matching platform posts found.")]));
 
   if (foot && moreBtn) {
     const remaining = rows.length - visible.length;
@@ -1424,12 +1507,13 @@ function localAnalyzeQuery(rawQuery, requestedType = "") {
     .replace(/\b\d{5}[-\s]?\d{7}[-\s]?\d\b/g, "[CNIC hidden]")
     .replace(/(?:\+?92|0092|0)?[\s.-]*3\d{2}[\s.-]*\d{3}[\s.-]*\d{4}\b/g, "[phone hidden]")
     .replace(/\b\d{9,15}\b/g, "[number hidden]");
-  const explicit = requestedType === "LOST" || requestedType === "FOUND" ? requestedType : "";
+  const explicit = ["LOST", "FOUND", "STOLEN"].includes(requestedType) ? requestedType : "";
   const foundHits = /\b(found|picked\s*up|mila|mili|mil\s*gaya|mil\s*gayi|uthaya)\b|ملا|ملی/i.test(clean);
+  const stolenHits = /\b(stolen|theft|chori|snatched|chheen|loot|robbery|daketi|chor)\b|چوری|چھین/i.test(clean);
   const lostHits = /\b(lost|missing|misplaced|dropped|kho|gir|gum|bhool|reh\s*gaya|reh\s*gayi)\b|گم|کھو/i.test(clean);
-  const postType = explicit || (foundHits && !lostHits ? "FOUND" : "LOST");
+  const postType = explicit || (stolenHits && !foundHits ? "STOLEN" : foundHits && !lostHits ? "FOUND" : "LOST");
   const isUrdu = /[\u0600-\u06FF]/.test(clean);
-  const isRomanUr = !isUrdu && /\b(mera|meri|gaya|gayi|kho|gir|mila|mili|hai|mein|par|ke|ki|ka|aur)\b/i.test(clean);
+  const isRomanUr = !isUrdu && /\b(mera|meri|gaya|gayi|kho|gir|mila|mili|chori|hai|mein|par|ke|ki|ka|aur)\b/i.test(clean);
   const catRules = [
     ["Mobile", /\b(phone|mobile|smartphone|iphone|samsung|android|xiaomi|redmi|oppo|vivo|infinix|tecno|realme|nokia)\b|موبائل|فون/i],
     ["Wallet", /\b(wallet|batua|batwa|purse|cardholder)\b|بٹوہ|پرس/i],
@@ -1440,7 +1524,14 @@ function localAnalyzeQuery(rawQuery, requestedType = "") {
     ["Watch", /\b(watch|ghari|smartwatch|casio|rolex)\b|گھڑی/i],
     ["Jewellery", /\b(ring|angoothi|necklace|bracelet|bangle|jewellery|jewelry)\b/i],
     ["Documents", /\b(document|documents|kagaz|kaghaz|passport|file|degree|certificate)\b|کاغذات|پاسپورٹ/i],
-    ["Pets", /\b(cat|kitten|billi|dog|puppy|kutta|parrot|tota|pet)\b/i]
+    ["Pets", /\b(cat|kitten|billi|dog|puppy|kutta|parrot|tota|pet)\b/i],
+    ["Animals & Livestock", /\b(cow|gaaye|gaye|buffalo|bhains|goat|bakri|bakra|sheep|bher|horse|ghora|camel|oont|bull|calf|livestock|janwar|animal)\b|گائے|بھینس|بکری|جانور/i],
+    ["Vehicles", /\b(bike|motorcycle|motorbike|car|gari|gaari|rickshaw|van|truck|tractor|cycle|bicycle|scooter|loader)\b|موٹر\s*سائیکل|گاڑی|ٹریکٹر/i],
+    ["Machinery & Tools", /\b(machinery|machine|generator|motor|water\s*pump|pump|tubewell|drill|welding|thresher|inverter|ups|solar|compressor|engine|tools)\b|مشین|جنریٹر|موٹر/i],
+    ["Electronics", /\b(tv|led|fridge|freezer|ac|camera|speaker|power\s*bank|earbuds|router|battery|electronics|fan)\b/i],
+    ["Stolen / Theft", /\b(stolen|theft|chori|snatched|chheen|loot|robbery|daketi)\b|چوری/i],
+    ["Clothing & Shoes", /\b(clothes|kapre|kapray|shirt|jacket|shoes|jootay|scarf|shawl|glasses|ainak)\b/i],
+    ["Home & Furniture", /\b(furniture|chair|table|sofa|bed|cylinder|bartan|carpet|cooler|heater)\b/i]
   ];
   const category = (catRules.find(([, re]) => re.test(clean)) || ["Other"])[0];
   const brands = ["Samsung", "Apple", "iPhone", "Xiaomi", "Redmi", "Oppo", "Vivo", "Infinix", "Tecno", "Honda", "Toyota", "Suzuki", "Dell", "HP", "Lenovo", "Casio", "Jafferjees"];
@@ -1452,6 +1543,7 @@ function localAnalyzeQuery(rawQuery, requestedType = "") {
   ];
   const color = (colors.find(([, re]) => re.test(clean)) || [""])[0];
   const cities = [
+    ["Shorkot", /\b(shorkot|shorkot\s*cantt)\b/i],
     ["Lahore", /\b(lahore|lhr|gulberg|model\s*town|liberty|uet|lums|johar\s*town)\b/i],
     ["Karachi", /\b(karachi|khi|clifton|gulshan|korangi|nazimabad|tariq\s*road)\b/i],
     ["Islamabad", /\b(islamabad|isb|f-6|f-7|f-8|f-9|g-9|nust|fast|comsats|blue\s*area)\b/i],
@@ -1464,7 +1556,7 @@ function localAnalyzeQuery(rawQuery, requestedType = "") {
     ["Gujranwala", /\b(gujranwala)\b/i]
   ];
   const city = (cities.find(([, re]) => re.test(clean)) || [""])[0];
-  const suggestedTitle = `${[postType === "FOUND" ? "Found" : "Lost", color, brand, category === "Other" ? "Item" : category].filter(Boolean).join(" ")}${city ? ` in ${city}` : ""}`.slice(0, 96);
+  const suggestedTitle = `${[postType === "FOUND" ? "Found" : postType === "STOLEN" ? "Stolen" : "Lost", color, brand, category === "Other" ? "Item" : category].filter(Boolean).join(" ")}${city ? ` in ${city}` : ""}`.slice(0, 96);
   const replySummary = isUrdu
     ? `آپ کی تفصیل سے ${category}${city ? ` (${city})` : ""} کی پوسٹ کا ڈرافٹ تیار ہے — نیچے دیے گئے بٹن سے پوسٹ جمع کریں۔`
     : isRomanUr
@@ -1547,9 +1639,12 @@ function initWorkspaceAiAssistant() {
 
   const renderAiOutput = (assist, matches, originalQuery) => {
     resultBox.replaceChildren();
+    const pType = assist.postType === "FOUND" ? "FOUND" : assist.postType === "STOLEN" ? "STOLEN" : "LOST";
+    const typeLabel = pType === "FOUND" ? "FOUND ITEM" : pType === "STOLEN" ? "STOLEN / THEFT ALERT" : "LOST ITEM";
+    const dirLabel = pType === "FOUND" ? "Found Item" : pType === "STOLEN" ? "Stolen Alert" : "Lost Item";
     const badge = el("span", {
-      class: `ws-tag ${assist.postType === "FOUND" ? "FOUND" : "LOST"}`,
-      text: assist.postType === "FOUND" ? "FOUND ITEM" : "LOST ITEM"
+      class: `ws-tag ${pType}`,
+      text: typeLabel
     });
     const title = el("h3", { text: assist.suggestedTitle || "Item Recovery Summary" });
     const metaText = [assist.category, assist.city, assist.brand, assist.color].filter(Boolean).join(" · ");
@@ -1558,7 +1653,7 @@ function initWorkspaceAiAssistant() {
       metaText ? el("span", { class: "ws-ai-meta", text: metaText }) : null);
 
     const extractedItems = [
-      ["Direction", assist.postType === "FOUND" ? "Found Item" : "Lost Item"],
+      ["Direction", dirLabel],
       ["Category", assist.category || "Other"],
       assist.city ? ["Location", assist.city] : null,
       assist.brand ? ["Brand", assist.brand] : null,
@@ -1601,14 +1696,14 @@ function initWorkspaceAiAssistant() {
     }
 
     const createFromAiBtn = el("button", {
-      class: "wbtn",
+      class: `wbtn${pType === "STOLEN" ? " stolen" : ""}`,
       type: "button",
-      text: `Create ${assist.postType === "FOUND" ? "Found" : "Lost"} Post with Smart Draft →`,
+      text: `Create ${dirLabel} Post with Smart Draft →`,
       onclick: () => {
         openEditPostDialog({
           id: "__new__",
-          postType: assist.postType === "FOUND" ? "FOUND" : "LOST",
-          category: assist.category || "Other",
+          postType: pType,
+          category: assist.category || (pType === "STOLEN" ? "Stolen / Theft" : "Other"),
           title: assist.suggestedTitle || "",
           brand: assist.brand || "",
           color: assist.color || "",
@@ -1620,12 +1715,12 @@ function initWorkspaceAiAssistant() {
       }
     });
 
+    const targetType = pType === "FOUND" ? "LOST" : "FOUND";
     const checkBoardBtn = el("button", {
       class: "wbtn ghost",
       type: "button",
-      text: `Search ${assist.postType === "LOST" ? "Found" : "Lost"} Matches in Workspace`,
+      text: `Search ${targetType === "FOUND" ? "Found" : "Lost"} Matches in Workspace`,
       onclick: () => {
-        const targetType = assist.postType === "LOST" ? "FOUND" : "LOST";
         exploreTypeFilter = targetType;
         if ($("#browseQuery")) $("#browseQuery").value = [assist.brand, assist.color].filter(Boolean).join(" ") || "";
         if ($("#browseCategory") && assist.category) {
@@ -2190,12 +2285,50 @@ $("#epPhotosClear")?.addEventListener("click", () => {
   renderSelectedPostPhotos();
 });
 
+function postTypeHeading(type) {
+  return type === "FOUND" ? "Found Item" : type === "STOLEN" ? "Stolen / Theft Alert" : "Lost Item";
+}
+
+function applyWsPostLocation(res) {
+  const statusEl = $("#wsOneClickLocStatus");
+  if (res?.location) {
+    if ($("#epCity") && res.location.city) $("#epCity").value = res.location.city;
+    if ($("#epProvince") && res.location.province) $("#epProvince").value = res.location.province;
+    if ($("#epArea") && !$("#epArea").value && res.location.area) $("#epArea").value = res.location.area;
+    if (statusEl) statusEl.textContent = `Auto-filled: ${formatDetectedLocation(res.location)}`;
+    if (dash?.profile) {
+      dash.profile.detectedLocation = res.location;
+      if ($("#accDetectedLocation")) $("#accDetectedLocation").value = formatDetectedLocation(res.location);
+    }
+  } else if (res?.geoError === "denied") {
+    if (statusEl) statusEl.textContent = "Browser mein Location block hai — Allow karte hi auto-fill ho jayegi.";
+  } else if (res?.geoError) {
+    if (statusEl) statusEl.textContent = "Tap 'Turn ON Location & Auto-Fill' to enable GPS or type city manually.";
+  }
+}
+
+$("#wsOneClickLocBtn")?.addEventListener("click", () => {
+  const btn = $("#wsOneClickLocBtn");
+  const label = btn.querySelector("span");
+  btn.disabled = true;
+  if (label) label.textContent = "Turning ON GPS...";
+  triggerOneClickLocation({
+    requireLocation: false,
+    allowDismiss: true,
+    showPromptOnError: true,
+    onUpdate: applyWsPostLocation
+  }).finally(() => {
+    btn.disabled = false;
+    if (label) label.textContent = "Turn ON Location & Auto-Fill (1-Click)";
+  });
+});
+
 function openEditPostDialog(post) {
   const isNew = post.id === "__new__";
   if ($("#epError")) { $("#epError").hidden = true; $("#epError").textContent = ""; }
   if ($("#editPostTitle")) {
     $("#editPostTitle").textContent = isNew
-      ? `Report ${post.postType === "FOUND" ? "Found" : "Lost"} Item${isPreview ? " (Preview)" : ""}`
+      ? `Report ${postTypeHeading(post.postType)}${isPreview ? " (Preview)" : ""}`
       : "Edit Post";
   }
   if ($("#epSaveBtn")) {
@@ -2204,6 +2337,7 @@ function openEditPostDialog(post) {
       : "Save Changes";
   }
   if ($("#epNewExtras")) $("#epNewExtras").hidden = !isNew;
+  if ($("#wsPostLocStrip")) $("#wsPostLocStrip").hidden = !isNew;
   selectedPostPhotos = [];
   if ($("#epPhotos")) $("#epPhotos").value = "";
   if ($("#epExact")) $("#epExact").value = "";
@@ -2220,11 +2354,29 @@ function openEditPostDialog(post) {
   $("#epArea").value = post.approximateLocation || "";
   $("#epDesc").value = post.description || "";
   $("#editPostDialog").showModal();
+  if (isNew && !isPreview) {
+    startLocationPermissionWatcher(() => {
+      if ($("#editPostDialog")?.open && $("#epId")?.value === "__new__") {
+        triggerOneClickLocation({
+          requireLocation: false,
+          allowDismiss: true,
+          showPromptOnError: false,
+          onUpdate: applyWsPostLocation
+        }).catch(() => {});
+      }
+    });
+    triggerOneClickLocation({
+      requireLocation: false,
+      allowDismiss: true,
+      showPromptOnError: false,
+      onUpdate: applyWsPostLocation
+    }).catch(() => {});
+  }
 }
 
 $("#epType")?.addEventListener("change", () => {
   if ($("#epId")?.value === "__new__" && $("#editPostTitle")) {
-    $("#editPostTitle").textContent = `Report ${$("#epType").value === "FOUND" ? "Found" : "Lost"} Item${isPreview ? " (Preview)" : ""}`;
+    $("#editPostTitle").textContent = `Report ${postTypeHeading($("#epType").value)}${isPreview ? " (Preview)" : ""}`;
   }
 });
 
@@ -2371,6 +2523,23 @@ $("#editPostForm")?.addEventListener("submit", async event => {
   }
 });
 
+function buildPostStatusTracker(post) {
+  const status = String(post.status || "PENDING").toUpperCase();
+  const isReturned = status === "RETURNED" || post.closedReason === "RETURNED_BY_OWNER";
+  const isClosed = status === "REMOVED" || status === "CLOSED" || status === "EXPIRED" || status === "REJECTED";
+  if (isClosed && !isReturned) {
+    return el("div", { class: "ws-status-track is-closed" },
+      el("span", { class: "ws-st-label", text: status === "REJECTED" ? "Needs changes / Rejected" : status === "EXPIRED" ? "Listing Expired" : "Closed by you" }));
+  }
+  const step1 = "is-done";
+  const step2 = status === "APPROVED" || isReturned ? "is-done" : "is-active";
+  const step3 = isReturned ? "is-done" : "";
+  return el("div", { class: "ws-status-track", "aria-label": "Post status progress" },
+    el("span", { class: `ws-st-step ${step1}` }, el("i"), el("span", { text: "Pending" })),
+    el("span", { class: `ws-st-step ${step2}` }, el("i"), el("span", { text: "Live" })),
+    el("span", { class: `ws-st-step ${step3}` }, el("i"), el("span", { text: "Returned" })));
+}
+
 function renderPosts() {
   setPostsView(postsView);
   const grid = $("#postsGrid");
@@ -2389,16 +2558,16 @@ function renderPosts() {
           el("button", { class: "wbtn ghost small", type: "button", text: "Share", onclick: () => openSharePostDialog(post) }),
           el("button", { class: "wbtn ghost small", type: "button", text: "Edit", onclick: () => openEditPostDialog(post) }),
           el("button", {
-            class: "wbtn ghost small", type: "button", text: "Close",
+            class: "wbtn small", type: "button", text: "Mark Returned",
             onclick: async () => {
               if (!(await wsConfirm({
-                title: "Close Listing",
-                text: "Close this listing so it no longer appears publicly?",
-                okText: "Close Listing"
+                title: "Mark Item Returned",
+                text: "Kya yeh cheez wapas mil gayi hai? Confirm karne par yeh public list se band ho jayegi.",
+                okText: "Yes, Returned"
               }))) return;
               try {
-                await apiJson(`/posts/${encodeURIComponent(post.id)}/close`, "POST", { reason: "OWNER_CLOSED" });
-                flash("Post closed.");
+                await apiJson(`/posts/${encodeURIComponent(post.id)}/close`, "POST", { reason: "RETURNED_BY_OWNER" });
+                flash("Alhamdulillah! Post marked as returned and closed.");
                 postsCache = null;
                 await loadDashboard();
                 renderPosts();
@@ -2428,13 +2597,14 @@ function renderPosts() {
       const photoNote = post.status === "PENDING" && Number(post.photoCount) > 0 && !post.photoUrl
         ? el("small", { text: `📷 ${post.photoCount} photo${post.photoCount > 1 ? "s" : ""} attached (pending approval)`, style: "color:var(--gd);font-weight:600" })
         : null;
-      const footerWrap = el("div", {}, photoNote, actions);
+      const tracker = buildPostStatusTracker(post);
+      const footerWrap = el("div", { class: "ws-my-post-foot" }, tracker, photoNote, actions);
       return itemCard(post, {
         imageNode: (post.status === "APPROVED" || (isPreview && post.photoUrl)) ? publicImage(post) : null,
         tags: [post.postType, post.status],
         footerNode: footerWrap
       });
-    }) : [empty("You have no posts yet. Use the buttons above to report an item.")]));
+    }) : [empty("You have no posts yet. Tap + Report Lost, Found or Stolen Alert above to post.")]));
   };
   if (isPreview) {
     draw(previewData.myPosts.filter(post => post.status !== "RETURNED").sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)));
@@ -2756,6 +2926,11 @@ for (const id of ["dashFeedSearch", "dashFeedCity", "dashFeedCategory"]) {
     renderDashboardFeed();
   });
 }
+$("#dashMyCityBtn")?.addEventListener("click", () => {
+  dashOnlyMyCity = !dashOnlyMyCity;
+  dashFeedLimit = 12;
+  renderDashboardFeed();
+});
 $("#dashFeedRefreshBtn")?.addEventListener("click", () => {
   dashFeedLimit = 12;
   loadDashboardFeed(true);
@@ -2770,6 +2945,10 @@ $("#apViewTabs")?.addEventListener("click", event => {
   allPostsView = btn.dataset.apView || "split";
   renderAllPosts(false);
 });
+$("#apMyCityBtn")?.addEventListener("click", () => {
+  apOnlyMyCity = !apOnlyMyCity;
+  renderAllPosts(false);
+});
 for (const id of ["apSearch", "apCity", "apCategory", "apSort"]) {
   $(`#${id}`)?.addEventListener("input", () => {
     if (currentSection === "allposts") renderAllPosts(false);
@@ -2778,6 +2957,7 @@ for (const id of ["apSearch", "apCity", "apCategory", "apSort"]) {
 $("#apRefreshBtn")?.addEventListener("click", () => renderAllPosts(true));
 $("#apResetBtn")?.addEventListener("click", () => {
   allPostsView = "split";
+  apOnlyMyCity = false;
   if ($("#apSearch")) $("#apSearch").value = "";
   if ($("#apCity")) $("#apCity").value = "";
   if ($("#apCategory")) $("#apCategory").value = "";
@@ -2872,7 +3052,8 @@ async function start() {
   }
   if (!isPreview) {
     initLocationVpnGuard({
-      requireLocation: true,
+      requireLocation: false,
+      allowDismiss: true,
       onUpdate: res => {
         if (res?.location && dash?.profile) {
           dash.profile.detectedLocation = res.location;
@@ -2900,20 +3081,30 @@ async function start() {
     $("#wsAiCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
     $("#wsAiInput")?.focus({ preventScroll: true });
   });
+  const openQuickCreate = (rawType = "LOST") => {
+    const clean = String(rawType || "LOST").toUpperCase();
+    const type = clean === "FOUND" ? "FOUND" : clean === "STOLEN" ? "STOLEN" : "LOST";
+    openEditPostDialog({
+      id: "__new__",
+      postType: type,
+      category: type === "STOLEN" ? "Stolen / Theft" : "Other",
+      title: "",
+      cityName: getMemberCityName(),
+      province: dash?.profile?.province || profile?.province || "",
+      approximateLocation: "",
+      description: ""
+    });
+  };
+  document.querySelectorAll("[data-quick-create]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.preventDefault();
+      openQuickCreate(btn.dataset.quickCreate || "LOST");
+    });
+  });
   document.querySelectorAll('a[href^="lost-found.html?create=1"]').forEach(link => {
     link.addEventListener("click", e => {
       e.preventDefault();
-      const type = new URL(link.href, location.origin).searchParams.get("type") || "LOST";
-      openEditPostDialog({
-        id: "__new__",
-        postType: type,
-        category: "Wallet",
-        title: "",
-        cityName: dash?.profile?.cityName || profile?.cityName || "",
-        province: dash?.profile?.province || profile?.province || "",
-        approximateLocation: "",
-        description: ""
-      });
+      openQuickCreate(new URL(link.href, location.origin).searchParams.get("type") || "LOST");
     });
   });
   if (isPreview) {
@@ -2927,13 +3118,14 @@ async function start() {
   }
   const urlParams = new URLSearchParams(location.search);
   if (urlParams.get("create") === "1") {
-    const type = urlParams.get("type") === "FOUND" ? "FOUND" : "LOST";
+    const rawType = String(urlParams.get("type") || "LOST").toUpperCase();
+    const type = rawType === "FOUND" ? "FOUND" : rawType === "STOLEN" ? "STOLEN" : "LOST";
     openEditPostDialog({
       id: "__new__",
       postType: type,
-      category: urlParams.get("category") || "Wallet",
+      category: urlParams.get("category") || (type === "STOLEN" ? "Stolen / Theft" : "Other"),
       title: urlParams.get("search") || "",
-      cityName: dash?.profile?.cityName || profile?.cityName || "",
+      cityName: getMemberCityName(),
       province: dash?.profile?.province || profile?.province || "",
       approximateLocation: "",
       description: ""

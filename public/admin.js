@@ -1314,8 +1314,9 @@ function renderTypedPosts(type, body, filterEl, searchEl) {
   if (!body) return;
   const statusFilter = filterEl?.value || "";
   const term = (searchEl?.value || "").trim().toLowerCase();
+  const matchesType = p => (type === "LOST" ? (p.postType === "LOST" || p.postType === "STOLEN") : p.postType === type);
   const list = adminPosts.filter(p =>
-    p.postType === type
+    matchesType(p)
     && (!statusFilter || p.status === statusFilter)
     && (!term || [p.title, p.category, p.cityName].some(v => String(v || "").toLowerCase().includes(term))));
   body.innerHTML = "";
@@ -1354,7 +1355,9 @@ $("#foundSearch")?.addEventListener("input", () => renderTypedPosts("FOUND", $("
 $("#foundReload")?.addEventListener("click", () => loadPosts().catch(e => toast(e.message, true)));
 
 function exportFilteredPosts(type = "") {
-  const visible = type ? adminPosts.filter(p => p.postType === type) : adminPosts;
+  const visible = type
+    ? adminPosts.filter(p => (type === "LOST" ? (p.postType === "LOST" || p.postType === "STOLEN") : p.postType === type))
+    : adminPosts;
   if (!visible.length) return toast("There are no posts to export.", true);
   downloadCsv(`wapas-mila-${(type || "all").toLowerCase()}-posts.csv`, [
     ["Title", "Type", "Category", "City", "Status", "Event Date", "Created"],

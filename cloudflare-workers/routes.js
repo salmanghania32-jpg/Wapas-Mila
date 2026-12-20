@@ -42,7 +42,12 @@ import {
 import { unreadCount } from "../public/chat-receipts.js";
 import { fetchDailyOnlineWelcomePhotos } from "../public/welcome-feed.js";
 
-const CATEGORIES = ["Mobile", "Wallet", "ID Card", "Keys", "Bag", "Laptop", "Watch", "Jewellery", "Documents", "Pets", "Other"];
+const POST_TYPES = ["LOST", "FOUND", "STOLEN"];
+const CATEGORIES = [
+  "Mobile", "Wallet", "ID Card", "Keys", "Bag", "Laptop", "Watch", "Jewellery",
+  "Documents", "Pets", "Animals & Livestock", "Vehicles", "Machinery & Tools",
+  "Electronics", "Stolen / Theft", "Clothing & Shoes", "Home & Furniture", "Other"
+];
 const POST_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_BODY_BYTES = 300 * 1024;
 const { scrypt } = scryptModule;
@@ -705,14 +710,17 @@ async function sendPush(db, data) {
 }
 
 async function findCandidateMatches(db, post) {
-  const oppositeType = post.postType === "LOST" ? "FOUND" : "LOST";
-  const candidates = await db.queryCollection("lost_found_posts", {
-    filters: [
-      fieldFilter("status", "APPROVED"),
-      fieldFilter("postType", oppositeType)
-    ],
-    limit: 200
-  });
+  const targetTypes = post.postType === "FOUND" ? ["LOST", "STOLEN"] : ["FOUND"];
+  const candidateSets = await Promise.all(targetTypes.map(type =>
+    db.queryCollection("lost_found_posts", {
+      filters: [
+        fieldFilter("status", "APPROVED"),
+        fieldFilter("postType", type)
+      ],
+      limit: 150
+    })
+  ));
+  const candidates = candidateSets.flat();
   return candidates
     .map(document => ({ id: uidFromDocument(document), data: document.fields }))
     .filter(candidate => candidate.data.ownerId !== post.ownerId && isPublicPost(candidate.data))
@@ -1163,7 +1171,7 @@ register("POST", "/api/posts", "member", async ({ body, member, db }) => {
     if (!title || !description || !category || !city || !province || !approximateLocation) {
       return apiError("Title, category, description, city, province and approximate location are required.", 400);
     }
-    if (!["LOST", "FOUND"].includes(body.postType) || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
+    if (!POST_TYPES.includes(body.postType) || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
         || !Number.isFinite(Date.parse(eventDate)) || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
       return apiError("Choose a valid post type and event date.", 400);
     }
@@ -1373,7 +1381,7 @@ register("POST", "/api/saved-searches", "member", async ({ body, member, db }) =
     query: text(body.query, 0, 80) || "",
     cityName: text(body.cityName, 0, 80) || "",
     category: CATEGORIES.includes(body.category) ? body.category : "",
-    postType: ["LOST", "FOUND"].includes(body.postType) ? body.postType : "",
+    postType: POST_TYPES.includes(body.postType) ? body.postType : "",
     emailAlerts: body.emailAlerts === true,
     createdAt: FirestoreTimestamp.now()
   };
@@ -1890,7 +1898,7 @@ register("POST", "/api/admin/posts/:id/edit", "admin", async ({ params, body, ad
     const color = text(body.color, 0, 40) || "";
     const eventDate = String(body.eventDate || "");
     if (!title || !description || !category || !cityName || !province || !approximateLocation
-        || !["LOST", "FOUND"].includes(body.postType)
+        || !POST_TYPES.includes(body.postType)
         || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
         || !Number.isFinite(Date.parse(eventDate))
         || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
@@ -3405,7 +3413,7 @@ register("GET", "/api/me/dashboard", "member", async ({ member, db }) => {
     ]);
     const ownPosts = posts.map(document => ({ id: uidFromDocument(document), ...document.fields }));
     const activePosts = ownPosts.filter(post => post.status === "PENDING" || isPublicPost(post)).length;
-    const totalLostPosts = ownPosts.filter(post => post.postType === "LOST" && post.status !== "REMOVED").length;
+    const totalLostPosts = ownPosts.filter(post => (post.postType === "LOST" || post.postType === "STOLEN") && post.status !== "REMOVED").length;
     const totalFoundPosts = ownPosts.filter(post => post.postType === "FOUND" && post.status !== "REMOVED").length;
     const pendingPosts = ownPosts.filter(post => post.status === "PENDING").length;
     const profile = member.profile;
@@ -3415,7 +3423,7 @@ register("GET", "/api/me/dashboard", "member", async ({ member, db }) => {
         at: toMillis(document.fields.createdAt)
       })),
       ...ownPosts.map(post => ({
-        type: "POST", title: `${post.postType === "FOUND" ? "Found" : "Lost"} report: ${post.title || "Untitled"}`,
+        type: "POST", title: `${post.postType === "FOUND" ? "Found" : post.postType === "STOLEN" ? "Stolen" : "Lost"} report: ${post.title || "Untitled"}`,
         detail: `Status ${post.status}`, at: toMillis(post.updatedAt) || toMillis(post.createdAt),
         href: post.status === "APPROVED" ? `post.html?id=${encodeURIComponent(post.id)}` : ""
       })),
@@ -3937,7 +3945,7 @@ register("PUT", "/api/posts/:id", "member", async ({ params, body, member, db })
     const color = text(body.color, 0, 40) || "";
     const eventDate = String(body.eventDate || "");
     if (!title || !description || !category || !cityName || !province || !approximateLocation
-        || !["LOST", "FOUND"].includes(body.postType)
+        || !POST_TYPES.includes(body.postType)
         || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
         || !Number.isFinite(Date.parse(eventDate))
         || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
@@ -4702,28 +4710,31 @@ register("POST", "/api/admin/pending-review-requests/:id/reply", "admin", async 
 
 register("POST", "/api/ai/assist", "public", async ({ body, db }) => {
   const query = text(body?.query, 4, 600);
-  const requestedType = ["LOST", "FOUND"].includes(body?.postType) ? body.postType : "";
+  const requestedType = POST_TYPES.includes(body?.postType) ? body.postType : "";
   if (!query) {
-    return apiError("Describe the lost or found item in at least 4 characters.", 400);
+    return apiError("Describe the lost, found, or stolen item in at least 4 characters.", 400);
   }
 
   try {
     const parsed = analyzeLostFoundQuery(query, requestedType);
-    const normalizedType = parsed.postType === "FOUND" ? "FOUND" : "LOST";
+    const normalizedType = POST_TYPES.includes(parsed.postType) ? parsed.postType : "LOST";
     const normalizedCategory = CATEGORIES.includes(parsed.category) ? parsed.category : "Other";
     const searchCity = String(parsed.city || "").trim();
     const searchColor = String(parsed.color || "").trim();
 
     let matches = [];
     try {
-      const targetType = normalizedType === "LOST" ? "FOUND" : "LOST";
-      const candidates = await db.queryCollection("lost_found_posts", {
-        filters: [
-          fieldFilter("status", "APPROVED"),
-          fieldFilter("postType", targetType)
-        ],
-        limit: 60
-      });
+      const targetTypes = normalizedType === "FOUND" ? ["LOST", "STOLEN"] : ["FOUND"];
+      const candidateSets = await Promise.all(targetTypes.map(type =>
+        db.queryCollection("lost_found_posts", {
+          filters: [
+            fieldFilter("status", "APPROVED"),
+            fieldFilter("postType", type)
+          ],
+          limit: 40
+        })
+      ));
+      const candidates = candidateSets.flat();
       const pseudoPost = {
         postType: normalizedType,
         category: normalizedCategory,

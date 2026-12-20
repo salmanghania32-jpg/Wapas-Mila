@@ -12,7 +12,7 @@ import {
   loadDailyWelcomePhotos,
   welcomeSrcset
 } from "./welcome-photos.js";
-import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
+import { initLocationVpnGuard, refreshLocationVerification, triggerOneClickLocation, formatDetectedLocation, getCachedLocation, startLocationPermissionWatcher } from "./location-guard.js";
 import { renderSupportThreadList } from "./support-composer.js";
 import "./pwa.js";
 import "./i18n.js";
@@ -1518,8 +1518,22 @@ async function initSignup() {
     }));
   }
 
-  function syncDetectedCityOption(loc) {
-    if (!loc?.city || !cities.length) return;
+  const signupLocBtn = $("#signupOneClickLocBtn");
+  const signupLocStatus = $("#signupOneClickLocStatus");
+  let signupLocBusy = false;
+
+  function setSignupLocStatus(text, color = "") {
+    if (!signupLocStatus) return;
+    signupLocStatus.textContent = text;
+    signupLocStatus.style.color = color;
+  }
+
+  function syncDetectedCityOption(loc, { forceSelect = false } = {}) {
+    if (!loc?.city) return null;
+    if (!cities.length) {
+      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)}`, "#15803D");
+      return null;
+    }
     const match = findMatchingEnabledCity(loc.city);
     detectedCityMatch = match;
     if (useDetectedBtn) {
@@ -1530,10 +1544,62 @@ async function initSignup() {
         useDetectedBtn.hidden = true;
       }
     }
-    if (match && !userManuallyPickedCity && !citySel.value) {
-      selectCityRecord(match, false);
+    if (match && (forceSelect || (!userManuallyPickedCity && !citySel.value))) {
+      selectCityRecord(match, forceSelect);
+      if (quickSearchEl && forceSelect) quickSearchEl.value = match.name;
+      if (quickResultsEl && forceSelect) quickResultsEl.hidden = true;
+      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — selected ${match.name}.`, "#15803D");
+    } else if (match) {
+      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — tap "Use Detected: ${match.name}" to switch.`, "#15803D");
+    } else {
+      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — please select an enabled city below.`, "#92400E");
+    }
+    return match;
+  }
+
+  async function runSignupOneClickLocation({ fromWatcher = false } = {}) {
+    if (signupLocBusy) return;
+    signupLocBusy = true;
+    const label = signupLocBtn?.querySelector("span");
+    if (signupLocBtn) signupLocBtn.disabled = true;
+    if (label && !fromWatcher) label.textContent = "Turning ON GPS...";
+    setSignupLocStatus(fromWatcher ? "Location allowed! Auto-detecting your city..." : "Turning on GPS & detecting your city...", "#15803D");
+    try {
+      const res = await triggerOneClickLocation({
+        requireLocation: false,
+        allowDismiss: true,
+        showPromptOnError: !fromWatcher,
+        onUpdate: update => {
+          if (update?.location) {
+            syncDetectedCityOption(update.location, { forceSelect: !fromWatcher });
+          } else if (update?.geoError && !fromWatcher) {
+            setSignupLocStatus(
+              update.geoError === "denied"
+                ? "Browser mein Location Allow karein — Allow hotay hi auto-fill ho jayega."
+                : "Phone GPS ON karein aur dobara click karein.",
+              "#B91C1C"
+            );
+          }
+        }
+      });
+      if (res?.location) {
+        syncDetectedCityOption(res.location, { forceSelect: !fromWatcher });
+      }
+    } catch {
+      if (!fromWatcher) setSignupLocStatus("Could not detect location right now. You can pick your city manually below.", "#B91C1C");
+    } finally {
+      signupLocBusy = false;
+      if (signupLocBtn) signupLocBtn.disabled = false;
+      if (label) label.textContent = "Turn ON Location (1-Click)";
     }
   }
+
+  signupLocBtn?.addEventListener("click", () => { runSignupOneClickLocation({ fromWatcher: false }); });
+  startLocationPermissionWatcher(() => {
+    if (!getCachedLocation()?.city && !citySel.value) {
+      runSignupOneClickLocation({ fromWatcher: true });
+    }
+  });
 
   function fillCities(preferredCity = citySel.value) {
     const available = cities.filter(c => c.country === countrySel.value && c.province === provSel.value)
@@ -2147,14 +2213,15 @@ async function initProfile() {
     if (el && loc) el.textContent = formatDetectedLocation(loc);
   };
   initLocationVpnGuard({
-    requireLocation: true,
+    requireLocation: false,
+    allowDismiss: true,
     onUpdate: res => { if (res?.location) updateDetectedEl(res.location); }
   }).catch(() => {});
   $("#refreshLocationBtn")?.addEventListener("click", async () => {
     const btn = $("#refreshLocationBtn");
     busy(btn, true, "Detecting...");
     try {
-      const res = await refreshLocationVerification({ requireLocation: true });
+      const res = await refreshLocationVerification({ requireLocation: false, allowDismiss: true, showPromptOnError: true, highAccuracy: true });
       if (res?.location) {
         updateDetectedEl(res.location);
         notice(msg, `Live location updated: ${formatDetectedLocation(res.location)}`, "success");

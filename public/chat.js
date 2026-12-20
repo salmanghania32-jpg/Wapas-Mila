@@ -162,7 +162,7 @@ onAuthStateChanged(auth, async user => {
     location.replace("pending.html");
     return;
   }
-  initLocationVpnGuard({ requireLocation: true }).catch(() => {});
+  initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
 
   if (!canAccess(user, profile)) {
     $("#chatList").textContent = "Only approved and verified accounts can use private chat.";

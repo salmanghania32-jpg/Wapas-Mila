@@ -2,7 +2,7 @@ import { auth, API_BASE, configured, getFirebaseStorage } from "./firebase-confi
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { ref, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { getProfile, canAccess, withTimeout, logout } from "./auth.js";
-import { initLocationVpnGuard } from "./location-guard.js";
+import { initLocationVpnGuard, triggerOneClickLocation, startLocationPermissionWatcher, formatDetectedLocation } from "./location-guard.js";
 import "./pwa.js";
 import "./i18n.js";
 import { histogramSimilarity } from "./photo-similarity.js";
@@ -159,10 +159,29 @@ onAuthStateChanged(auth, async user => {
     location.replace("pending.html");
     return;
   }
-  initLocationVpnGuard({ requireLocation: true }).catch(() => {});
+  initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
   const allowed = canAccess(user, profile);
   $("#submitPostCard").hidden = !allowed;
   const params = new URLSearchParams(location.search);
+  const applyAutoLocation = res => {
+    const statusEl = $("#oneClickPostLocStatus");
+    if (res?.coords) {
+      postCoordinates = coarseCoordinates(res.coords);
+      if ($("#postLocationConsent")) $("#postLocationConsent").checked = true;
+      if ($("#tagPostLocation")) $("#tagPostLocation").disabled = false;
+      if ($("#postLocationStatus")) $("#postLocationStatus").textContent = "Live GPS active — coarse area added (about 11 km precision).";
+    }
+    if (res?.location) {
+      if ($("#postCity") && res.location.city) $("#postCity").value = res.location.city;
+      if ($("#postProvince") && res.location.province) $("#postProvince").value = res.location.province;
+      if ($("#postApprox") && !$("#postApprox").value && res.location.area) $("#postApprox").value = res.location.area;
+      if (statusEl) statusEl.textContent = `Auto-filled: ${formatDetectedLocation(res.location)}`;
+    } else if (res?.geoError === "denied") {
+      if (statusEl) statusEl.textContent = "Browser mein Location block hai — Allow karte hi auto-fill ho jayegi (refresh nahi karna parega).";
+    } else if (res?.geoError) {
+      if (statusEl) statusEl.textContent = "Tap 'Turn ON Location & Auto-Fill' to enable GPS or type your city manually.";
+    }
+  };
   if (allowed) {
     if ($("#postDate") && !$("#postDate").value) {
       $("#postDate").value = new Date().toISOString().slice(0, 10);
@@ -180,12 +199,30 @@ onAuthStateChanged(auth, async user => {
     if (params.get("search") && $("#postTitle") && !$("#postTitle").value) {
       $("#postTitle").value = params.get("search").slice(0, 100);
     }
+    startLocationPermissionWatcher(() => {
+      if (!$("#submitPostCard").hidden) {
+        triggerOneClickLocation({
+          requireLocation: false,
+          showPromptOnError: false,
+          allowDismiss: true,
+          onUpdate: applyAutoLocation
+        }).catch(() => {});
+      }
+    });
   }
   if (params.get("create") === "1") {
     if (allowed) {
-      $("#postType").value = params.get("type") === "FOUND" ? "FOUND" : "LOST";
+      const reqType = params.get("type");
+      $("#postType").value = reqType === "FOUND" ? "FOUND" : reqType === "STOLEN" ? "STOLEN" : "LOST";
       $("#submitPostCard").scrollIntoView({ behavior: "smooth", block: "start" });
       setTimeout(() => $("#postTitle")?.focus(), 250);
+      // Automatically ask browser for location right when user enters Create Post flow
+      triggerOneClickLocation({
+        requireLocation: false,
+        showPromptOnError: false,
+        allowDismiss: true,
+        onUpdate: applyAutoLocation
+      }).catch(() => {});
     } else {
       $("#createCallout").hidden = false;
       $("#createCallout").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -306,8 +343,9 @@ function renderPosts() {
     const memberCanAct = canAccess(currentUser, profile);
 
     const typeBadge = document.createElement("div");
-    typeBadge.className = "post-type";
-    typeBadge.textContent = p.postType === "FOUND" ? "FOUND" : "LOST";
+    const normType = p.postType === "FOUND" ? "FOUND" : p.postType === "STOLEN" ? "STOLEN" : "LOST";
+    typeBadge.className = `post-type is-${normType.toLowerCase()}`;
+    typeBadge.textContent = normType === "STOLEN" ? "STOLEN / THEFT" : normType;
 
     const heading = document.createElement("h3");
     heading.textContent = p.title || "";
@@ -620,8 +658,42 @@ $("#tagPostLocation").addEventListener("click", async () => {
     button.disabled = !$("#postLocationConsent").checked;
   }
 });
+$("#oneClickPostLocBtn")?.addEventListener("click", () => {
+  const btn = $("#oneClickPostLocBtn");
+  const statusEl = $("#oneClickPostLocStatus");
+  const labelSpan = btn.querySelector("span");
+  btn.disabled = true;
+  if (labelSpan) labelSpan.textContent = "Turning ON GPS...";
+  if (statusEl) statusEl.textContent = "Allow Location popup in your browser to auto-fill your area.";
+  triggerOneClickLocation({
+    requireLocation: false,
+    allowDismiss: true,
+    showPromptOnError: true,
+    onUpdate: res => {
+      if (res?.coords) {
+        postCoordinates = coarseCoordinates(res.coords);
+        if ($("#postLocationConsent")) $("#postLocationConsent").checked = true;
+        if ($("#tagPostLocation")) $("#tagPostLocation").disabled = false;
+        if ($("#postLocationStatus")) $("#postLocationStatus").textContent = "Coarse event area added (about 11 km precision).";
+      }
+      if (res?.location) {
+        if ($("#postCity") && res.location.city) $("#postCity").value = res.location.city;
+        if ($("#postProvince") && res.location.province) $("#postProvince").value = res.location.province;
+        if ($("#postApprox") && !$("#postApprox").value && res.location.area) $("#postApprox").value = res.location.area;
+        if (statusEl) statusEl.textContent = `Detected: ${formatDetectedLocation(res.location)}`;
+      } else if (res?.geoError === "denied") {
+        if (statusEl) statusEl.textContent = "Location blocked — allow Location in browser settings and tap again.";
+      } else if (res?.geoError) {
+        if (statusEl) statusEl.textContent = "Turn ON device GPS and tap again.";
+      }
+    }
+  }).finally(() => {
+    btn.disabled = false;
+    if (labelSpan) labelSpan.textContent = "Turn ON Location & Auto-Fill (1-Click)";
+  });
+});
 const initialFilters = new URLSearchParams(location.search);
-if (["LOST", "FOUND"].includes(initialFilters.get("type"))) $("#lfType").value = initialFilters.get("type");
+if (["LOST", "FOUND", "STOLEN"].includes(initialFilters.get("type"))) $("#lfType").value = initialFilters.get("type");
 if (initialFilters.has("category") && $("#lfCategory")?.querySelector(`option[value="${CSS.escape(initialFilters.get("category"))}"]`)) {
   $("#lfCategory").value = initialFilters.get("category");
 }

@@ -513,6 +513,34 @@ const ASSIST_CATEGORY_RULES = [
   {
     category: "Pets",
     re: /\b(cat|kitten|billi|dog|puppy|kutta|parrot|tota|bird|pet|rabbit|khargosh|persian\s*cat)\b|بلی|طوطا/i
+  },
+  {
+    category: "Animals & Livestock",
+    re: /\b(cow|gaaye|gaye|buffalo|bhains|goat|bakri|bakra|sheep|bher|horse|ghora|donkey|gadha|camel|oont|bull|bail|calf|bachra|hen|murghi|rooster|cattle|livestock|janwar|maweshi|animal)\b|گائے|بھینس|بکری|بھیڑ|گھوڑا|جانور/i
+  },
+  {
+    category: "Vehicles",
+    re: /\b(bike|motorcycle|motorbike|cd\s*70|honda\s*125|car|gari|gaari|rickshaw|chingchi|van|truck|tractor|cycle|bicycle|scooter|scooty|loader|suzuki|corolla|civic|mehran|alto|cultus)\b|موٹر\s*سائیکل|گاڑی|رکشہ|ٹریکٹر|سائیکل/i
+  },
+  {
+    category: "Machinery & Tools",
+    re: /\b(machinery|machine|generator|gen\s*set|motor|water\s*pump|pump|tube\s*well|tubewell|drill|welding|cutter|thresher|harvester|plough|inverter|ups|solar\s*panel|compressor|engine|tools|tool\s*box|spanner|saw)\b|مشین|جنریٹر|موٹر|پمپ|سولر/i
+  },
+  {
+    category: "Electronics",
+    re: /\b(tv|led|lcd|fridge|refrigerator|freezer|ac|air\s*conditioner|washing\s*machine|camera|dslr|speaker|woofer|power\s*bank|earbuds|airpods|headphones|router|battery|electronics|oven|microwave|fan)\b|کیمرہ|فریج|بیٹری/i
+  },
+  {
+    category: "Stolen / Theft",
+    re: /\b(stolen|theft|chori|snatched|chheen|loot|robbery|burglary|daketi|chor)\b|چوری|چھین/i
+  },
+  {
+    category: "Clothing & Shoes",
+    re: /\b(clothes|kapre|kapray|shirt|shalwar|kameez|jacket|coat|sweater|hoodie|shoes|jootay|juta|sandals|chappal|scarf|dupatta|shawl|cap|glasses|sunglasses|ainak)\b|کپڑے|جوتے|عینک/i
+  },
+  {
+    category: "Home & Furniture",
+    re: /\b(furniture|chair|table|sofa|bed|charpai|cupboard|almari|cylinder|gas\s*cylinder|utensils|bartan|carpet|qaleen|mattress|cooler|heater|iron|istri)\b|فرنیچر|سلنڈر/i
   }
 ];
 
@@ -737,18 +765,22 @@ function detectAssistCity(text) {
 
 export function analyzeLostFoundQuery(rawQuery, requestedType = "") {
   const cleanQuery = sanitizeAssistText(rawQuery).slice(0, 600);
-  const explicitType = requestedType === "LOST" || requestedType === "FOUND" ? requestedType : "";
+  const explicitType = ["LOST", "FOUND", "STOLEN"].includes(requestedType) ? requestedType : "";
   const lang = detectAssistLanguage(cleanQuery);
 
   let foundScore = 0;
   let lostScore = 0;
+  let stolenScore = 0;
   if (/\b(found|picked\s*up|handed\s*over|discovered|mila|mili|mil\s*gaya|mil\s*gayi|para\s*hua|parha|uthaya)\b|ملا|ملی|مل\s*گیا|مل\s*گئی/i.test(cleanQuery)) {
     foundScore += 2;
   }
-  if (/\b(lost|missing|misplaced|dropped|forgot|left\s*my|stolen|kho|kho\s*gaya|kho\s*gayi|gir\s*gaya|gir\s*gayi|gum|bhool|reh\s*gaya|reh\s*gayi|chori)\b|گم|کھو|گر\s*گیا|بھول/i.test(cleanQuery)) {
+  if (/\b(stolen|theft|chori|snatched|chheen|loot|robbery|daketi|chor)\b|چوری|چھین/i.test(cleanQuery)) {
+    stolenScore += 3;
+  }
+  if (/\b(lost|missing|misplaced|dropped|forgot|left\s*my|kho|kho\s*gaya|kho\s*gayi|gir\s*gaya|gir\s*gayi|gum|bhool|reh\s*gaya|reh\s*gayi)\b|گم|کھو|گر\s*گیا|بھول/i.test(cleanQuery)) {
     lostScore += 2;
   }
-  const postType = explicitType || (foundScore > lostScore ? "FOUND" : "LOST");
+  const postType = explicitType || (stolenScore > foundScore && stolenScore >= lostScore ? "STOLEN" : foundScore > lostScore ? "FOUND" : "LOST");
 
   let category = "Other";
   for (const rule of ASSIST_CATEGORY_RULES) {
@@ -777,7 +809,7 @@ export function analyzeLostFoundQuery(rawQuery, requestedType = "") {
   const city = detectAssistCity(cleanQuery);
 
   const titleParts = [
-    postType === "FOUND" ? "Found" : "Lost",
+    postType === "FOUND" ? "Found" : postType === "STOLEN" ? "Stolen" : "Lost",
     color,
     brand,
     category === "Other" ? "Item" : category
@@ -792,17 +824,23 @@ export function analyzeLostFoundQuery(rawQuery, requestedType = "") {
   if (lang === "ur") {
     replySummary = postType === "FOUND"
       ? `آپ کی تفصیل سے ${category}${whereText} کی ملی ہوئی پوسٹ کا ڈرافٹ تیار کر لیا گیا ہے۔ نیچے دیے گئے بٹن سے پوسٹ جمع کریں اور نجی چیٹ میں اصل مالک کی تصدیق کریں۔`
-      : `آپ کی تفصیل سے ${category}${whereText} کی گمشدہ پوسٹ کا ڈرافٹ تیار کر لیا گیا ہے۔ فوری پوسٹ شائع کریں اور کمیونٹی میں ملتی جلتی رپورٹس چیک کریں۔`;
+      : postType === "STOLEN"
+        ? `آپ کی تفصیل سے ${category}${whereText} کی چوری/ڈکیتی الرٹ پوسٹ کا ڈرافٹ تیار ہے — فوری شائع کر کے واٹس ایپ اور فیس بک گروپس میں شیئر کریں۔`
+        : `آپ کی تفصیل سے ${category}${whereText} کی گمشدہ پوسٹ کا ڈرافٹ تیار کر لیا گیا ہے۔ فوری پوسٹ شائع کریں اور کمیونٹی میں ملتی جلتی رپورٹس چیک کریں۔`;
     safetyAdvice = "کبھی بھی فون نمبر، شناختی کارڈ نمبر یا پیشگی رقم شیئر نہ کریں۔ چیز کی حوالگی دن کی روشنی میں کسی محفوظ عوامی مقام پر کریں۔";
   } else if (lang === "roman_ur") {
     replySummary = postType === "FOUND"
       ? `Aap ki tafseel se ${itemDesc}${whereText} ki FOUND post ka draft tayyar hai. Neeche diye gaye button se post publish karein aur private chat mein verification questions se asal malik confirm karein.`
-      : `Aap ki tafseel se ${itemDesc}${whereText} ki LOST post ka draft tayyar hai. Isay post karein aur neeche community ke live matches zaroor check karein.`;
+      : postType === "STOLEN"
+        ? `Aap ki tafseel se ${itemDesc}${whereText} ki STOLEN / CHORI alert post tayyar hai. Publish kar ke WhatsApp aur Facebook groups mein zaroor share karein.`
+        : `Aap ki tafseel se ${itemDesc}${whereText} ki LOST post ka draft tayyar hai. Isay post karein aur neeche community ke live matches zaroor check karein.`;
     safetyAdvice = "Public post ya chat mein phone number, CNIC ya advance paise bilkul share na karein — hamesha kisi safe public jagah par handover karein.";
   } else {
     replySummary = postType === "FOUND"
       ? `Drafted a privacy-safe FOUND report for your ${itemDesc}${whereText}. Publish it with one click and confirm true ownership privately using the questions below.`
-      : `Drafted a privacy-safe LOST report for your ${itemDesc}${whereText}. Submit it to alert nearby members and check any live matches below.`;
+      : postType === "STOLEN"
+        ? `Drafted a privacy-safe STOLEN / THEFT alert for your ${itemDesc}${whereText}. Publish it and share across WhatsApp & Facebook groups to alert your city.`
+        : `Drafted a privacy-safe LOST report for your ${itemDesc}${whereText}. Submit it to alert nearby members and check any live matches below.`;
     safetyAdvice = "Never share phone numbers, CNIC details, or advance fees. Meet in a busy, well-lit public place during daytime to verify and hand over.";
   }
 

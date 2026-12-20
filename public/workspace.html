@@ -16,12 +16,12 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preload" as="image" href="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg">
-<link rel="modulepreload" href="workspace.js?v=21">
+<link rel="modulepreload" href="workspace.js?v=22">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=41">
-<link rel="stylesheet" href="workspace.css?v=21">
+<link rel="stylesheet" href="style.css?v=43">
+<link rel="stylesheet" href="workspace.css?v=22">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -153,52 +153,14 @@
               <p id="approvalLine"></p>
             </div>
           </div>
-          <div class="ws-actions">
-            <a class="wbtn" href="lost-found.html?create=1&amp;type=LOST">+ Report Lost Item</a>
-            <a class="wbtn ghost" href="lost-found.html?create=1&amp;type=FOUND">+ Report Found Item</a>
-            <a class="wbtn ghost" href="#allposts">All Website Posts</a>
-            <a class="wbtn ghost" href="#community">Community Feedback</a>
+          <div class="ws-actions ws-welcome-actions">
+            <button class="wbtn" type="button" data-quick-create="LOST">+ Report Lost</button>
+            <button class="wbtn ghost" type="button" data-quick-create="FOUND">+ Report Found</button>
+            <button class="wbtn stolen" type="button" data-quick-create="STOLEN">+ Stolen Alert</button>
           </div>
         </div>
 
-        <nav class="ws-quick-tiles" aria-label="Quick workspace actions">
-          <a class="ws-qtile" href="#allposts">
-            <span class="ws-qtile-ico is-green" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
-            </span>
-            <div>
-              <strong>All Lost &amp; Found</strong>
-              <small>Separate Lost &amp; Found boards</small>
-            </div>
-          </a>
-          <a class="ws-qtile" href="#messages">
-            <span class="ws-qtile-ico is-blue" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"/></svg>
-            </span>
-            <div>
-              <strong>Private Chat</strong>
-              <small>Message members safely</small>
-            </div>
-          </a>
-          <a class="ws-qtile" href="#ai" id="dashQuickAiBtn">
-            <span class="ws-qtile-ico is-amber" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.2 6.8H21l-5.5 4 2.1 6.8L12 15.6 6.4 19.6l2.1-6.8L3 8.8h6.8Z"/></svg>
-            </span>
-            <div>
-              <strong>Smart Assistant</strong>
-              <small>Draft post in Urdu or English</small>
-            </div>
-          </a>
-          <a class="ws-qtile" href="#posts">
-            <span class="ws-qtile-ico is-slate" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>
-            </span>
-            <div>
-              <strong>My Posts &amp; Returns</strong>
-              <small>Edit, track or close items</small>
-            </div>
-          </a>
-        </nav>
+        <div class="ws-grid ws-stats" id="stats"></div>
 
         <section class="ws-card ws-first-welcome" id="wsFirstWelcomeCard" hidden aria-labelledby="wsFirstWelcomeTitle">
           <div class="ws-first-welcome-head">
@@ -210,100 +172,104 @@
             <button type="button" class="wbtn ghost small" id="wsFirstWelcomeDismiss">Got it, hide</button>
           </div>
           <div class="ws-first-welcome-grid">
-            <a class="ws-first-step" href="lost-found.html?create=1&amp;type=LOST">
-              <strong>01. Report a Lost Item</strong>
-              <small>Share item details safely and get instant city match alerts.</small>
-            </a>
-            <a class="ws-first-step" href="lost-found.html?create=1&amp;type=FOUND">
-              <strong>02. Return a Found Item</strong>
-              <small>Help reunite an owner with their belongings and earn Hero Stars.</small>
-            </a>
+            <button type="button" class="ws-first-step" data-quick-create="LOST">
+              <strong>01. Report Lost / Animal</strong>
+              <small>Missing wallet, phone, bike, cow or machinery — get city alerts.</small>
+            </button>
+            <button type="button" class="ws-first-step" data-quick-create="STOLEN">
+              <strong>02. Stolen / Theft Alert</strong>
+              <small>Warn your whole city immediately with 1-click WhatsApp share.</small>
+            </button>
             <a class="ws-first-step" href="#ai" id="wsFirstStepAi">
-              <strong>03. Try Free Smart Assistant</strong>
-              <small>Type in Urdu, Roman Urdu, or English — it drafts your post instantly.</small>
+              <strong>03. Smart Draft Assistant</strong>
+              <small>Write in Urdu, Roman Urdu, or English — ready post in seconds.</small>
             </a>
           </div>
         </section>
 
-        <div class="ws-grid ws-stats ws-stats-7" id="stats"></div>
-
-        <div class="ws-card ws-hero-progress" id="heroProgressCard">
-          <div class="ws-hero-progress-head">
+        <section class="ws-card ws-live-feed-card" id="dashAllPostsCard" aria-labelledby="dashFeedTitle">
+          <div class="ws-feed-head">
             <div>
-              <strong id="heroProgressTitle">Community Helper Progress</strong>
-              <small id="heroProgressSub">Earn 10 verified return stars in a month to unlock a Hero reward.</small>
+              <h2 id="dashFeedTitle">Live Community Posts</h2>
+              <p class="ws-sub">Approved Lost, Found &amp; Stolen alerts — tap to message or share on WhatsApp</p>
             </div>
-            <a class="wbtn ghost small" href="#rewards">View Rewards</a>
+            <div class="ws-feed-head-right">
+              <button type="button" class="ws-city-toggle" id="dashMyCityBtn" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+                <span id="dashMyCityLabel">Sirf Mera Shehar</span>
+              </button>
+              <span class="ws-feed-count" id="dashFeedCount">Loading...</span>
+              <button class="wbtn ghost small" id="dashFeedRefreshBtn" type="button">Refresh</button>
+              <a class="wbtn small" href="#allposts">Split View</a>
+            </div>
           </div>
-          <div class="ws-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" id="heroProgressBarWrap">
-            <span class="ws-progress-fill" id="heroProgressFill" style="width:0%"></span>
+          <div class="ws-feed-toolbar">
+            <div class="ws-tabs ws-feed-tabs" id="dashFeedTypePills" role="group" aria-label="Filter platform posts">
+              <button type="button" data-feed-type="" aria-pressed="true">All</button>
+              <button type="button" data-feed-type="LOST" aria-pressed="false">Lost</button>
+              <button type="button" data-feed-type="FOUND" aria-pressed="false">Found</button>
+              <button type="button" data-feed-type="STOLEN" class="is-stolen-tab" aria-pressed="false">Stolen</button>
+            </div>
+            <div class="ws-filters ws-feed-filters">
+              <input id="dashFeedSearch" type="search" placeholder="Search title, item, animal or area..." aria-label="Search all platform posts">
+              <select id="dashFeedCity" aria-label="Filter platform posts by city"><option value="">All cities</option></select>
+              <select id="dashFeedCategory" aria-label="Filter platform posts by category"><option value="">All categories</option></select>
+            </div>
           </div>
-        </div>
+          <div class="ws-gallery" id="dashFeedGrid"></div>
+          <div class="ws-feed-foot" id="dashFeedFoot" hidden>
+            <button class="wbtn ghost small" id="dashFeedMoreBtn" type="button">Show More Posts</button>
+          </div>
+        </section>
 
         <div class="ws-grid ws-cols ws-dash-main">
           <div class="ws-grid">
-            <section class="ws-card ws-live-feed-card" id="dashAllPostsCard" aria-labelledby="dashFeedTitle">
-              <div class="ws-feed-head">
-                <div>
-                  <h2 id="dashFeedTitle">All Website Posts</h2>
-                  <p class="ws-sub">Live approved Lost &amp; Found reports across Pakistan — tap any item to message</p>
-                </div>
-                <div class="ws-feed-head-right">
-                  <span class="ws-feed-count" id="dashFeedCount">Loading...</span>
-                  <button class="wbtn ghost small" id="dashFeedRefreshBtn" type="button">Refresh</button>
-                  <a class="wbtn small" href="#allposts">Split View</a>
-                </div>
-              </div>
-              <div class="ws-feed-toolbar">
-                <div class="ws-tabs ws-feed-tabs" id="dashFeedTypePills" role="group" aria-label="Filter platform posts">
-                  <button type="button" data-feed-type="" aria-pressed="true">All</button>
-                  <button type="button" data-feed-type="LOST" aria-pressed="false">Lost</button>
-                  <button type="button" data-feed-type="FOUND" aria-pressed="false">Found</button>
-                </div>
-                <div class="ws-filters ws-feed-filters">
-                  <input id="dashFeedSearch" type="search" placeholder="Search title, item or area..." aria-label="Search all platform posts">
-                  <select id="dashFeedCity" aria-label="Filter platform posts by city"><option value="">All cities</option></select>
-                  <select id="dashFeedCategory" aria-label="Filter platform posts by category"><option value="">All categories</option></select>
-                </div>
-              </div>
-              <div class="ws-gallery" id="dashFeedGrid"></div>
-              <div class="ws-feed-foot" id="dashFeedFoot" hidden>
-                <button class="wbtn ghost small" id="dashFeedMoreBtn" type="button">Show More Posts</button>
-              </div>
-            </section>
-
             <section class="ws-card ws-ai-card" id="wsAiCard" aria-labelledby="wsAiTitle">
               <div class="ws-ai-head">
                 <div class="ws-ai-head-top">
                   <span class="ws-ai-kicker">Free Smart Assistant · Instant Post Draft &amp; Match Check</span>
                 </div>
-                <h2 id="wsAiTitle">Describe what you lost or found in English, Urdu, or Roman Urdu</h2>
-                <p class="ws-sub">Writes a clean privacy-safe draft for you and checks live matches automatically.</p>
+                <h2 id="wsAiTitle">Koi bhi cheez — Lost, Found, Stolen, Animal ya Machinery — likhein</h2>
+                <p class="ws-sub">English, Urdu ya Roman Urdu mein likhein — clean draft foran tayyar hoga.</p>
               </div>
               <form class="ws-ai-form" id="wsAiAssistForm">
                 <div class="ws-ai-seg" role="group" aria-label="Select item direction">
                   <button type="button" class="ws-ai-seg-btn active" data-ws-ai-type="" aria-pressed="true">Auto-detect</button>
-                  <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="LOST" aria-pressed="false">I Lost Item</button>
-                  <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="FOUND" aria-pressed="false">I Found Item</button>
+                  <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="LOST" aria-pressed="false">Lost</button>
+                  <button type="button" class="ws-ai-seg-btn" data-ws-ai-type="FOUND" aria-pressed="false">Found</button>
+                  <button type="button" class="ws-ai-seg-btn is-stolen" data-ws-ai-type="STOLEN" aria-pressed="false">Stolen Alert</button>
                 </div>
-                <textarea id="wsAiInput" rows="3" maxlength="600" placeholder="e.g. Mera brown leather wallet Gulberg Lahore mein gir gaya hai, ya NUST university campus mein black laptop bag mila hai..." aria-label="Describe lost or found item for smart assistant"></textarea>
+                <textarea id="wsAiInput" rows="3" maxlength="600" placeholder="e.g. Shorkot mein brown Sahiwal cow gum ho gayi hai, ya Lahore se black Honda 125 chori hui hai, ya Faisalabad mein generator mila hai..." aria-label="Describe lost, found, or stolen item for smart assistant"></textarea>
                 <div class="ws-ai-examples" aria-label="Quick examples">
-                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Mera brown leather wallet Gulberg Lahore mein kho gaya hai, bank card aur metro card inside.">Lost wallet · Lahore</button>
+                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Meri brown Sahiwal cow Shorkot Cantt road ke paas gum ho gayi hai, kaan mein safed tag hai.">Lost cow · Shorkot</button>
+                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Meri black Honda 125 bike Gulberg Lahore se chori ho gayi hai, seat par halka cut mark hai.">Stolen Honda 125 · Lahore</button>
+                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Faisalabad Jhang road workshop se red diesel generator motor gum ho gaya hai.">Lost generator · Faisalabad</button>
                   <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found a black Samsung smartphone near Clifton Block 4 Karachi park bench.">Found phone · Karachi</button>
-                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="University campus library mein green backpack aur laptop charger reh gaya hai.">Lost bag · University Campus</button>
-                  <button type="button" class="ws-chip ws-ai-example" data-ws-ai-example="Found silver Honda bike keys with green keychain near Islamabad Sector F-7.">Found keys · Islamabad</button>
                 </div>
                 <div class="ws-ai-actions">
                   <div class="ws-ai-action-btns">
                     <button class="wbtn ws-ai-submit" id="wsAiSubmitBtn" type="submit">Analyze &amp; Draft Post →</button>
                     <button class="wbtn ghost small" id="wsAiClearBtn" type="button" hidden>Clear</button>
                   </div>
-                  <small class="ws-ai-tip">Do not enter CNIC numbers or personal phone numbers.</small>
+                  <small class="ws-ai-tip">CNIC ya personal phone number na likhein.</small>
                 </div>
                 <div id="wsAiMsg" class="ws-msg" hidden role="status"></div>
               </form>
               <div id="wsAiResult" class="ws-ai-result" hidden aria-live="polite"></div>
             </section>
+
+            <div class="ws-card ws-hero-progress" id="heroProgressCard">
+              <div class="ws-hero-progress-head">
+                <div>
+                  <strong id="heroProgressTitle">Community Helper Progress</strong>
+                  <small id="heroProgressSub">Earn 10 verified return stars in a month to unlock a Hero reward.</small>
+                </div>
+                <a class="wbtn ghost small" href="#rewards">View Rewards</a>
+              </div>
+              <div class="ws-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" id="heroProgressBarWrap">
+                <span class="ws-progress-fill" id="heroProgressFill" style="width:0%"></span>
+              </div>
+            </div>
           </div>
 
           <div class="ws-grid ws-dash-side">
@@ -323,12 +289,12 @@
               <ul class="ws-list" id="activity"></ul>
             </div>
             <div class="ws-card">
-              <h2>Workspace Tools</h2>
+              <h2>Quick Links</h2>
               <div class="ws-actions">
-                <a class="wbtn ghost small" href="#posts">Manage My Posts</a>
+                <a class="wbtn ghost small" href="#posts">My Posts</a>
                 <a class="wbtn ghost small" href="#returned">Returned History</a>
-                <a class="wbtn ghost small" href="#account">Workspace Settings</a>
-                <a class="wbtn ghost small" href="profile.html#alerts">Saved Search Alerts</a>
+                <a class="wbtn ghost small" href="#account">Settings</a>
+                <a class="wbtn ghost small" href="profile.html#alerts">Search Alerts</a>
               </div>
             </div>
           </div>
@@ -339,18 +305,19 @@
         <div class="ws-h">
           <div>
             <h1>All Website Posts</h1>
-            <p class="ws-sub">Every approved Lost &amp; Found post across Wapas Mila — separated cleanly so you can inspect and message members directly.</p>
+            <p class="ws-sub">Every approved Lost, Found &amp; Stolen alert across Wapas Mila — filter, message or share in 1 click.</p>
           </div>
           <div class="ws-actions">
-            <a class="wbtn small" href="lost-found.html?create=1&amp;type=LOST">+ Report Lost</a>
-            <a class="wbtn ghost small" href="lost-found.html?create=1&amp;type=FOUND">+ Report Found</a>
+            <button class="wbtn small" type="button" data-quick-create="LOST">+ Report Lost</button>
+            <button class="wbtn ghost small" type="button" data-quick-create="FOUND">+ Report Found</button>
+            <button class="wbtn stolen small" type="button" data-quick-create="STOLEN">+ Stolen Alert</button>
           </div>
         </div>
 
-        <div class="ws-ap-kpis" aria-label="Website post summary">
+        <div class="ws-ap-kpis ws-ap-kpis-4" aria-label="Website post summary">
           <div class="ws-card ws-ap-kpi">
             <b id="apTotalCount">0</b>
-            <span>Total Approved Posts</span>
+            <span>Total Approved</span>
           </div>
           <div class="ws-card ws-ap-kpi is-lost">
             <b id="apLostKpi">0</b>
@@ -360,17 +327,28 @@
             <b id="apFoundKpi">0</b>
             <span>Found Items</span>
           </div>
+          <div class="ws-card ws-ap-kpi is-stolen">
+            <b id="apStolenKpi">0</b>
+            <span>Stolen Alerts</span>
+          </div>
         </div>
 
         <div class="ws-ap-controls">
-          <div class="ws-tabs" id="apViewTabs" role="group" aria-label="Choose post layout">
-            <button type="button" data-ap-view="split" aria-pressed="true">Lost &amp; Found Separate</button>
-            <button type="button" data-ap-view="LOST" aria-pressed="false">Lost Only</button>
-            <button type="button" data-ap-view="FOUND" aria-pressed="false">Found Only</button>
-            <button type="button" data-ap-view="ALL" aria-pressed="false">All Combined</button>
+          <div class="ws-ap-tabs-row">
+            <div class="ws-tabs" id="apViewTabs" role="group" aria-label="Choose post layout">
+              <button type="button" data-ap-view="split" aria-pressed="true">Split View</button>
+              <button type="button" data-ap-view="LOST" aria-pressed="false">Lost Only</button>
+              <button type="button" data-ap-view="FOUND" aria-pressed="false">Found Only</button>
+              <button type="button" data-ap-view="STOLEN" class="is-stolen-tab" aria-pressed="false">Stolen Only</button>
+              <button type="button" data-ap-view="ALL" aria-pressed="false">All Combined</button>
+            </div>
+            <button type="button" class="ws-city-toggle" id="apMyCityBtn" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+              <span id="apMyCityLabel">Sirf Mera Shehar</span>
+            </button>
           </div>
           <div class="ws-filters ws-ap-filters">
-            <input id="apSearch" type="search" placeholder="Search title, area, colour, brand or city..." aria-label="Search all website posts">
+            <input id="apSearch" type="search" placeholder="Search title, animal, vehicle, machinery, area or city..." aria-label="Search all website posts">
             <select id="apCity" aria-label="Filter by city"><option value="">All cities</option></select>
             <select id="apCategory" aria-label="Filter by category"><option value="">All categories</option></select>
             <select id="apSort" aria-label="Sort posts">
@@ -404,6 +382,16 @@
             </div>
             <div class="ws-gallery" id="apFoundGrid"></div>
           </div>
+          <div class="ws-split-col is-stolen" id="apStolenCol">
+            <div class="ws-split-head">
+              <div class="ws-split-title">
+                <span class="ws-tag STOLEN">STOLEN</span>
+                <h2>Stolen / Theft Alerts</h2>
+              </div>
+              <span class="ws-feed-count" id="apStolenCount">0</span>
+            </div>
+            <div class="ws-gallery" id="apStolenGrid"></div>
+          </div>
         </div>
 
         <div id="apSingleWrap" hidden>
@@ -413,16 +401,18 @@
 
       <section class="ws-section" id="sec-explore" hidden>
         <div class="ws-h">
-          <div><h1 id="browseTitle">Explore Items</h1><p class="ws-sub" id="browseSub">Approved Lost &amp; Found reports from community members.</p></div>
+          <div><h1 id="browseTitle">Explore Items</h1><p class="ws-sub" id="browseSub">Approved Lost, Found &amp; Stolen reports from community members.</p></div>
           <div class="ws-actions" id="browseActions">
-            <a class="wbtn small" href="lost-found.html?create=1&amp;type=LOST">Report Lost Item</a>
-            <a class="wbtn ghost small" href="lost-found.html?create=1&amp;type=FOUND">Report Found Item</a>
+            <button class="wbtn small" type="button" data-quick-create="LOST">+ Report Lost</button>
+            <button class="wbtn ghost small" type="button" data-quick-create="FOUND">+ Report Found</button>
+            <button class="wbtn stolen small" type="button" data-quick-create="STOLEN">+ Stolen Alert</button>
           </div>
         </div>
         <div class="ws-tabs" id="browseTypePills" role="group" aria-label="Filter item type">
           <button type="button" data-browse-type="" aria-pressed="true">All Items</button>
           <button type="button" data-browse-type="LOST" aria-pressed="false">Lost Items</button>
           <button type="button" data-browse-type="FOUND" aria-pressed="false">Found Items</button>
+          <button type="button" data-browse-type="STOLEN" class="is-stolen-tab" aria-pressed="false">Stolen Alerts</button>
         </div>
         <div class="ws-filters">
           <input id="browseQuery" type="search" placeholder="Search title, colour, brand or city" aria-label="Search">
@@ -489,8 +479,9 @@
         <div class="ws-h">
           <div><h1>My Posts</h1><p class="ws-sub">Edit, close or manage your active and pending reports.</p></div>
           <div class="ws-actions">
-            <a class="wbtn small" href="lost-found.html?create=1&amp;type=LOST">Report Lost</a>
-            <a class="wbtn ghost small" href="lost-found.html?create=1&amp;type=FOUND">Report Found</a>
+            <button class="wbtn small" type="button" data-quick-create="LOST">+ Report Lost</button>
+            <button class="wbtn ghost small" type="button" data-quick-create="FOUND">+ Report Found</button>
+            <button class="wbtn stolen small" type="button" data-quick-create="STOLEN">+ Stolen Alert</button>
           </div>
         </div>
         <div class="ws-tabs" role="group" aria-label="Post views"><button type="button" id="tabActive" aria-pressed="true">My Posts</button><button type="button" id="tabReturned" aria-pressed="false">Returned Items History</button></div>
@@ -686,10 +677,12 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5ZM13 5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V5ZM4 14a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5ZM13 14a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5Z"/></svg>
       <span>All Posts</span>
     </a>
-    <a href="#posts" data-key="posts">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/></svg>
-      <span>My Posts</span>
-    </a>
+    <button type="button" class="ws-mob-post-btn" id="wsMobPostBtn" data-quick-create="LOST" aria-label="Create new post">
+      <span class="ws-mob-post-fab" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </span>
+      <span>+ Post</span>
+    </button>
     <a href="#messages" data-key="messages">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12Z"/></svg>
       <span>Chat</span>
@@ -707,12 +700,21 @@
     <h2 id="editPostTitle" style="margin-bottom:12px">Edit Post</h2>
     <input type="hidden" id="epId">
     <div class="ws-form-grid">
-      <div class="ws-field"><label for="epType">Post Type</label><select id="epType" required><option value="LOST">LOST</option><option value="FOUND">FOUND</option></select></div>
-      <div class="ws-field"><label for="epCategory">Category</label><select id="epCategory" required><option value="Mobile">Mobile</option><option value="Wallet">Wallet</option><option value="ID Card">ID Card</option><option value="Keys">Keys</option><option value="Bag">Bag</option><option value="Laptop">Laptop</option><option value="Watch">Watch</option><option value="Jewellery">Jewellery</option><option value="Documents">Documents</option><option value="Pets">Pets</option><option value="Other">Other</option></select></div>
+      <div class="ws-field"><label for="epType">Post Type</label><select id="epType" required><option value="LOST">LOST — Kho Gaya</option><option value="FOUND">FOUND — Mila Hai</option><option value="STOLEN">STOLEN — Chori / Theft</option></select></div>
+      <div class="ws-field"><label for="epCategory">Category</label><select id="epCategory" required><option value="Mobile">Mobile</option><option value="Wallet">Wallet</option><option value="ID Card">ID Card</option><option value="Keys">Keys</option><option value="Bag">Bag</option><option value="Laptop">Laptop</option><option value="Watch">Watch</option><option value="Jewellery">Jewellery</option><option value="Documents">Documents</option><option value="Pets">Pets</option><option value="Animals & Livestock">Animals &amp; Livestock</option><option value="Vehicles">Vehicles</option><option value="Machinery & Tools">Machinery &amp; Tools</option><option value="Electronics">Electronics</option><option value="Stolen / Theft">Stolen / Theft</option><option value="Clothing & Shoes">Clothing &amp; Shoes</option><option value="Home & Furniture">Home &amp; Furniture</option><option value="Other">Other</option></select></div>
       <div class="ws-field"><label for="epTitle">Title</label><input id="epTitle" minlength="5" maxlength="100" required placeholder="e.g. Black Leather Wallet near Liberty"></div>
       <div class="ws-field"><label for="epDate">Event Date</label><input id="epDate" type="date" required></div>
-      <div class="ws-field"><label for="epBrand">Brand (optional)</label><input id="epBrand" maxlength="60" placeholder="e.g. Samsung, Jafferjees"></div>
+      <div class="ws-field"><label for="epBrand">Brand / Breed / Model (optional)</label><input id="epBrand" maxlength="60" placeholder="e.g. Samsung, Honda, Sahiwal Cow"></div>
       <div class="ws-field"><label for="epColor">Colour (optional)</label><input id="epColor" maxlength="40" placeholder="e.g. Black, Brown"></div>
+    </div>
+    <div id="wsPostLocStrip" class="wm-loc-oneclick-strip" style="margin-top:10px">
+      <button id="wsOneClickLocBtn" class="btn btn-sm wm-loc-quick-btn" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+        <span>Turn ON Location &amp; Auto-Fill (1-Click)</span>
+      </button>
+      <span id="wsOneClickLocStatus" class="hint">Post banate waqt location auto-detect hoti hai — ek tap se GPS ON karein.</span>
+    </div>
+    <div class="ws-form-grid" style="margin-top:8px">
       <div class="ws-field"><label for="epCity">City</label><input id="epCity" minlength="2" maxlength="80" required></div>
       <div class="ws-field"><label for="epProvince">Province</label><input id="epProvince" minlength="2" maxlength="80" required></div>
     </div>
@@ -801,6 +803,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=21"></script>
+<script type="module" src="workspace.js?v=22"></script>
 </body>
 </html>

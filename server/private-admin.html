@@ -20,7 +20,7 @@
 <link rel="modulepreload" href="/admin.js?v=25">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js?v=6">
-<link rel="stylesheet" href="/style.css?v=42">
+<link rel="stylesheet" href="/style.css?v=43">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -920,8 +920,8 @@
   <h3 style="margin-top:0">Edit public post</h3>
   <form id="postEditForm">
     <div class="grid-2">
-      <div class="field"><label for="editPostType">Type</label><select id="editPostType" required><option>LOST</option><option>FOUND</option></select></div>
-      <div class="field"><label for="editPostCategory">Category</label><select id="editPostCategory" required><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Other</option></select></div>
+      <div class="field"><label for="editPostType">Type</label><select id="editPostType" required><option value="LOST">LOST</option><option value="FOUND">FOUND</option><option value="STOLEN">STOLEN</option></select></div>
+      <div class="field"><label for="editPostCategory">Category</label><select id="editPostCategory" required><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Animals &amp; Livestock</option><option>Vehicles</option><option>Machinery &amp; Tools</option><option>Electronics</option><option>Stolen / Theft</option><option>Clothing &amp; Shoes</option><option>Home &amp; Furniture</option><option>Other</option></select></div>
     </div>
     <div class="field"><label for="editPostTitle">Title</label><input id="editPostTitle" maxlength="100" required></div>
     <div class="field"><label for="editPostDescription">Description</label><textarea id="editPostDescription" rows="4" maxlength="1500" required></textarea></div>

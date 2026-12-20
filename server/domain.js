@@ -35,6 +35,8 @@ function dateDistanceDays(left, right) {
 
 export function scoreMatch(left, right) {
   if (!left || !right || left.postType === right.postType) return 0;
+  const isOpposite = (left.postType === "FOUND") !== (right.postType === "FOUND");
+  if (!isOpposite) return 0;
 
   let score = 0;
   if (sameText(left.category, right.category)) score += 22;
@@ -56,7 +58,7 @@ export function scoreMatch(left, right) {
 }
 
 export function resolveReturnParties(postId, post, chat, callerUid) {
-  if (!post || !chat || !["FOUND", "LOST"].includes(post.postType)
+  if (!post || !chat || !["FOUND", "LOST", "STOLEN"].includes(post.postType)
       || !Array.isArray(chat.participantIds) || chat.postId !== postId || chat.status !== "OPEN") return null;
   const ids = [...new Set(chat.participantIds)];
   if (ids.length !== 2 || !ids.includes(callerUid) || !ids.includes(post.ownerId)) return null;

@@ -96,7 +96,7 @@ onAuthStateChanged(auth, async user => {
   if (!profile) { location.href = "signup.html?complete=1"; return; }
   if (profile.status === "PENDING" || profile.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (!canAccess(user, profile)) { location.href = "profile.html"; return; }
-  initLocationVpnGuard({ requireLocation: true }).catch(() => {});
+  initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
   $("#startChat").hidden = false;
   $("#reportPost").hidden = false;
   loadPost();

@@ -922,7 +922,12 @@ async function requireApproved(req, res, next) {
   }
 }
 
-const CATEGORIES = ["Mobile","Wallet","ID Card","Keys","Bag","Laptop","Watch","Jewellery","Documents","Pets","Other"];
+const POST_TYPES = ["LOST", "FOUND", "STOLEN"];
+const CATEGORIES = [
+  "Mobile", "Wallet", "ID Card", "Keys", "Bag", "Laptop", "Watch", "Jewellery",
+  "Documents", "Pets", "Animals & Livestock", "Vehicles", "Machinery & Tools",
+  "Electronics", "Stolen / Theft", "Clothing & Shoes", "Home & Furniture", "Other"
+];
 const POST_STATUSES = new Set(["PENDING","APPROVED","REJECTED","REMOVED","EXPIRED"]);
 const postIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const chatIdPattern = /^[A-Za-z0-9_-]{5,180}$/;
@@ -987,13 +992,16 @@ async function hasValidImageSignature(file, contentType) {
 }
 
 async function findCandidateMatches(post) {
-  const oppositeType = post.postType === "LOST" ? "FOUND" : "LOST";
-  const snapshot = await adminDb.collection("lost_found_posts")
-    .where("status", "==", "APPROVED")
-    .where("postType", "==", oppositeType)
-    .limit(200)
-    .get();
-  const visibleDocuments = await filterPublicPosts(snapshot.docs);
+  const targetTypes = post.postType === "FOUND" ? ["LOST", "STOLEN"] : ["FOUND"];
+  const snapshots = await Promise.all(targetTypes.map(type =>
+    adminDb.collection("lost_found_posts")
+      .where("status", "==", "APPROVED")
+      .where("postType", "==", type)
+      .limit(150)
+      .get()
+  ));
+  const mergedDocs = snapshots.flatMap(s => s.docs);
+  const visibleDocuments = await filterPublicPosts(mergedDocs);
   return visibleDocuments
     .filter(doc => doc.data().ownerId !== post.ownerId)
     .map(doc => ({ id: doc.id, data: doc.data(), score: scoreMatch(post, doc.data()) }))
@@ -1374,7 +1382,7 @@ app.post("/api/posts", requireApproved, async (req, res) => {
     if (!title || !description || !category || !city || !province || !approximateLocation) {
       return res.status(400).json({ error: "Title, category, description, city, province and approximate location are required." });
     }
-    if (!["LOST", "FOUND"].includes(b.postType) || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
+    if (!POST_TYPES.includes(b.postType) || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
         || !Number.isFinite(Date.parse(eventDate)) || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
       return res.status(400).json({ error: "Choose a valid post type and event date." });
     }
@@ -1575,7 +1583,7 @@ app.post("/api/saved-searches", requireApproved, async (req, res) => {
       query: cleanText(body.query, 0, 80) || "",
       cityName: cleanText(body.cityName, 0, 80) || "",
       category: CATEGORIES.includes(body.category) ? body.category : "",
-      postType: ["LOST", "FOUND"].includes(body.postType) ? body.postType : "",
+      postType: POST_TYPES.includes(body.postType) ? body.postType : "",
       emailAlerts: body.emailAlerts === true,
       createdAt: Timestamp.now()
     };
@@ -2103,7 +2111,7 @@ app.post("/api/admin/posts/:id/edit", requireAdmin, async (req, res) => {
     const color = cleanText(body.color, 0, 40) || "";
     const eventDate = String(body.eventDate || "");
     if (!title || !description || !category || !cityName || !province || !approximateLocation
-        || !["LOST", "FOUND"].includes(body.postType)
+        || !POST_TYPES.includes(body.postType)
         || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
         || !Number.isFinite(Date.parse(eventDate))
         || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
@@ -3706,13 +3714,13 @@ app.get("/api/me/dashboard", requireApproved, async (req, res) => {
     ]);
     const ownPosts = postsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     const activePosts = ownPosts.filter(p => p.status === "PENDING" || isPubliclyVisiblePost(p, null)).length;
-    const totalLostPosts = ownPosts.filter(p => p.postType === "LOST" && p.status !== "REMOVED").length;
+    const totalLostPosts = ownPosts.filter(p => (p.postType === "LOST" || p.postType === "STOLEN") && p.status !== "REMOVED").length;
     const totalFoundPosts = ownPosts.filter(p => p.postType === "FOUND" && p.status !== "REMOVED").length;
     const pendingPosts = ownPosts.filter(p => p.status === "PENDING").length;
     const profile = req.member.profile;
     const activity = [
       ...notifSnap.docs.map(d => ({ type: "NOTIFICATION", title: d.data().title || "Update", detail: d.data().message || "", at: toMs(d.data().createdAt) })),
-      ...ownPosts.map(p => ({ type: "POST", title: `${p.postType === "FOUND" ? "Found" : "Lost"} report: ${p.title || "Untitled"}`, detail: `Status ${p.status}`, at: toMs(p.updatedAt) || toMs(p.createdAt), href: p.status === "APPROVED" ? `post.html?id=${encodeURIComponent(p.id)}` : "" })),
+      ...ownPosts.map(p => ({ type: "POST", title: `${p.postType === "FOUND" ? "Found" : p.postType === "STOLEN" ? "Stolen" : "Lost"} report: ${p.title || "Untitled"}`, detail: `Status ${p.status}`, at: toMs(p.updatedAt) || toMs(p.createdAt), href: p.status === "APPROVED" ? `post.html?id=${encodeURIComponent(p.id)}` : "" })),
       ...returns.map(d => ({ type: "RETURN", title: `Return verified: ${d.data().itemSnapshot?.title || "item"}`, detail: "Recorded in your return history", at: toMs(d.data().verifiedAt) }))
     ].sort((a, b) => b.at - a.at).slice(0, 10);
     const visibleGallery = await filterPublicPosts(gallerySnap.docs);
@@ -3849,7 +3857,7 @@ app.put("/api/posts/:id", requireApproved, async (req, res) => {
     const color = cleanText(body.color, 0, 40) || "";
     const eventDate = String(body.eventDate || "");
     if (!title || !description || !category || !cityName || !province || !approximateLocation
-        || !["LOST", "FOUND"].includes(body.postType) || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
+        || !POST_TYPES.includes(body.postType) || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)
         || !Number.isFinite(Date.parse(eventDate)) || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
       return res.status(400).json({ error: "Complete all required post fields with valid values." });
     }
@@ -4511,13 +4519,13 @@ function getGeminiClient() {
 app.post("/api/ai/assist", rateLimit(25, 10 * 60 * 1000, "ai-assist"), async (req, res) => {
   try {
     const query = cleanText(req.body?.query, 4, 600);
-    const requestedType = ["LOST", "FOUND"].includes(req.body?.postType) ? req.body.postType : "";
+    const requestedType = POST_TYPES.includes(req.body?.postType) ? req.body.postType : "";
     if (!query) {
-      return res.status(400).json({ error: "Describe the lost or found item in at least 4 characters." });
+      return res.status(400).json({ error: "Describe the lost, found, or stolen item in at least 4 characters." });
     }
 
     const parsed = analyzeLostFoundQuery(query, requestedType);
-    const normalizedType = parsed.postType === "FOUND" ? "FOUND" : "LOST";
+    const normalizedType = POST_TYPES.includes(parsed.postType) ? parsed.postType : "LOST";
     const normalizedCategory = CATEGORIES.includes(parsed.category) ? parsed.category : "Other";
     const searchCity = String(parsed.city || "").trim();
     const searchColor = String(parsed.color || "").trim();
@@ -4525,13 +4533,15 @@ app.post("/api/ai/assist", rateLimit(25, 10 * 60 * 1000, "ai-assist"), async (re
     let matches = [];
     if (adminConfigured && adminDb) {
       try {
-        const targetType = normalizedType === "LOST" ? "FOUND" : "LOST";
-        const snap = await adminDb.collection("lost_found_posts")
-          .where("status", "==", "APPROVED")
-          .where("postType", "==", targetType)
-          .limit(60)
-          .get();
-        const visible = await filterPublicPosts(snap.docs);
+        const targetTypes = normalizedType === "FOUND" ? ["LOST", "STOLEN"] : ["FOUND"];
+        const snaps = await Promise.all(targetTypes.map(t =>
+          adminDb.collection("lost_found_posts")
+            .where("status", "==", "APPROVED")
+            .where("postType", "==", t)
+            .limit(40)
+            .get()
+        ));
+        const visible = await filterPublicPosts(snaps.flatMap(s => s.docs));
         const pseudoPost = {
           postType: normalizedType,
           category: normalizedCategory,

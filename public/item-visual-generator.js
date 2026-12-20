@@ -3,7 +3,10 @@
 
 const CATEGORIES = [
   "Mobile", "Wallet", "ID Card", "Keys", "Bag",
-  "Laptop", "Watch", "Jewellery", "Documents", "Pets", "Other"
+  "Laptop", "Watch", "Jewellery", "Documents", "Pets",
+  "Animals & Livestock", "Vehicles", "Machinery & Tools",
+  "Electronics", "Stolen / Theft", "Clothing & Shoes",
+  "Home & Furniture", "Other"
 ];
 
 const COLOR_PALETTES = [
@@ -39,7 +42,14 @@ const CATEGORY_PATTERNS = [
   { category: "Watch", pattern: /\b(watch|ghari|wristwatch|smartwatch|smart watch|rolex|casio|apple watch)\b/i },
   { category: "Jewellery", pattern: /\b(ring|angoothi|necklace|haar|bracelet|bangle|choori|earring|jhumka|gold chain|locket|jewel|jewelry|jewellery)\b/i },
   { category: "Documents", pattern: /\b(document|documents|kagaz|kaghaz|passport|file|folder|degree|certificate|transcript|diploma|envelope|checkbook|chequebook|registry)\b/i },
-  { category: "Pets", pattern: /\b(cat|kitten|billi|dog|puppy|kutta|parrot|tota|bird|pet|rabbit|khargosh|persian)\b/i }
+  { category: "Pets", pattern: /\b(cat|kitten|billi|dog|puppy|kutta|parrot|tota|bird|pet|rabbit|khargosh|persian)\b/i },
+  { category: "Animals & Livestock", pattern: /\b(cow|gaaye|gaye|buffalo|bhains|goat|bakri|bakra|sheep|bher|horse|ghora|camel|oont|bull|calf|livestock|janwar|maweshi|animal)\b/i },
+  { category: "Vehicles", pattern: /\b(bike|motorcycle|motorbike|cd\s*70|honda\s*125|car|gari|gaari|rickshaw|van|truck|tractor|cycle|bicycle|scooter|loader)\b/i },
+  { category: "Machinery & Tools", pattern: /\b(machinery|machine|generator|motor|water\s*pump|pump|tubewell|drill|welding|thresher|inverter|ups|solar|compressor|engine|tools)\b/i },
+  { category: "Electronics", pattern: /\b(tv|led|fridge|freezer|ac|camera|speaker|power\s*bank|earbuds|router|battery|electronics|fan|oven)\b/i },
+  { category: "Stolen / Theft", pattern: /\b(stolen|theft|chori|snatched|chheen|loot|robbery|daketi)\b/i },
+  { category: "Clothing & Shoes", pattern: /\b(clothes|kapre|kapray|shirt|jacket|shoes|jootay|scarf|shawl|glasses|ainak)\b/i },
+  { category: "Home & Furniture", pattern: /\b(furniture|chair|table|sofa|bed|cylinder|bartan|carpet|cooler|heater)\b/i }
 ];
 
 export function redactSensitiveText(input) {
@@ -108,7 +118,7 @@ export function parseVisualScript({
     }
   }
 
-  const normalizedType = postType === "FOUND" ? "FOUND" : "LOST";
+  const normalizedType = postType === "FOUND" ? "FOUND" : postType === "STOLEN" ? "STOLEN" : "LOST";
   const displayHeadline = cleanTitle || cleanScript.slice(0, 72) || `${resolvedCategory} Item`;
   const displayNotes = (cleanScript || cleanDesc).slice(0, 125);
   const displayLocation = [redactSensitiveText(approximateLocation), redactSensitiveText(cityName)]
@@ -568,6 +578,121 @@ function drawItemIllustration(ctx, cx, cy, category, primary, secondary, notesLo
         ctx.fill();
         ctx.restore();
       }
+      break;
+    }
+
+    case "Animals & Livestock": {
+      // Friendly livestock emblem badge
+      ctx.beginPath();
+      ctx.arc(0, 6, 118, 0, Math.PI * 2);
+      ctx.fillStyle = primary.accent;
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = primary.hex;
+      ctx.stroke();
+      ctx.fillStyle = primary.dark;
+      ctx.beginPath();
+      ctx.ellipse(0, 12, 64, 52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Ears
+      ctx.beginPath();
+      ctx.ellipse(-66, -18, 28, 13, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(66, -18, 28, 13, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Horns
+      ctx.strokeStyle = "#E5E7EB";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-36, -34);
+      ctx.quadraticCurveTo(-56, -70, -28, -82);
+      ctx.moveTo(36, -34);
+      ctx.quadraticCurveTo(56, -70, 28, -82);
+      ctx.stroke();
+      // Muzzle
+      ctx.fillStyle = "#FDE68A";
+      ctx.beginPath();
+      ctx.ellipse(0, 34, 34, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case "Vehicles": {
+      // Stylized vehicle silhouette with wheels
+      roundRectPath(ctx, -135, -18, 270, 68, 22);
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+      ctx.strokeStyle = primary.dark;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-82, -18);
+      ctx.lineTo(-48, -74);
+      ctx.lineTo(54, -74);
+      ctx.lineTo(92, -18);
+      ctx.closePath();
+      ctx.fillStyle = primary.light;
+      ctx.fill();
+      ctx.stroke();
+      // Wheels
+      [-76, 76].forEach(wx => {
+        ctx.beginPath();
+        ctx.arc(wx, 52, 34, 0, Math.PI * 2);
+        ctx.fillStyle = "#111827";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(wx, 52, 16, 0, Math.PI * 2);
+        ctx.fillStyle = "#CBD5E1";
+        ctx.fill();
+      });
+      break;
+    }
+
+    case "Machinery & Tools": {
+      // Clean industrial gear & tool icon
+      ctx.fillStyle = primary.hex;
+      ctx.strokeStyle = primary.dark;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        const r = i % 2 === 0 ? 110 : 84;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 42, 0, Math.PI * 2);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case "Stolen / Theft": {
+      // Alert shield icon
+      ctx.beginPath();
+      ctx.moveTo(0, -112);
+      ctx.lineTo(96, -70);
+      ctx.lineTo(84, 30);
+      ctx.quadraticCurveTo(60, 88, 0, 118);
+      ctx.quadraticCurveTo(-60, 88, -84, 30);
+      ctx.lineTo(-96, -70);
+      ctx.closePath();
+      ctx.fillStyle = "#B91C1C";
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "#7F1D1D";
+      ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(-10, -48, 20, 68);
+      ctx.beginPath();
+      ctx.arc(0, 48, 12, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
 

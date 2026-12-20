@@ -39,6 +39,14 @@ test("notification ownership is exact and matching ranks plausible opposite-type
   const found = { ...lost, postType: "FOUND", title: "Leather wallet found" };
   assert.ok(scoreMatch(lost, found) >= 38);
   assert.equal(scoreMatch(lost, { ...found, postType: "LOST" }), 0);
+  const stolen = { ...lost, postType: "STOLEN", category: "Vehicles", title: "Black Honda bike stolen" };
+  assert.ok(scoreMatch(stolen, { ...found, category: "Vehicles", title: "Black Honda bike found" }) >= 60);
+  assert.equal(scoreMatch(lost, stolen), 0);
+  assert.deepEqual(resolveReturnParties("post-s", { ownerId: "victim", postType: "STOLEN" }, { postId: "post-s", status: "OPEN", participantIds: ["victim", "finder"] }, "victim"), {
+    ownerId: "victim",
+    finderId: "finder",
+    participantIds: ["victim", "finder"]
+  });
   assert.equal(matchesSavedSearch({ postType: "FOUND", category: "Wallet", cityName: "Shorkot" }, found), true);
 });
 

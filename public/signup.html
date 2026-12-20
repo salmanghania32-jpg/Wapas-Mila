@@ -16,11 +16,11 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
-<link rel="modulepreload" href="app.js?v=10">
+<link rel="modulepreload" href="app.js?v=11">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=43">
 <script src="welcome-init.js?v=4"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -127,6 +127,13 @@
         <div class="field"><label for="password">Password</label><div class="password-control"><input id="password" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">At least 8 characters or numbers.</div></div>
         <div class="field"><label for="confirm">Confirm password</label><div class="password-control"><input id="confirm" type="password" autocomplete="new-password" placeholder="Repeat password"><button class="password-toggle" type="button" data-toggle-password="confirm" aria-label="Show password">Show</button></div><div class="hint" id="confirmHint">Must match your password.</div></div>
       </div>
+      <div class="wm-loc-oneclick-strip" id="signupLocStrip">
+        <button id="signupOneClickLocBtn" class="btn btn-sm wm-loc-quick-btn" type="button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+          <span>Turn ON Location (1-Click)</span>
+        </button>
+        <span id="signupOneClickLocStatus" class="hint">One tap turns on GPS &amp; auto-selects your enabled city.</span>
+      </div>
       <div class="signup-quick-city" id="signupQuickCityWrap">
         <div class="signup-quick-city-head">
           <label for="cityQuickSearch">Quick city / university search</label>
@@ -154,9 +161,9 @@
     <div class="footer-col"><h4>Workspace</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html">User Workspace</a><a href="chat.html">Private chat</a></div>
     <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
   </div>
-  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Kisi ki khoi hui cheez nahi — uski umeed aur muskurahat wapas lautaiye.</span></div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Jo kho jaye safar mein, usey raah dikhayein — har amanat ghar laute, har chehra muskuraye.</span></div>
 </footer>
 <script src="site.js?v=5" defer></script>
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>

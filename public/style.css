@@ -1748,57 +1748,111 @@ html.wm-loc-locked body{overflow:hidden}
 .wm-loc-gate{
   position:fixed;inset:0;z-index:260;
   display:grid;place-items:center;padding:20px;
-  background:rgba(10,37,23,.72);
+  background:rgba(10,37,23,.74);
   backdrop-filter:blur(10px);
 }
 .wm-loc-gate-card{
-  width:min(100%, 480px);
-  background:#fff;
-  border-radius:20px;
+  width:min(100%, 500px);
+  background:linear-gradient(180deg,#FFFFFF 0%,#F7FBF8 100%);
+  border-radius:22px;
   border:1px solid #C8E2CF;
-  border-top:5px solid var(--green);
+  border-top:6px solid var(--green);
   padding:26px 24px 24px;
-  box-shadow:0 28px 70px rgba(8,24,14,.36);
+  box-shadow:0 30px 70px rgba(8,24,14,.38),0 1px 0 rgba(255,255,255,.9) inset;
   display:grid;gap:12px;
 }
 .wm-loc-gate-card.is-vpn{border-top-color:#C62828}
+.wm-loc-gate-top{display:flex;align-items:center;gap:10px}
+.wm-loc-gate-icon{
+  width:42px;height:42px;border-radius:13px;display:grid;place-items:center;flex:0 0 auto;
+  background:linear-gradient(145deg,#22C55E,#15803D);color:#fff;
+  box-shadow:0 8px 18px rgba(21,128,61,.28),0 1px 0 rgba(255,255,255,.4) inset;
+}
+.wm-loc-gate-icon svg{width:22px;height:22px}
+.wm-loc-gate-card.is-vpn .wm-loc-gate-icon{
+  background:linear-gradient(145deg,#EF4444,#B91C1C);
+  box-shadow:0 8px 18px rgba(185,28,28,.28);
+}
 .wm-loc-gate-badge{
   display:inline-flex;align-items:center;width:fit-content;
   padding:4px 10px;border-radius:7px;
-  font-size:.73rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+  font-size:.73rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;
   background:#ECFDF3;color:#14532D;border:1px solid #BCEAD0;
 }
 .wm-loc-gate-card.is-vpn .wm-loc-gate-badge{
   background:#FEF2F2;color:#991B1B;border-color:#FECACA;
 }
 .wm-loc-gate-card h2{
-  margin:0;font-family:var(--serif);font-size:1.38rem;line-height:1.22;color:var(--deep);
+  margin:0;font-family:var(--serif);font-size:1.36rem;line-height:1.22;color:var(--deep);
 }
-.wm-loc-gate-lead{margin:0;color:var(--text);font-size:.96rem;line-height:1.5}
+.wm-loc-gate-lead{margin:0;color:var(--text);font-size:.95rem;line-height:1.5}
 .wm-loc-gate-reason{
   margin:0;padding:11px 13px;border-radius:12px;
   background:var(--mist);border:1px solid var(--line);
-  color:var(--dark);font-size:.88rem;line-height:1.45;
+  color:var(--dark);font-size:.87rem;line-height:1.45;
 }
 .wm-loc-gate-card.is-vpn .wm-loc-gate-reason{
   background:#FFF5F5;border-color:#FED7D7;color:#821B1B;
 }
+.wm-loc-steps{
+  margin:0;padding:10px 14px 10px 30px;border-radius:12px;
+  background:#F8FAF9;border:1px dashed #CBE3D2;
+  color:#1E3A2B;font-size:.84rem;line-height:1.5;display:grid;gap:4px;
+}
+.wm-loc-gate-card.is-vpn .wm-loc-steps{
+  background:#FFF9F9;border-color:#FECACA;color:#7F1D1D;
+}
 .wm-loc-gate-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
 .wm-loc-gate-btn{
-  flex:1 1 180px;min-height:44px;padding:10px 18px;border:0;border-radius:12px;
-  background:var(--green);color:#fff;font:inherit;font-weight:700;font-size:.94rem;
-  cursor:pointer;transition:background .15s;
+  flex:1 1 200px;min-height:46px;padding:10px 18px;border:0;border-radius:12px;
+  background:linear-gradient(180deg,#1B9447,#15803D);color:#fff;font:inherit;font-weight:700;font-size:.95rem;
+  cursor:pointer;box-shadow:0 4px 0 #0F5127,0 10px 20px rgba(21,128,61,.26);
+  transition:transform .12s,box-shadow .12s,background .15s;
 }
-.wm-loc-gate-btn:hover{background:var(--dark)}
-.wm-loc-gate-btn:disabled{opacity:.6;cursor:wait}
-.wm-loc-gate-card.is-vpn .wm-loc-gate-btn{background:#B91C1C}
-.wm-loc-gate-card.is-vpn .wm-loc-gate-btn:hover{background:#991B1B}
+.wm-loc-gate-btn:hover{background:linear-gradient(180deg,#18823F,#14532D);transform:translateY(-1px)}
+.wm-loc-gate-btn:active{transform:translateY(2px);box-shadow:0 2px 0 #0F5127}
+.wm-loc-gate-btn:disabled{opacity:.65;cursor:wait;transform:none}
+.wm-loc-gate-card.is-vpn .wm-loc-gate-btn{
+  background:linear-gradient(180deg,#DC2626,#B91C1C);
+  box-shadow:0 4px 0 #7F1D1D,0 10px 20px rgba(185,28,28,.24);
+}
+.wm-loc-gate-card.is-vpn .wm-loc-gate-btn:hover{background:linear-gradient(180deg,#B91C1C,#991B1B)}
 .wm-loc-gate-btn-ghost{
-  min-height:44px;padding:10px 16px;border-radius:12px;
+  min-height:46px;padding:10px 16px;border-radius:12px;
   border:1px solid var(--line);background:#fff;color:var(--deep);
   font:inherit;font-weight:700;font-size:.9rem;cursor:pointer;
 }
 .wm-loc-gate-btn-ghost:hover{background:var(--mist)}
+
+.wm-loc-quick-btn{
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  background:linear-gradient(180deg,#1A9145,#15803D);color:#fff;border:0;
+  box-shadow:0 3px 0 #0F5127,0 6px 14px rgba(21,128,61,.22);
+}
+.wm-loc-quick-btn:hover{background:linear-gradient(180deg,#15803D,#14532D)}
+.wm-loc-oneclick-strip{
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px;
+  margin:4px 0 14px;padding:11px 13px;border-radius:12px;
+  background:#F0FDF4;border:1px solid #BBF7D0;
+}
+.wm-loc-inline-status{
+  display:block;width:100%;font-size:.78rem;font-weight:600;color:#14532D;margin-top:4px;
+}
+.post-type.is-stolen{
+  background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;
+}
+.post-type.is-found{
+  background:#DCFCE7;color:#14532D;border:1px solid #86EFAC;
+}
+.post-type.is-lost{
+  background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;
+}
+.wm-btn-stolen{
+  border-color:#FCA5A5 !important;color:#991B1B !important;background:#FFF5F5 !important;
+}
+.wm-btn-stolen:hover{
+  background:#FEE2E2 !important;border-color:#EF4444 !important;
+}
 
 .chat-city-badge{
   display:inline-flex;align-items:center;gap:4px;

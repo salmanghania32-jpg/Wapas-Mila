@@ -1052,3 +1052,189 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
 .ws-share-site strong{color:var(--gd)}
 .ws-dlg-share-wrap{margin:0 0 14px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:#f4faf6}
 .ws-dlg-share-wrap .ws-dlg-share-title{display:block;font-size:.78rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--gd);margin-bottom:8px}
+
+/* ---------- v22: Clean 3D Tactile Workspace, Stolen Alerts, My City Filter & Mobile +Post ---------- */
+.ws-card{
+  background:linear-gradient(180deg,#FFFFFF 0%,#F9FCFA 100%);
+  border:1px solid #C6DDCB;
+  border-radius:18px;
+  box-shadow:0 3px 0 #CFE3D5,0 12px 26px -14px rgba(10,36,21,.16);
+  transition:transform .16s ease,box-shadow .16s ease;
+}
+.ws-card.ws-stat:hover{
+  transform:translateY(-2px);
+  box-shadow:0 5px 0 #C5DACB,0 16px 30px -14px rgba(10,36,21,.2);
+}
+.ws-welcome{
+  box-shadow:0 5px 0 #0E4023,0 18px 34px -16px rgba(10,36,21,.38);
+}
+.wbtn{
+  box-shadow:0 3px 0 #0F5127,0 8px 16px -8px rgba(21,128,61,.38);
+  transition:transform .12s ease,box-shadow .12s ease,background .15s ease,border-color .15s ease;
+}
+.wbtn:hover:not(:disabled){transform:translateY(-1px)}
+.wbtn:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 #0F5127}
+.wbtn.ghost{
+  box-shadow:0 2px 0 #CFE0D4,0 6px 12px -8px rgba(10,36,21,.12);
+}
+.wbtn.ghost:active:not(:disabled){box-shadow:0 1px 0 #CFE0D4}
+.wbtn.danger{
+  box-shadow:0 2px 0 #F5C2C2;
+}
+.wbtn.stolen{
+  background:linear-gradient(180deg,#DC2626 0%,#B91C1C 100%);
+  color:#FFFFFF;
+  border-color:#991B1B;
+  box-shadow:0 3px 0 #7F1D1D,0 8px 18px -8px rgba(185,28,28,.45);
+}
+.wbtn.stolen:hover:not(:disabled){
+  background:linear-gradient(180deg,#B91C1C 0%,#991B1B 100%);
+  border-color:#7F1D1D;
+  color:#FFFFFF;
+}
+.wbtn.stolen:active:not(:disabled){box-shadow:0 1px 0 #7F1D1D}
+.ws-welcome .wbtn{box-shadow:0 3px 0 #B6D8C2,0 10px 18px -10px rgba(0,0,0,.28)}
+.ws-welcome .wbtn.ghost{box-shadow:0 2px 0 rgba(0,0,0,.18)}
+.ws-welcome .wbtn.stolen{
+  background:linear-gradient(180deg,#EF4444 0%,#B91C1C 100%);
+  color:#FFFFFF;
+  border-color:#FCA5A5;
+  box-shadow:0 3px 0 #7F1D1D,0 10px 20px -10px rgba(127,29,29,.55);
+}
+.ws-welcome .wbtn.stolen:hover{
+  background:linear-gradient(180deg,#DC2626 0%,#991B1B 100%);
+  color:#FFFFFF;
+}
+.ws-welcome-actions{display:flex;flex-wrap:wrap;gap:10px}
+.ws-live-feed-card{margin-bottom:18px}
+
+/* Stolen Tags, Tabs, KPIs & Split Column */
+.ws-tag.STOLEN{background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5}
+.ws-item .ph.is-stolen{background:linear-gradient(135deg,#FEE2E2 0%,#FEF2F2 100%);color:#991B1B}
+.ws-tabs button.is-stolen-tab[aria-pressed="true"],
+.ws-ai-seg-btn.is-stolen.active{
+  background:linear-gradient(180deg,#DC2626,#B91C1C);
+  border-color:#991B1B;
+  color:#FFFFFF;
+}
+.ws-ap-kpis-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ws-ap-kpi.is-stolen{border-top:3px solid #DC2626}
+.ws-ap-kpi.is-stolen b{color:#B91C1C}
+.ws-ap-tabs-row{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+}
+.ws-split-col{
+  background:linear-gradient(180deg,#FFFFFF 0%,#F9FCFA 100%);
+  border:1px solid #C6DDCB;
+  box-shadow:0 3px 0 #CFE3D5,0 12px 24px -14px rgba(10,36,21,.15);
+}
+.ws-split-col.is-stolen{
+  border-top:4px solid #DC2626;
+  grid-column:1 / -1;
+}
+.ws-split-col.is-stolen .ws-gallery{
+  grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+}
+
+/* 1-Tap "Sirf Mera Shehar" Toggle */
+.ws-city-toggle{
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;
+  min-height:36px;padding:0 13px;border-radius:10px;
+  background:#F0FDF4;border:1.5px solid #86EFAC;color:#166534;
+  font-size:.82rem;font-weight:800;
+  box-shadow:0 2px 0 #BBF7D0;
+  transition:transform .12s ease,background .15s ease,color .15s ease,box-shadow .12s ease;
+}
+.ws-city-toggle:hover{background:#DCFCE7;transform:translateY(-1px)}
+.ws-city-toggle:active{transform:translateY(1px);box-shadow:0 1px 0 #86EFAC}
+.ws-city-toggle.is-active,
+.ws-city-toggle[aria-pressed="true"]{
+  background:linear-gradient(180deg,#1A9145,#15803D);
+  border-color:#0F5127;color:#FFFFFF;
+  box-shadow:0 2px 0 #0F5127,0 6px 14px -6px rgba(21,128,61,.4);
+}
+
+/* Compact 3D Card Actions (Message + Share) */
+.ws-item{
+  border:1px solid #CBE0D1;
+  box-shadow:0 3px 0 #D3E4D8,0 10px 20px -14px rgba(10,36,21,.16);
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+.ws-item:hover{
+  transform:translateY(-2px);
+  border-color:#8CC9A2;
+  box-shadow:0 5px 0 #C4DCCA,0 16px 26px -14px rgba(10,36,21,.22);
+}
+.ws-item-card-foot{
+  display:flex;align-items:stretch;gap:7px;margin-top:auto;padding-top:8px;
+}
+.ws-item-card-foot .ws-item-msg-btn{flex:1 1 auto;min-width:0;min-height:36px;padding:0 10px;font-size:.81rem}
+.ws-item-share-btn{
+  flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  min-height:36px;padding:0 10px;font-size:.8rem;
+  color:#15803D;border-color:#86EFAC;background:#F0FDF4;
+}
+.ws-item-share-btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ws-item-share-btn:hover{background:#DCFCE7;border-color:#15803D;color:#14532D}
+
+/* My Posts 3-Step Visual Status Tracker */
+.ws-my-post-foot{display:flex;flex-direction:column;gap:8px;margin-top:auto;padding-top:6px}
+.ws-status-track{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
+  padding:8px 10px;border-radius:10px;
+  background:#F2F8F4;border:1px solid #D4E6D9;
+}
+.ws-status-track.is-closed{
+  display:flex;align-items:center;justify-content:center;
+  background:#F8FAFC;border-color:#E2E8F0;
+}
+.ws-st-label{font-size:.75rem;font-weight:700;color:#475569}
+.ws-st-step{
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  font-size:.71rem;font-weight:700;color:#64748B;white-space:nowrap;
+}
+.ws-st-step i{
+  width:9px;height:9px;border-radius:50%;flex:none;
+  background:#CBD5E1;border:1.5px solid #94A3B8;
+}
+.ws-st-step.is-active{color:#B45309}
+.ws-st-step.is-active i{background:#F59E0B;border-color:#B45309;box-shadow:0 0 0 3px rgba(245,158,11,.2)}
+.ws-st-step.is-done{color:#14532D}
+.ws-st-step.is-done i{background:#16A34A;border-color:#14532D}
+
+/* First-Day Step Buttons */
+button.ws-first-step{
+  appearance:none;text-align:left;cursor:pointer;font-family:inherit;width:100%;
+  background:#FFFFFF;border:1px solid #C6DDCB;border-radius:14px;padding:13px 14px;
+  box-shadow:0 3px 0 #CFE3D5;
+}
+button.ws-first-step:hover{transform:translateY(-1px);border-color:#15803D}
+
+/* Mobile Raised 3D "+ Post" FAB inside Bottom Bar */
+.ws-mob-post-btn{
+  appearance:none;border:0;background:transparent;cursor:pointer;font-family:inherit;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  color:#14532D;font-size:.68rem;font-weight:800;letter-spacing:-.01em;
+  min-height:46px;padding:0 2px 2px;position:relative;
+}
+.ws-mob-post-fab{
+  display:grid;place-items:center;width:44px;height:44px;border-radius:15px;
+  margin-top:-18px;
+  background:linear-gradient(180deg,#1F9D4C 0%,#15803D 100%);
+  color:#FFFFFF;
+  border:3px solid #F6FBF8;
+  box-shadow:0 4px 0 #0F5127,0 10px 20px -4px rgba(21,128,61,.5);
+  transition:transform .12s ease,box-shadow .12s ease;
+}
+.ws-mob-post-fab svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2.6;stroke-linecap:round}
+.ws-mob-post-btn:active .ws-mob-post-fab{transform:translateY(2px);box-shadow:0 1px 0 #0F5127}
+
+@media (max-width:640px){
+  .ws-ap-kpis-4{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ws-ap-tabs-row{flex-direction:column;align-items:stretch}
+  .ws-city-toggle{width:100%;justify-content:center;min-height:40px}
+  .ws-welcome-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+  .ws-welcome-actions .wbtn.stolen{grid-column:1 / -1}
+  .ws-item-card-foot{flex-wrap:nowrap}
+}
+

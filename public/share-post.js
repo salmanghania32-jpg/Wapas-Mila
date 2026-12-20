@@ -8,13 +8,15 @@ function cleanText(value, maxLen = 120) {
 }
 
 export function buildPostShareData(post = {}) {
-  const postType = String(post.postType || "LOST").toUpperCase() === "FOUND" ? "FOUND" : "LOST";
+  const rawType = String(post.postType || "LOST").toUpperCase();
+  const postType = rawType === "FOUND" ? "FOUND" : rawType === "STOLEN" ? "STOLEN" : "LOST";
   const isLive = post.status === "APPROVED" && Boolean(post.id);
   const postUrl = isLive
     ? `${PUBLIC_SITE_URL}/post.html?id=${encodeURIComponent(post.id)}`
     : `${PUBLIC_SITE_URL}/`;
 
-  const title = cleanText(post.title, 100) || (postType === "FOUND" ? "Found Item" : "Lost Item");
+  const fallbackTitle = postType === "FOUND" ? "Found Item" : postType === "STOLEN" ? "Stolen Item Alert" : "Lost Item";
+  const title = cleanText(post.title, 100) || fallbackTitle;
   const category = cleanText(post.category, 40);
   const city = cleanText(post.cityName, 50);
   const area = cleanText(post.approximateLocation, 70);
@@ -22,20 +24,24 @@ export function buildPostShareData(post = {}) {
 
   const header = postType === "FOUND"
     ? `✅ FOUND on Wapas Mila: ${title}`
-    : `🔍 LOST on Wapas Mila: ${title}`;
+    : postType === "STOLEN"
+      ? `🚨 STOLEN / THEFT ALERT on Wapas Mila: ${title}`
+      : `🔍 LOST on Wapas Mila: ${title}`;
 
   const lines = [header];
   if (place) lines.push(`📍 Area: ${place}`);
   if (category) lines.push(`📂 Category: ${category}`);
   lines.push("");
   if (isLive) {
-    lines.push("Help reunite it safely! View details or message privately on Wapas Mila:");
+    lines.push(postType === "STOLEN"
+      ? "Please help spot & recover this stolen item! View details or report a sighting privately on Wapas Mila:"
+      : "Help reunite it safely! View details or message privately on Wapas Mila:");
     lines.push(postUrl);
   } else {
-    lines.push("I just posted this on Wapas Mila (free & verified Lost & Found community):");
+    lines.push("I just posted this on Wapas Mila (free & verified community for lost, found, stolen items, animals & machinery):");
   }
   lines.push("");
-  lines.push(`Report lost or found items free at: ${PUBLIC_SITE_URL}`);
+  lines.push(`Post anything free (lost, found, stolen, animals, vehicles, machinery) at: ${PUBLIC_SITE_URL}`);
 
   const message = lines.join("\n");
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
