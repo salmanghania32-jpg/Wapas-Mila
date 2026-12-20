@@ -316,24 +316,30 @@ export async function checkRegistrationAvailability({ email = "", mobile = "" } 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
     }
-    const headers = { "Content-Type": "application/json" };
-    if (auth.currentUser) {
-      const token = await auth.currentUser.getIdToken().catch(() => "");
-      if (token) headers.Authorization = `Bearer ${token}`;
+    const sendCheck = async (forceRefreshToken = false) => {
+      const headers = { "Content-Type": "application/json" };
+      if (auth.currentUser) {
+        const token = await auth.currentUser.getIdToken(forceRefreshToken).catch(() => "");
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await withTimeout(
+        fetch(`${API_BASE}/api/public/check-registration`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload)
+        }),
+        2500,
+        ""
+      );
+      if (!res || !res.ok) return null;
+      return res.json().catch(() => null);
+    };
+    let data = await sendCheck(false);
+    const currentEmail = String(auth.currentUser?.email || "").trim().toLowerCase();
+    if (data && data.serverChecked && data.emailAvailable === false && currentEmail && cleanEmail === currentEmail) {
+      const retryData = await sendCheck(true);
+      if (retryData) data = retryData;
     }
-    const res = await withTimeout(
-      fetch(`${API_BASE}/api/public/check-registration`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload)
-      }),
-      2500,
-      ""
-    );
-    if (!res || !res.ok) {
-      return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
-    }
-    const data = await res.json().catch(() => null);
     if (!data) {
       return { ok: true, emailAvailable: true, mobileAvailable: true, serverChecked: false };
     }

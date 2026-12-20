@@ -13,10 +13,10 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="app.js?v=11">
+<link rel="modulepreload" href="app.js?v=12">
 <link rel="modulepreload" href="firebase-config.js">
-<link rel="modulepreload" href="auth.js">
-<link rel="stylesheet" href="style.css?v=43">
+<link rel="modulepreload" href="auth.js?v=2">
+<link rel="stylesheet" href="style.css?v=45">
 <script src="welcome-init.js?v=4"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -71,24 +71,32 @@
     <div class="auth-aside-foot">A trusted community for meaningful returns.</div>
   </aside>
   <section class="card auth-card">
-    <div class="auth-card-heading"><span class="auth-kicker">YOUR ACCESS</span><h2>Welcome back</h2><p class="sub">Sign in fast with Google or Email. Approved members go straight to <strong>User Workspace</strong>.</p></div>
-    <ol class="auth-flow-steps" aria-label="Account routing flow">
+    <div class="auth-card-heading"><span class="auth-kicker" id="loginKicker">YOUR ACCESS</span><h2 id="loginTitle">Welcome back</h2><p class="sub" id="loginSub">Sign in fast with Google or Email. Approved members go straight to <strong>User Workspace</strong>.</p></div>
+    <ol class="auth-flow-steps" id="loginSteps" aria-label="Account routing flow">
       <li class="is-active"><span>1</span><strong>Sign In</strong></li>
       <li><span>2</span><strong>Pending Check</strong></li>
       <li><span>3</span><strong>User Workspace</strong></li>
     </ol>
     <div id="msg" class="alert" hidden role="status"></div>
-    <button class="btn btn-google btn-block" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Continue with Google</button>
-    <div class="divider"><span>or continue with email</span></div>
-    <form id="loginForm" novalidate>
-      <div class="field"><label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
-      <div class="field"><div class="field-label-row"><label for="password">Password</label><button class="linklike" id="forgotLink" type="button">Forgot password?</button></div><div class="password-control"><input id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div></div>
-      <button class="btn btn-block auth-submit" id="submitBtn" type="submit">Log in <span aria-hidden="true">→</span></button>
-    </form>
-    <div class="links-row auth-bottom"><span>New to Wapas Mila? <a href="signup.html">Create an account</a></span></div>
-    <div id="forgotBox" hidden class="forgot-panel">
-      <div class="field"><label for="resetEmail">Your registered email</label><input id="resetEmail" type="email" autocomplete="email" placeholder="you@example.com"></div>
-      <button class="btn btn-outline btn-sm" id="resetBtn" type="button">Send reset link</button>
+    <div id="loginMainView">
+      <button class="btn btn-google btn-block" id="googleBtn" type="button"><svg class="g-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.5l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Continue with Google</button>
+      <div class="divider"><span>or continue with email</span></div>
+      <form id="loginForm" novalidate>
+        <div class="field"><label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
+        <div class="field"><div class="field-label-row"><label for="password">Password</label><button class="linklike" id="forgotLink" type="button">Forgot password?</button></div><div class="password-control"><input id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div></div>
+        <button class="btn btn-block auth-submit" id="submitBtn" type="submit">Log in <span aria-hidden="true">→</span></button>
+      </form>
+      <div class="links-row auth-bottom"><span>New to Wapas Mila? <a href="signup.html">Create an account</a></span></div>
+    </div>
+    <div id="forgotBox" hidden class="forgot-panel forgot-panel-direct">
+      <form id="forgotForm" novalidate>
+        <div class="field"><label for="resetEmail">Your registered email</label><input id="resetEmail" type="email" autocomplete="email" placeholder="you@example.com" required></div>
+        <button class="btn btn-block auth-submit" id="resetBtn" type="submit">Send reset link <span aria-hidden="true">→</span></button>
+      </form>
+      <div id="resetInboxActions" class="forgot-inbox-row" hidden></div>
+      <div class="forgot-actions">
+        <button class="linklike" id="backToLoginBtn" type="button">← Back to login</button>
+      </div>
     </div>
     <p class="auth-legal">By continuing, you agree to use Wapas Mila respectfully and responsibly.</p>
   </section>
@@ -102,7 +110,7 @@
   </div>
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Jo kho jaye safar mein, usey raah dikhayein — har amanat ghar laute, har chehra muskuraye.</span></div>
 </footer>
-<script src="site.js?v=5" defer></script>
-<script type="module" src="app.js?v=11"></script>
+<script src="site.js?v=6" defer></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

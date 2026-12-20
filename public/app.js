@@ -2,7 +2,7 @@
 import { auth, configured } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import * as A from "./auth.js";
+import * as A from "./auth.js?v=2";
 import { COUNTRY } from "./cities.js";
 import {
   WELCOME_PHOTOS,
@@ -375,10 +375,17 @@ function safeNextTarget(raw) {
   return "";
 }
 async function afterLogin(user, msgEl, options = {}) {
-  const { profile, error } = await fetchProfileSafe(user.uid);
+  let { profile, error } = await fetchProfileSafe(user.uid);
   if (error) {
     notice(msgEl, A.friendlyError(error), "error");
     return;
+  }
+  if (!profile) {
+    try {
+      profile = await A.getProfile(user.uid, { force: true });
+    } catch {
+      profile = null;
+    }
   }
   if (!profile) {
     if (String(user.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(user, null)) {
@@ -1390,7 +1397,7 @@ async function initSignup() {
       notice(msg, A.friendlyError(error), "error");
       return;
     }
-    if (existingProfile) { await afterLogin(user, msg, { fromSignup: true }); return; }
+    if (existingProfile) { await afterLogin(user, msg, { fromSignup: false }); return; }
     document.querySelectorAll(".pw-only").forEach(e => e.remove());
     const firstStepLabel = document.querySelector(".auth-flow-steps li:first-child strong");
     if (firstStepLabel) firstStepLabel.textContent = "Complete Profile";
@@ -1433,14 +1440,40 @@ async function initSignup() {
     submit.textContent = "Finish & Go to Pending Page →";
 
     if (user.email) {
-      A.checkRegistrationAvailability({ email: user.email }).then(avail => {
+      A.checkRegistrationAvailability({ email: user.email }).then(async avail => {
         if (!avail.emailAvailable) {
+          // Re-check profile directly (server can relink verified-email profiles).
+          const freshProfile = await A.getProfile(user.uid, { force: true }).catch(() => null);
+          if (freshProfile) {
+            await afterLogin(user, msg, { fromSignup: false });
+            return;
+          }
           emailEl.setAttribute("aria-invalid", "true");
           if (emailHint) {
-            emailHint.textContent = "This Gmail address is already registered to another Wapas Mila account.";
+            emailHint.textContent = "This Gmail address is already registered to a Wapas Mila account.";
             emailHint.style.color = "#B91C1C";
           }
-          notice(msg, "This Gmail address is already registered to another Wapas Mila account. Use another Google account or log in instead.", "error");
+          notice(msg, "This Gmail address is already registered on Wapas Mila. Log in to open your User Workspace, or use another Google account.", "error");
+          let dupActions = $("#dupAccountActions");
+          if (!dupActions && msg?.parentNode) {
+            dupActions = document.createElement("div");
+            dupActions.id = "dupAccountActions";
+            dupActions.className = "auth-dup-actions";
+            const wsBtn = document.createElement("a");
+            wsBtn.className = "btn btn-sm";
+            wsBtn.href = "workspace.html";
+            wsBtn.textContent = "Open User Workspace →";
+            const loginBtn = document.createElement("a");
+            loginBtn.className = "btn btn-outline btn-sm";
+            loginBtn.href = "login.html";
+            loginBtn.textContent = "Go to Log in";
+            const forgotBtn = document.createElement("a");
+            forgotBtn.className = "btn btn-outline btn-sm";
+            forgotBtn.href = "login.html?forgot=1";
+            forgotBtn.textContent = "Reset Password";
+            dupActions.append(wsBtn, loginBtn, forgotBtn);
+            msg.insertAdjacentElement("afterend", dupActions);
+          }
           submit.disabled = true;
         }
       });
@@ -2065,7 +2098,7 @@ async function initLogin() {
   const redirectPromise = A.consumeGoogleRedirect().catch(() => null);
 
   Promise.all([authReady, redirectPromise]).then(async ([signedIn, redirectUser]) => {
-    if (authBusy || q.get("blocked") || q.get("logout")) return;
+    if (authBusy || q.get("blocked") || q.get("logout") || q.get("forgot") === "1" || location.hash === "#forgot") return;
     if (redirectUser) {
       await afterLogin(redirectUser, msg);
       return;
@@ -2090,15 +2123,90 @@ async function initLogin() {
     }
   });
 
+  const mainView = $("#loginMainView");
   const forgot = $("#forgotBox");
-  $("#forgotLink").addEventListener("click", () => { forgot.hidden = !forgot.hidden; $("#resetEmail").value = $("#email").value; });
-  $("#resetBtn").addEventListener("click", async () => {
-    const email = $("#resetEmail").value.trim(), resetBtn = $("#resetBtn");
+  const forgotForm = $("#forgotForm");
+  const resetEmail = $("#resetEmail");
+  const resetBtn = $("#resetBtn");
+  const resetInboxActions = $("#resetInboxActions");
+  const loginKicker = $("#loginKicker");
+  const loginTitle = $("#loginTitle");
+  const loginSub = $("#loginSub");
+  const loginSteps = $("#loginSteps");
+  const defaultKicker = loginKicker?.textContent || "YOUR ACCESS";
+  const defaultTitle = loginTitle?.textContent || "Welcome back";
+  const defaultSubHtml = loginSub?.innerHTML || "";
+
+  const openForgotView = ({ prefill = true } = {}) => {
+    if (!forgot) return;
+    msg.hidden = true;
+    if (resetInboxActions) {
+      resetInboxActions.hidden = true;
+      resetInboxActions.replaceChildren();
+    }
+    if (prefill && resetEmail && $("#email")?.value.trim()) {
+      resetEmail.value = $("#email").value.trim();
+    }
+    if (mainView) mainView.hidden = true;
+    if (loginSteps) loginSteps.hidden = true;
+    if (loginKicker) loginKicker.textContent = "RESET PASSWORD";
+    if (loginTitle) loginTitle.textContent = "Reset your password";
+    if (loginSub) loginSub.textContent = "Enter your registered email address and we will send you a password reset link.";
+    forgot.hidden = false;
+    forgot.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setTimeout(() => resetEmail?.focus(), 40);
+  };
+
+  const closeForgotView = () => {
+    if (!forgot) return;
+    msg.hidden = true;
+    forgot.hidden = true;
+    if (mainView) mainView.hidden = false;
+    if (loginSteps) loginSteps.hidden = false;
+    if (loginKicker) loginKicker.textContent = defaultKicker;
+    if (loginTitle) loginTitle.textContent = defaultTitle;
+    if (loginSub) loginSub.innerHTML = defaultSubHtml;
+    setTimeout(() => $("#email")?.focus(), 40);
+  };
+
+  $("#forgotLink")?.addEventListener("click", () => openForgotView({ prefill: true }));
+  $("#backToLoginBtn")?.addEventListener("click", closeForgotView);
+
+  if (q.get("forgot") === "1" || location.hash === "#forgot") {
+    openForgotView({ prefill: false });
+  }
+
+  forgotForm?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const email = (resetEmail?.value || "").trim();
     if (!A.isEmail(email)) return notice(msg, "Enter the email you registered with.", "error");
-    busy(resetBtn, true, "Sending...");
+    busy(resetBtn, true, "Sending reset link...");
     try { await A.resetPassword(email); } catch { /* same message either way */ }
     finally { busy(resetBtn, false); }
     notice(msg, "If this email is registered, a password-reset link has been sent. Check your inbox and Spam folder.", "success");
+    if (resetInboxActions) {
+      resetInboxActions.replaceChildren();
+      const info = A.getEmailInboxInfo(email);
+      if (info?.inboxUrl) {
+        const inboxLink = document.createElement("a");
+        inboxLink.className = "btn btn-outline btn-sm";
+        inboxLink.href = info.inboxUrl;
+        inboxLink.target = "_blank";
+        inboxLink.rel = "noopener noreferrer";
+        inboxLink.textContent = info.label;
+        resetInboxActions.appendChild(inboxLink);
+      }
+      if (info?.spamUrl && info?.spamLabel) {
+        const spamLink = document.createElement("a");
+        spamLink.className = "btn btn-outline btn-sm";
+        spamLink.href = info.spamUrl;
+        spamLink.target = "_blank";
+        spamLink.rel = "noopener noreferrer";
+        spamLink.textContent = info.spamLabel;
+        resetInboxActions.appendChild(spamLink);
+      }
+      resetInboxActions.hidden = !resetInboxActions.childNodes.length;
+    }
   });
 }
 

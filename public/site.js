@@ -37,6 +37,57 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   });
 });
 
+// ---------- header back button (homepage + inner pages) ----------
+(() => {
+  const header = document.querySelector("header.nav");
+  if (!header) return;
+  const isHome = document.body?.dataset?.page === "home";
+  const isCrawler = /Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(navigator.userAgent || "");
+
+  let backBtn = document.getElementById("headerBackBtn");
+  if (!backBtn && !isHome) {
+    backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.id = "headerBackBtn";
+    backBtn.className = "wm-header-back";
+    backBtn.setAttribute("aria-label", "Go back to previous page");
+    backBtn.title = "Go back";
+    backBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Back</span>';
+    header.insertBefore(backBtn, header.firstChild);
+  }
+  if (!backBtn) return;
+
+  backBtn.addEventListener("click", () => {
+    const mobileMq = window.matchMedia("(max-width: 860px)");
+    if (isHome && !isCrawler && mobileMq.matches) {
+      const currentView = document.body.dataset.mobileView || "portal";
+      if (currentView !== "portal") {
+        const portalLink = document.querySelector('[data-mobile-nav="portal"]');
+        if (portalLink) {
+          portalLink.click();
+          return;
+        }
+      }
+    }
+    const hasSameOriginReferrer = (() => {
+      try {
+        return Boolean(document.referrer) && new URL(document.referrer).origin === window.location.origin;
+      } catch {
+        return false;
+      }
+    })();
+    if (window.history.length > 1 && (hasSameOriginReferrer || !isHome)) {
+      window.history.back();
+      return;
+    }
+    if (!isHome) {
+      window.location.href = "index.html";
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+})();
+
 // ---------- header corner: Install App + Login / Sign up (or Logout) ----------
 // Inner pages use #navLinks; the homepage intentionally keeps these inside the left sidebar.
 (() => {

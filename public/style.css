@@ -474,6 +474,10 @@ h1,h2,h3,h4{font-family:var(--serif);line-height:1.15;letter-spacing:-.025em}
 .password-control input{padding-right:76px!important}
 .password-toggle{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-width:60px;min-height:40px;border:0;background:transparent;color:var(--green);font-size:.82rem;font-weight:800;cursor:pointer}
 .forgot-panel{margin-top:18px;padding:16px;background:var(--mist);border:1px solid var(--line);border-radius:12px}
+.forgot-panel-direct{margin-top:0;padding:18px}
+.forgot-inbox-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.forgot-actions{margin-top:14px;display:flex;justify-content:center}
+.auth-dup-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
 .signup-city-hint{margin:-4px 0 14px}
 @media(min-width:900px){.auth-layout{grid-template-columns:.9fr 1.1fr;gap:28px}.auth-aside{position:sticky;top:90px}.signup-layout{grid-template-columns:.8fr 1.2fr}}
 
@@ -812,6 +816,18 @@ html[lang=ur] .nav-actions{border-left:0;border-right:1px solid var(--line);padd
 /* =========================================================
    v15 — Homepage collapsible left sidebar & real DB showcase
    ========================================================= */
+.wm-header-back{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;
+  min-height:40px;padding:0 12px 0 9px;
+  border:1px solid var(--line);border-radius:10px;
+  background:var(--mist);color:var(--dark);
+  font:inherit;font-weight:700;font-size:.9rem;cursor:pointer;
+  transition:background .15s ease,border-color .15s ease,color .15s ease,transform .12s ease;
+}
+.wm-header-back:hover{background:var(--light);border-color:#9acba0;color:var(--green)}
+.wm-header-back:active{transform:scale(.97)}
+.wm-header-back:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.wm-header-back svg{width:18px;height:18px;flex:none}
 .home-sidebar-trigger{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--dark);font:inherit;font-weight:700;font-size:.9rem;cursor:pointer}
 .home-sidebar-trigger:hover{background:var(--light);border-color:#9acba0}
 .home-sidebar-trigger svg{width:18px;height:18px}
@@ -3316,6 +3332,8 @@ body[data-mobile-crawler="1"] .mobile-only-side-link{display:none!important}
   }
 }
 @media(max-width:460px){
+  .wm-header-back{min-height:36px;padding:0 9px 0 6px;font-size:.82rem;gap:3px}
+  .wm-header-back svg{width:16px;height:16px}
   body[data-page="home"] .home-sidebar-trigger{padding:0 9px;font-size:.82rem;min-height:36px;gap:5px}
   body[data-page="home"] .brand img{width:30px;height:30px}
   body[data-page="home"] .brand span{font-size:.94rem}

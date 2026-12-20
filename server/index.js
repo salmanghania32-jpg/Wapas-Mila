@@ -266,11 +266,75 @@ async function fetchProfileViaRest(uid, idToken) {
   }
 }
 
-async function getProfileWithFallback(uid, idToken) {
+async function recoverProfileByVerifiedEmail(decoded) {
+  if (!adminConfigured || !decoded?.uid || decoded.email_verified !== true) return null;
+  const email = String(decoded.email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return null;
+  try {
+    const matches = await adminDb.collection("users").where("email", "==", email).limit(5).get();
+    const candidate = matches.docs.find(d => d.id !== decoded.uid && String(d.data()?.email || "").trim().toLowerCase() === email);
+    if (!candidate) return null;
+    const oldUid = candidate.id;
+    const oldData = candidate.data() || {};
+    // Ensure the previous UID is either orphaned or belongs to the exact same email.
+    try {
+      const oldAuth = await adminAuth.getUser(oldUid);
+      if (oldAuth?.email && String(oldAuth.email).trim().toLowerCase() !== email) {
+        return null;
+      }
+    } catch (err) {
+      if (err?.code !== "auth/user-not-found") return null;
+    }
+    const isOwner = Boolean(OWNER_EMAIL && email === OWNER_EMAIL);
+    const recovered = {
+      ...oldData,
+      uid: decoded.uid,
+      email,
+      role: isOwner ? oldData.role || "user" : "user",
+      linkedFromUid: oldUid,
+      updatedAt: FieldValue.serverTimestamp()
+    };
+    const batch = adminDb.batch();
+    batch.set(adminDb.doc("users/" + decoded.uid), recovered, { merge: true });
+    if (oldData.fullName) {
+      batch.set(adminDb.doc("profile_cards/" + decoded.uid), {
+        uid: decoded.uid,
+        displayName: oldData.fullName,
+        ...(oldData.cityName ? { cityName: oldData.cityName } : {}),
+        ...(oldData.profilePhotoPath ? { photoPath: oldData.profilePhotoPath } : {}),
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+    }
+    await batch.commit();
+    if (oldData.mobile) {
+      const phoneRef = adminDb.doc("phones/" + oldData.mobile);
+      const phoneSnap = await phoneRef.get().catch(() => null);
+      if (phoneSnap?.exists && phoneSnap.data()?.uid === oldUid) {
+        await phoneRef.set({ uid: decoded.uid, updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+      }
+    }
+    await writeLog(
+      { uid: decoded.uid, email },
+      "ACCOUNT_RELINKED_VERIFIED_EMAIL",
+      "user",
+      decoded.uid,
+      `Relinked profile from ${oldUid} for verified email ${email}`
+    ).catch(() => {});
+    return recovered;
+  } catch (err) {
+    console.warn("Verified email profile recovery skipped:", err?.message || err);
+    return null;
+  }
+}
+
+async function getProfileWithFallback(uid, idToken, decoded = null) {
   const snap = await adminDb.doc("users/" + uid).get();
   if (snap.exists) return snap.data();
   if (!adminConfigured && idToken) {
     return fetchProfileViaRest(uid, idToken);
+  }
+  if (adminConfigured && decoded?.email_verified === true) {
+    return recoverProfileByVerifiedEmail(decoded);
   }
   return null;
 }
@@ -904,7 +968,7 @@ async function requireApproved(req, res, next) {
   try {
     const token = bearer(req);
     const decoded = await adminAuth.verifyIdToken(token, true);
-    const profile = await getProfileWithFallback(decoded.uid, token);
+    const profile = await getProfileWithFallback(decoded.uid, token, decoded);
     if (!profile || profile.status !== "APPROVED" || decoded.email_verified !== true) {
       return res.status(403).json({ error: "An approved and verified account is required." });
     }
@@ -2064,7 +2128,7 @@ async function requireAccount(req, res, next) {
   try {
     const token = bearer(req);
     const decoded = await adminAuth.verifyIdToken(token, true);
-    const profile = await getProfileWithFallback(decoded.uid, token);
+    const profile = await getProfileWithFallback(decoded.uid, token, decoded);
     if (!profile) return res.status(403).json({ error: "Please finish creating your account first." });
     req.account = {
       uid: decoded.uid,
@@ -3988,7 +4052,7 @@ async function requireSignedIn(req, res, next) {
   try {
     const token = bearer(req);
     const decoded = await adminAuth.verifyIdToken(token, true);
-    const profile = await getProfileWithFallback(decoded.uid, token).catch(() => null);
+    const profile = await getProfileWithFallback(decoded.uid, token, decoded).catch(() => null);
     req.authUser = {
       uid: decoded.uid,
       email: decoded.email || profile?.email || "",
