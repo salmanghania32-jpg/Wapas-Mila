@@ -374,7 +374,7 @@ async function handleApprovedTransition() {
     sessionStorage.setItem("wm_just_joined", "1");
     localStorage.setItem("wm_first_welcome_pending", "1");
   } catch { /* ignore */ }
-  const target = currentUser.emailVerified ? "workspace.html?welcome=1" : "profile.html";
+  const target = currentUser.emailVerified ? "workspace.html?welcome=1" : "verify-email.html";
   setTimeout(() => { location.replace(target); }, 550);
 }
 
@@ -430,6 +430,20 @@ function paintPendingView(profile, data = null) {
   renderPendingPhoto(profile);
   updateProgress(account);
   $("#verifyNote").hidden = currentUser.emailVerified;
+  updatePendingInboxLink();
+}
+
+function updatePendingInboxLink() {
+  const link = $("#openInboxPendingBtn");
+  if (!link || !currentUser || currentUser.emailVerified) return;
+  const inbox = A.getEmailInboxInfo(currentUser.email || "");
+  if (inbox.inboxUrl) {
+    link.href = inbox.inboxUrl;
+    link.textContent = inbox.label;
+    link.hidden = false;
+  } else {
+    link.hidden = true;
+  }
 }
 
 async function load() {
@@ -468,6 +482,7 @@ async function load() {
   renderPendingPhoto(profile);
   updateProgress(account);
   $("#verifyNote").hidden = currentUser.emailVerified;
+  updatePendingInboxLink();
   renderRequests(data?.review?.requests || []);
   renderNotifications(data?.notifications || []);
   const supportBox = $("#pendingSupportBox");
@@ -549,7 +564,13 @@ $("#appealForm")?.addEventListener("submit", async event => {
 });
 
 $("#resendBtn").addEventListener("click", async () => {
-  try { await A.resendVerification(currentUser); say("Verification email sent. Please check your inbox and Spam.", "success"); }
+  try {
+    await A.resendVerification(currentUser);
+    updatePendingInboxLink();
+    const inbox = A.getEmailInboxInfo(currentUser?.email || "");
+    const hint = inbox.inboxUrl ? ` Click "${inbox.label}" above or check Spam.` : " Please check your inbox and Spam.";
+    say(`Verification email sent.${hint}`, "success");
+  }
   catch (error) { say(A.friendlyError(error), "error"); }
 });
 
@@ -571,8 +592,20 @@ async function renderPendingPhoto(profile) {
   const btnLabel = $("#pendingPhotoBtnLabel");
   if (initial) initial.textContent = name.trim().charAt(0).toUpperCase() || "?";
   const path = profile?.profilePhotoPath || (currentUser?.uid && !isPreview ? `profile-photos/${currentUser.uid}/avatar.jpg` : "");
-  const showPhotoSrc = src => {
-    if (img && src) { img.src = src; img.hidden = false; }
+  const showPhotoSrc = (src, fallbackGoogleUrl = "") => {
+    if (img && src) {
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => {
+        if (fallbackGoogleUrl && img.src !== fallbackGoogleUrl) {
+          img.src = fallbackGoogleUrl;
+          return;
+        }
+        img.hidden = true;
+        if (initial) initial.hidden = false;
+      };
+      img.src = src;
+      img.hidden = false;
+    }
     if (initial) initial.hidden = true;
     if (statusEl) statusEl.textContent = "Mandatory profile photo attached for Admin verification.";
     if (btnLabel) btnLabel.textContent = "Change Photo";
@@ -588,15 +621,16 @@ async function renderPendingPhoto(profile) {
     showPhotoSrc(path);
     return;
   }
+  const googleFallback = currentUser?.photoURL && /^https:\/\//i.test(currentUser.photoURL) ? currentUser.photoURL : "";
   try {
-    const { readProfilePhoto } = await import("./profile-photos.js");
+    const { readProfilePhoto } = await import("./profile-photos.js?v=2");
     const blob = await readProfilePhoto(path);
     if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
     pendingPhotoUrl = URL.createObjectURL(blob);
-    showPhotoSrc(pendingPhotoUrl);
+    showPhotoSrc(pendingPhotoUrl, googleFallback);
   } catch {
-    if (currentUser?.photoURL && /^https:\/\//i.test(currentUser.photoURL)) {
-      showPhotoSrc(currentUser.photoURL);
+    if (googleFallback) {
+      showPhotoSrc(googleFallback);
       return;
     }
     if (!profile?.profilePhotoPath) {
@@ -624,9 +658,11 @@ $("#pendingPhotoInput")?.addEventListener("change", async ev => {
     }
     const photoPath = await A.uploadProfilePhoto(currentUser, file);
     const p = await A.getProfile(currentUser.uid);
-    await api("/account/profile", "POST", { fullName: p?.fullName || currentUser.displayName || "Member", photoPath });
+    await api("/account/profile", "POST", { fullName: p?.fullName || currentUser.displayName || "Member", photoPath }).catch(() => {});
+    const { precompressProfilePhoto } = await import("./profile-photos.js?v=2");
+    const previewBlob = await precompressProfilePhoto(file).catch(() => file);
     if (pendingPhotoUrl) URL.revokeObjectURL(pendingPhotoUrl);
-    pendingPhotoUrl = URL.createObjectURL(file);
+    pendingPhotoUrl = URL.createObjectURL(previewBlob || file);
     if ($("#pendingAvatarImg")) { $("#pendingAvatarImg").src = pendingPhotoUrl; $("#pendingAvatarImg").hidden = false; }
     if ($("#pendingAvatarInitial")) $("#pendingAvatarInitial").hidden = true;
     if ($("#pendingPhotoStatus")) $("#pendingPhotoStatus").textContent = "Mandatory profile photo updated.";

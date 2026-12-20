@@ -7,7 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import * as A from "./auth.js";
-import { readProfilePhoto } from "./profile-photos.js";
+import { readProfilePhoto, precompressProfilePhoto } from "./profile-photos.js?v=2";
 import { messageReceipt, toMs } from "./chat-receipts.js";
 import { initLocationVpnGuard, refreshLocationVerification, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
 import { renderSupportThreadList } from "./support-composer.js";
@@ -199,6 +199,7 @@ let postsCache = null, postsLoadPromise = null, activeChat = null, conversations
 let dashFeedType = "", dashFeedLimit = 12, allPostsView = "split";
 let chatUnsubs = [], notifUnsub = null, listTimer = null, chatDoc = null;
 const photoUrls = new Map();
+const photoPromises = new Map();
 
 const previewData = {
   profile: {
@@ -719,12 +720,27 @@ async function authorizedImage(path, key) {
   return url;
 }
 
+function resolveCachedProfilePhoto(photoPath) {
+  const key = `avatar:${photoPath}`;
+  if (photoUrls.has(key)) return Promise.resolve(photoUrls.get(key));
+  if (photoPromises.has(key)) return photoPromises.get(key);
+  const req = readProfilePhoto(photoPath).then(blob => {
+    const url = URL.createObjectURL(blob);
+    photoUrls.set(key, url);
+    return url;
+  }).finally(() => {
+    photoPromises.delete(key);
+  });
+  photoPromises.set(key, req);
+  return req;
+}
+
 function avatar(node, name, photoPath, fallbackUrl = "") {
   if (!node) return;
   const initial = (name || "?").trim().charAt(0).toUpperCase();
   node.textContent = initial;
   const apply = url => {
-    const img = el("img", { src: url, alt: `${name || "Member"} photo` });
+    const img = el("img", { src: url, alt: `${name || "Member"} photo`, referrerpolicy: "no-referrer" });
     img.addEventListener("error", () => {
       if (fallbackUrl && img.src !== fallbackUrl && isSafeImageUrl(fallbackUrl)) {
         img.src = fallbackUrl;
@@ -743,13 +759,7 @@ function avatar(node, name, photoPath, fallbackUrl = "") {
     if (fallbackUrl && isSafeImageUrl(fallbackUrl)) apply(fallbackUrl);
     return;
   }
-  const key = `avatar:${photoPath}`;
-  if (photoUrls.has(key)) { apply(photoUrls.get(key)); return; }
-  readProfilePhoto(photoPath).then(blob => {
-    const url = URL.createObjectURL(blob);
-    photoUrls.set(key, url);
-    apply(url);
-  }).catch(() => {
+  resolveCachedProfilePhoto(photoPath).then(apply).catch(() => {
     if (fallbackUrl && isSafeImageUrl(fallbackUrl)) apply(fallbackUrl);
   });
 }
@@ -773,13 +783,15 @@ function syncProfileChrome() {
   if ($("#sideUserCard")) $("#sideUserCard").hidden = false;
   if ($("#missingPhotoAlert")) {
     $("#missingPhotoAlert").hidden = Boolean(p.photoPath || isSafeImageUrl(googleFallback));
-    if (!p.photoPath && effectivePath) {
-      readProfilePhoto(effectivePath).then(blob => {
-        const key = `avatar:${effectivePath}`;
-        if (!photoUrls.has(key)) photoUrls.set(key, URL.createObjectURL(blob));
-        if ($("#missingPhotoAlert")) $("#missingPhotoAlert").hidden = true;
-      }).catch(() => {});
-    }
+  }
+  if (!p.photoPath && effectivePath) {
+    resolveCachedProfilePhoto(effectivePath).then(() => {
+      p.photoPath = effectivePath;
+      if (profile) profile.profilePhotoPath = effectivePath;
+      if ($("#missingPhotoAlert")) $("#missingPhotoAlert").hidden = true;
+      if ($("#accPhotoNote")) $("#accPhotoNote").textContent = "Mandatory profile photo active and visible to signed-in members.";
+      if (currentSection === "profile") renderProfile();
+    }).catch(() => {});
   }
 }
 
@@ -804,10 +816,12 @@ async function handleMemberPhotoUpload(file, labelNode) {
       fullName: dash.profile.fullName,
       publicAlias: dash.profile.publicAlias || "",
       photoPath
-    });
-    const localUrl = URL.createObjectURL(file);
+    }).catch(() => {});
+    const previewBlob = await precompressProfilePhoto(file).catch(() => file);
+    const localUrl = URL.createObjectURL(previewBlob || file);
     const defaultPath = `profile-photos/${user.uid}/avatar.jpg`;
     for (const cacheKey of [`avatar:${photoPath}`, `avatar:${defaultPath}`]) {
+      photoPromises.delete(cacheKey);
       const oldUrl = photoUrls.get(cacheKey);
       if (oldUrl && oldUrl.startsWith("blob:") && oldUrl !== localUrl) {
         URL.revokeObjectURL(oldUrl);
@@ -1133,7 +1147,7 @@ function renderDashboard() {
   const preview = $("#chatPreview");
   preview.replaceChildren(...(dash.conversations.length ? dash.conversations.map(chat => {
     const face = el("span", { class: "ws-avatar" });
-    avatar(face, chat.displayName, chat.photoPath);
+    avatar(face, chat.displayName, chat.photoPath || (chat.otherUid && !isPreview ? `profile-photos/${chat.otherUid}/avatar.jpg` : ""));
     return el("li", { style: "cursor:pointer", onclick: () => { pendingChatToOpen = chat; location.hash = "#messages"; } },
       face,
       el("div", { style: "min-width:0;flex:1" }, el("b", { text: chat.displayName }),
@@ -1752,7 +1766,7 @@ function drawConversationList() {
     : ordered;
   list.replaceChildren(...(shown.length ? shown.map(chat => {
     const face = el("span", { class: "ws-avatar" });
-    avatar(face, chat.displayName, chat.photoPath);
+    avatar(face, chat.displayName, chat.photoPath || (chat.otherUid && !isPreview ? `profile-photos/${chat.otherUid}/avatar.jpg` : ""));
     return el("button", { class: "chat-row", type: "button", "aria-current": activeChat?.chatId === chat.chatId ? "true" : null,
       onclick: () => openChat(chat) }, face,
       el("span", { class: "t" },
@@ -1844,7 +1858,7 @@ function openChat(chat) {
   }
   const returnBtn = $("#confirmReturnBtn");
   if (returnBtn) returnBtn.hidden = chat.status !== "OPEN";
-  avatar($("#chatAvatar"), chat.displayName, chat.photoPath);
+  avatar($("#chatAvatar"), chat.displayName, chat.photoPath || (chat.otherUid && !isPreview ? `profile-photos/${chat.otherUid}/avatar.jpg` : ""));
   $("#blockBtn").textContent = chat.blockedByMe ? "Unblock" : "Block";
   drawConversationList();
   let latestMessages = [];
@@ -2779,7 +2793,7 @@ async function start() {
   if (!stored) { location.href = "signup.html?complete=1"; return; }
   if (stored.status === "PENDING" || stored.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }
-  if (!user.emailVerified) { location.href = "profile.html"; return; }
+  if (!user.emailVerified) { location.replace("verify-email.html"); return; }
   profile = stored;
   setSafeStored(localStorage, "wm_user_first_name", stored.fullName || "");
   setOpeningGreetingName(stored.fullName || "");

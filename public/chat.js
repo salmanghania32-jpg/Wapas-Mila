@@ -4,7 +4,7 @@ import {
   doc, collection, query, where, onSnapshot, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getProfile, canAccess, logout } from "./auth.js";
-import { readProfilePhoto } from "./profile-photos.js";
+import { readProfilePhoto } from "./profile-photos.js?v=2";
 import { messageReceipt, toMs, unreadCount } from "./chat-receipts.js";
 import { initLocationVpnGuard } from "./location-guard.js";
 import "./pwa.js";
@@ -376,11 +376,11 @@ async function loadChatPartner(chat) {
   profilePhotoUrl = null;
   try {
     const [snapshot, summaryRes] = await Promise.all([
-      getDoc(doc(db, "profile_cards", partnerUid)),
+      getDoc(doc(db, "profile_cards", partnerUid)).catch(() => null),
       api("/me/chats", "GET").catch(() => null)
     ]);
     if (token !== profileLoadToken) return;
-    const card = snapshot.exists() ? snapshot.data() : {};
+    const card = snapshot?.exists() ? snapshot.data() : {};
     const convSummary = (summaryRes?.conversations || []).find(c => c.chatId === activeChat);
     name.textContent = card.displayName || convSummary?.displayName || "Wapas Mila member";
     const cityOnly = String(card.cityName || convSummary?.cityName || "").trim();
@@ -393,6 +393,8 @@ async function loadChatPartner(chat) {
     const blob = await readProfilePhoto(photoPath);
     if (token !== profileLoadToken) return;
     profilePhotoUrl = URL.createObjectURL(blob);
+    image.referrerPolicy = "no-referrer";
+    image.onerror = () => { image.hidden = true; };
     image.src = profilePhotoUrl;
     image.alt = `${name.textContent}'s profile photo`;
     image.hidden = false;

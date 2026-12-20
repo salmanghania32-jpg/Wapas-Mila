@@ -4,6 +4,7 @@ Disallow: /api/
 Disallow: /wm-ops-7x9k
 Disallow: /workspace.html
 Disallow: /pending.html
+Disallow: /verify-email.html
 Disallow: /profile.html
 Disallow: /chat.html
 Disallow: /certificate.html
@@ -49,6 +50,7 @@ Disallow: /admin-portal
 Disallow: /staff-portal
 Disallow: /workspace.html
 Disallow: /pending.html
+Disallow: /verify-email.html
 Disallow: /profile.html
 Disallow: /chat.html
 Disallow: /certificate.html

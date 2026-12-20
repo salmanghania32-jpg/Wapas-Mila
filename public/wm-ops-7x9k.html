@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=21">
+<link rel="modulepreload" href="/admin.js?v=24">
 <link rel="modulepreload" href="/firebase-config.js">
-<link rel="modulepreload" href="/admin-extras.js?v=4">
-<link rel="stylesheet" href="/style.css?v=37">
+<link rel="modulepreload" href="/admin-extras.js?v=6">
+<link rel="stylesheet" href="/style.css?v=39">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -154,15 +154,15 @@
     <div class="admin-nav-group">Core</div>
     <button class="tab active" data-tab="overview">Overview</button>
     <button class="tab" data-tab="users">Members</button>
-    <button class="tab" data-tab="approvals">Pending Approvals</button>
+    <button class="tab" data-tab="approvals"><span class="admin-tab-label">Pending Approvals</span> <span class="admin-tab-count" id="approvalsTabBadge" hidden>0</span></button>
     <button class="tab" data-tab="reviews">Review Requests</button>
 
     <div class="admin-nav-group">Moderation</div>
     <button class="tab" data-tab="lost">Lost Items</button>
     <button class="tab" data-tab="found">Found Items</button>
-    <button class="tab" data-tab="returned">Returned Items</button>
+    <button class="tab" data-tab="returned"><span class="admin-tab-label">Returned Items</span> <span class="admin-tab-count" id="returnedTabBadge" hidden>0</span></button>
     <button class="tab" data-tab="moderation">Messages &amp; Moderation</button>
-    <button class="tab" data-tab="reports">Reports</button>
+    <button class="tab" data-tab="reports"><span class="admin-tab-label">Reports</span> <span class="admin-tab-count" id="reportsTabBadge" hidden>0</span></button>
 
     <div class="admin-nav-group">Operations</div>
     <button class="tab" data-tab="rewards">Rewards Management</button>
@@ -347,7 +347,7 @@
     <section id="tab-lost" hidden>
       <h2>Lost Items Moderation</h2>
       <div class="toolbar">
-        <select id="lostFilter"><option value="">All statuses</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>REMOVED</option><option>EXPIRED</option></select>
+        <select id="lostFilter"><option value="">All statuses</option><option>PENDING</option><option>APPROVED</option><option>RETURNED</option><option>REJECTED</option><option>REMOVED</option><option>EXPIRED</option></select>
         <input id="lostSearch" placeholder="Search title, category or city">
         <button class="btn btn-outline btn-sm" id="exportLostBtn" type="button">Export Lost CSV</button>
         <button class="btn btn-sm" id="lostReload" type="button">Reload</button>
@@ -359,7 +359,7 @@
     <section id="tab-found" hidden>
       <h2>Found Items Moderation</h2>
       <div class="toolbar">
-        <select id="foundFilter"><option value="">All statuses</option><option>PENDING</option><option>APPROVED</option><option>REJECTED</option><option>REMOVED</option><option>EXPIRED</option></select>
+        <select id="foundFilter"><option value="">All statuses</option><option>PENDING</option><option>APPROVED</option><option>RETURNED</option><option>REJECTED</option><option>REMOVED</option><option>EXPIRED</option></select>
         <input id="foundSearch" placeholder="Search title, category or city">
         <button class="btn btn-outline btn-sm" id="exportFoundBtn" type="button">Export Found CSV</button>
         <button class="btn btn-sm" id="foundReload" type="button">Reload</button>
@@ -372,6 +372,10 @@
 
     <!-- 7. Returned Items -->
     <section id="tab-returned" hidden>
+      <h2>Pending Return Verifications</h2>
+      <p class="hint">When both the item owner and finder confirm a safe handover, verify the return below to award the Hero star, issue the certificate, and close the public listing.</p>
+      <div class="table-wrap" style="margin-bottom:24px"><table><thead><tr><th>Photo</th><th>Item</th><th>City</th><th>People &amp; Confirmations</th><th>Status</th><th>Actions</th></tr></thead><tbody id="pendingReturnsBody"></tbody></table></div>
+
       <h2>Returned Items History</h2>
       <p class="hint">Permanent records of verified returns. These items never appear in public listings or search.</p>
       <div class="acts" style="margin-bottom:12px"><button class="btn btn-outline btn-sm" id="reconcileBtn" type="button">Close out older verified returns</button></div>
@@ -407,6 +411,25 @@
     <section id="tab-cities" hidden>
       <h2>Cities, Universities &amp; Locations</h2>
       <p class="hint">Add any city, university, campus, college, or area. Only <strong>Enabled</strong> locations appear on the Homepage and Signup form.</p>
+      <div class="admin-auto-approve-box" style="margin-bottom:16px">
+        <div class="admin-auto-approve-head">
+          <div>
+            <h3>One-Click All Pakistan Cities</h3>
+            <span class="hint" id="allPakistanSummary">Checking standard Pakistani cities...</span>
+          </div>
+        </div>
+        <label class="admin-switch-row" for="allPakistanSwitch">
+          <span class="admin-switch-copy">
+            <strong>Enable All Standard Pakistani Cities</strong>
+            <small>Turns ON or OFF all built-in cities across all 7 provinces &amp; territories at once without affecting custom universities or campuses.</small>
+          </span>
+          <span class="admin-switch-control">
+            <span class="admin-switch-pill" id="allPakistanBadge">OFF</span>
+            <input type="checkbox" id="allPakistanSwitch" class="admin-switch-input">
+            <span class="admin-switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+      </div>
       <div class="toolbar">
         <select id="cityKind" aria-label="Filter location type">
           <option value="">All types</option>
@@ -575,6 +598,24 @@
           </label>
         </div>
 
+        <div class="admin-auto-approve-box" style="margin-top:16px">
+          <div class="admin-auto-approve-head">
+            <h3>Pakistan Nationwide Coverage</h3>
+            <span class="hint">Quickly toggle all built-in cities across Pakistan.</span>
+          </div>
+          <label class="admin-switch-row" for="setAllPakistanSwitch">
+            <span class="admin-switch-copy">
+              <strong>All Pakistan Cities Available</strong>
+              <small>Synced with Cities &amp; Universities. Custom campuses remain independently controlled.</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="setAllPakistanBadge">OFF</span>
+              <input type="checkbox" id="setAllPakistanSwitch" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
+
         <h3 style="margin:16px 0 4px">Country availability</h3>
         <div id="countryList"></div>
         <div class="toolbar" style="margin-top:10px"><input id="newCountry" placeholder="Add country name"><button class="btn btn-outline btn-sm" id="addCountry" type="button">Add</button></div>
@@ -586,15 +627,20 @@
     <!-- 17. Admin Settings -->
     <section id="tab-admin-settings" hidden>
       <h2>Admin Settings</h2>
-      <div class="card" style="max-width:620px">
-        <p class="sub">Server-enforced security and moderation defaults.</p>
+      <div class="card" style="max-width:640px">
+        <p class="sub">Server-enforced security, live runtime checks, and moderation defaults.</p>
         <dl class="details">
           <dt>Access code protection</dt><dd>Verified server-side with scrypt hash &amp; rate limiting</dd>
           <dt>Admin authentication</dt><dd>Firebase custom claims (superAdmin) + owner binding</dd>
           <dt>Auto-lock policy</dt><dd>Timed claim expiry; signs out automatically on expiration</dd>
+          <dt>Live backend runtime</dt><dd id="adminServerRuntimeSummary">Checking server health...</dd>
+          <dt>Automated email status</dt><dd id="adminServerEmailSummary">Checking email secret status...</dd>
           <dt>Quick data export</dt><dd><button class="btn btn-outline btn-sm" id="exportPosts" type="button">Export All Posts CSV</button></dd>
         </dl>
-        <button class="btn btn-danger btn-sm" id="adminSettingsLockBtn" type="button" style="margin-top:12px">Lock &amp; End Admin Session</button>
+        <div class="acts" style="margin-top:12px">
+          <button class="btn btn-outline btn-sm" id="adminHealthRefreshBtn" type="button">Re-check Server Health</button>
+          <button class="btn btn-danger btn-sm" id="adminSettingsLockBtn" type="button">Lock &amp; End Admin Session</button>
+        </div>
       </div>
     </section>
 
@@ -726,6 +772,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=22"></script>
+<script type="module" src="/admin.js?v=24"></script>
 </body>
 </html>

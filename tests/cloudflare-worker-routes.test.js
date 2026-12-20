@@ -126,6 +126,7 @@ class MemoryAdapter {
         adminReply: ""
       });
     }
+    if (path === "reports/report-1") return document(path, { targetType: "post", targetId: "published-post", status: "OPEN", reason: "Duplicate listing" });
     if (path.startsWith("cities/")) return document(path, { name: "Lahore", enabled: false });
     if (path.startsWith("heroes/")) return document(path, {});
     return null;
@@ -290,6 +291,7 @@ function samplePath(route) {
     if (name === "index") return "0";
     if (name === "action") {
       if (route.path.includes("/admin/posts/")) return "remove";
+      if (route.path.includes("/admin/reports/")) return "resolve";
       return "approve";
     }
     if (name === "id") {
@@ -299,6 +301,7 @@ function samplePath(route) {
       if (route.path.startsWith("/api/notifications")) return "notification-1";
       if (route.path.startsWith("/api/admin/attachments") || route.path.startsWith("/api/attachments/")) return "attachment-1";
       if (route.path.startsWith("/api/admin/appeals")) return "appeal-1";
+      if (route.path.startsWith("/api/admin/reports")) return "report-1";
       if (route.path.startsWith("/api/admin/review-requests")) return "review-1";
       if (route.path.startsWith("/api/account/review-requests")) return "review-2";
       if (route.path.startsWith("/api/admin/pending-review-requests")) return "pending-review-1";
@@ -325,7 +328,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 94);
+  assert.equal(apiRouteInventory.length, 95);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -993,4 +996,139 @@ test("admin auto-approve settings control user registration and post publishing 
   );
   assert.equal(manualPostRes.status, 201);
   assert.equal((await manualPostRes.json()).status, "PENDING");
+});
+
+test("admin report resolve/dismiss and pending return verification listing work cleanly", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const adapter = new MemoryAdapter(env);
+  adapter.queryCollection = async (collectionPath, options) => {
+    if (collectionPath === "returns") {
+      const status = options?.filters?.[0]?.value;
+      if (status === "AWAITING_ADMIN") {
+        return [document("returns/published-post", {
+          status: "AWAITING_ADMIN",
+          ownerId: "other-1",
+          finderId: "member-1",
+          confirmations: { "other-1": FirestoreTimestamp.now(), "member-1": FirestoreTimestamp.now() },
+          updatedAt: FirestoreTimestamp.now()
+        })];
+      }
+      if (status === "VERIFIED") {
+        return [document("returns/returned-post", {
+          status: "VERIFIED",
+          ownerId: "other-1",
+          finderId: "member-1",
+          verifiedAt: FirestoreTimestamp.now(),
+          itemSnapshot: { title: "Blue wallet found", postType: "FOUND", cityName: "Lahore", photoCount: 1 }
+        })];
+      }
+    }
+    return [];
+  };
+
+  const nonAdminReportRes = await handleRequest(
+    new Request("https://worker.test/api/admin/reports/report-1/resolve", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({})
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(nonAdminReportRes.status, 403);
+
+  const resolveRes = await handleRequest(
+    new Request("https://worker.test/api/admin/reports/report-1/resolve", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ note: "Duplicate removed." })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(resolveRes.status, 200);
+  const resolveBody = await resolveRes.json();
+  assert.equal(resolveBody.status, "RESOLVED");
+
+  const returnsRes = await handleRequest(
+    new Request("https://worker.test/api/admin/returned-items", {
+      headers: { authorization: "Bearer admin-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(returnsRes.status, 200);
+  const returnsBody = await returnsRes.json();
+  assert.equal(returnsBody.items.length, 1);
+  assert.equal(returnsBody.pending.length, 1);
+  assert.equal(returnsBody.pending[0].status, "AWAITING_ADMIN");
+  assert.equal(returnsBody.pending[0].ownerConfirmed, true);
+  assert.equal(returnsBody.pending[0].finderConfirmed, true);
+});
+
+test("GET /api/profile-photos/:uid falls back to Firebase Storage when Firestore photo doc is missing and admin member endpoints expose profilePhotoPath", async () => {
+  const env = {};
+  const adapter = new MemoryAdapter(env);
+  const originalGet = adapter.getDocument.bind(adapter);
+  const originalReadStorage = adapter.readStorageObject.bind(adapter);
+  const storagePhotos = new Map();
+  const sampleJpegBytes = Uint8Array.from(Buffer.from(SAMPLE_JPEG_BASE64, "base64"));
+
+  storagePhotos.set("profile-photos/storage-only-user/avatar.jpg", {
+    contentType: "image/jpeg",
+    bytes: sampleJpegBytes
+  });
+
+  adapter.getDocument = async path => {
+    if (path === "profile_photos/storage-only-user" || path === "profile_photos/no-photo-user") {
+      return null;
+    }
+    return originalGet(path);
+  };
+  adapter.readStorageObject = async path => {
+    if (storagePhotos.has(path)) return storagePhotos.get(path);
+    if (path.startsWith("profile-photos/")) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
+    return originalReadStorage(path);
+  };
+
+  // Fallback serves valid JPEG from Storage with no-cache header
+  const fallbackRes = await handleRequest(
+    new Request("https://worker.test/api/profile-photos/storage-only-user", {
+      headers: { authorization: "Bearer member-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(fallbackRes.status, 200);
+  assert.equal(fallbackRes.headers.get("content-type"), "image/jpeg");
+  assert.equal(fallbackRes.headers.get("cache-control"), "private, no-cache");
+  assert.equal(fallbackRes.headers.get("x-content-type-options"), "nosniff");
+  const fallbackBytes = new Uint8Array(await fallbackRes.arrayBuffer());
+  assert.equal(fallbackBytes[0], 0xff);
+  assert.equal(fallbackBytes[1], 0xd8);
+  assert.equal(fallbackBytes[2], 0xff);
+
+  // Neither Firestore nor Storage has a photo -> 404
+  const absentRes = await handleRequest(
+    new Request("https://worker.test/api/profile-photos/no-photo-user", {
+      headers: { authorization: "Bearer member-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(absentRes.status, 404);
+
+  // Admin member detail includes profilePhotoPath field
+  const detailRes = await handleRequest(
+    new Request("https://worker.test/api/admin/members/member-1", {
+      headers: { authorization: "Bearer admin-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(detailRes.status, 200);
+  const detailBody = await detailRes.json();
+  assert.equal(Object.hasOwn(detailBody.member, "profilePhotoPath"), true);
 });

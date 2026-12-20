@@ -4,7 +4,7 @@ import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { COUNTRY } from "./cities.js";
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect,
-  getRedirectResult, GoogleAuthProvider, sendEmailVerification, sendPasswordResetEmail, signOut, updateProfile
+  getRedirectResult, GoogleAuthProvider, sendEmailVerification, applyActionCode, sendPasswordResetEmail, signOut, updateProfile
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   doc, getDoc, getDocs, collection, writeBatch, serverTimestamp
@@ -349,12 +349,12 @@ export async function checkRegistrationAvailability({ email = "", mobile = "" } 
 }
 
 export async function uploadProfilePhoto(user, file) {
-  const photos = await import("./profile-photos.js");
+  const photos = await import("./profile-photos.js?v=2");
   return photos.uploadProfilePhoto(user, file);
 }
 
 export async function deleteProfilePhoto(uid) {
-  const photos = await import("./profile-photos.js");
+  const photos = await import("./profile-photos.js?v=2");
   return photos.deleteProfilePhoto(uid);
 }
 
@@ -535,10 +535,14 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
     throw e;
   }
   if (!cred.user.emailVerified) {
-    await Promise.race([
-      sendEmailVerification(cred.user).catch(() => {}),
-      new Promise(resolve => setTimeout(resolve, 150))
+    const sent = await Promise.race([
+      sendSmartEmailVerification(cred.user).then(() => true).catch(() => false),
+      new Promise(resolve => setTimeout(() => resolve(false), 4500))
     ]);
+    try {
+      sessionStorage.setItem("wm_verify_email_just_sent", sent ? "1" : "0");
+      if (sent) sessionStorage.setItem("wm_verify_email_sent_at", String(Date.now()));
+    } catch { /* ignore storage errors */ }
   }
   return cred.user;
 }
@@ -571,8 +575,93 @@ export async function loginWithGoogle() {
   }
 }
 
+export function getEmailInboxInfo(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  const domain = clean.includes("@") ? clean.split("@").pop() : "";
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    return {
+      provider: "gmail",
+      label: "Open Gmail Inbox",
+      spamLabel: "Check Gmail Spam",
+      inboxUrl: "https://mail.google.com/mail/u/0/#inbox",
+      spamUrl: "https://mail.google.com/mail/u/0/#spam"
+    };
+  }
+  if (["outlook.com", "hotmail.com", "live.com", "msn.com"].includes(domain)) {
+    return {
+      provider: "outlook",
+      label: "Open Outlook Inbox",
+      spamLabel: "Check Junk Email",
+      inboxUrl: "https://outlook.live.com/mail/0/inbox",
+      spamUrl: "https://outlook.live.com/mail/0/junkemail"
+    };
+  }
+  if (domain === "yahoo.com" || domain.startsWith("yahoo.")) {
+    return {
+      provider: "yahoo",
+      label: "Open Yahoo Mail",
+      spamLabel: "Check Spam Folder",
+      inboxUrl: "https://mail.yahoo.com/",
+      spamUrl: "https://mail.yahoo.com/"
+    };
+  }
+  if (domain === "icloud.com" || domain === "me.com" || domain === "mac.com") {
+    return {
+      provider: "icloud",
+      label: "Open iCloud Mail",
+      spamLabel: "",
+      inboxUrl: "https://www.icloud.com/mail/",
+      spamUrl: ""
+    };
+  }
+  return {
+    provider: "other",
+    label: "Open Email App",
+    spamLabel: "",
+    inboxUrl: "",
+    spamUrl: ""
+  };
+}
+
+function buildVerifyActionSettings() {
+  if (typeof location === "undefined" || !/^https?:$/i.test(location.protocol)) return null;
+  return {
+    url: `${location.origin}/verify-email.html?verified=1`,
+    handleCodeInApp: false
+  };
+}
+
+export async function sendSmartEmailVerification(user) {
+  if (!user) throw new Error("Sign in first to verify your email.");
+  const settings = buildVerifyActionSettings();
+  if (settings) {
+    try {
+      await sendEmailVerification(user, settings);
+      try {
+        sessionStorage.setItem("wm_verify_email_just_sent", "1");
+        sessionStorage.setItem("wm_verify_email_sent_at", String(Date.now()));
+      } catch { /* ignore storage errors */ }
+      return true;
+    } catch (err) {
+      const code = String(err?.code || "");
+      const canFallback = code === "auth/unauthorized-continue-uri"
+        || code === "auth/invalid-continue-uri"
+        || code === "auth/missing-continue-uri"
+        || /continue-uri|continue url/i.test(String(err?.message || ""));
+      if (!canFallback) throw err;
+    }
+  }
+  await sendEmailVerification(user);
+  try {
+    sessionStorage.setItem("wm_verify_email_just_sent", "1");
+    sessionStorage.setItem("wm_verify_email_sent_at", String(Date.now()));
+  } catch { /* ignore storage errors */ }
+  return true;
+}
+
+export const applyEmailVerificationCode = oobCode => applyActionCode(auth, oobCode);
 export const resetPassword = email => sendPasswordResetEmail(auth, email);
-export const resendVerification = user => sendEmailVerification(user);
+export const resendVerification = user => sendSmartEmailVerification(user);
 export const logout = () => {
   invalidateProfileCache();
   return signOut(auth);

@@ -15,12 +15,12 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="pending.js?v=6">
+<link rel="modulepreload" href="pending.js?v=8">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=37">
-<link rel="stylesheet" href="workspace.css?v=15">
+<link rel="stylesheet" href="style.css?v=39">
+<link rel="stylesheet" href="workspace.css?v=20">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -87,7 +87,7 @@
       </dl>
 
       <div id="verifyNote" class="alert alert-warn" hidden>
-        Please verify your email address too (check Spam). <button class="btn btn-outline btn-sm" id="resendBtn" type="button">Resend verification email</button>
+        Please verify your email address too (check Spam). <a class="btn btn-sm" id="openInboxPendingBtn" target="_blank" rel="noopener noreferrer" hidden>Open Gmail Inbox</a> <button class="btn btn-outline btn-sm" id="resendBtn" type="button">Resend verification email</button>
       </div>
 
       <div id="liveSyncNote" class="pending-live-banner" hidden>
@@ -167,6 +167,6 @@
   </section>
 </main>
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="pending.js?v=6"></script>
+<script type="module" src="pending.js?v=8"></script>
 </body>
 </html>

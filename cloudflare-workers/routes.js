@@ -2088,6 +2088,38 @@ register("POST", "/api/admin/appeals/:id/:action", "admin", async ({ params, adm
   }
 });
 
+register("POST", "/api/admin/reports/:id/:action", "admin", async ({ params, body, admin, db }) => {
+  if (!POST_ID.test(params.id)) return apiError("Report not found.", 404);
+  if (!["resolve", "dismiss"].includes(params.action)) return apiError("Unknown report action.", 400);
+  const note = body?.note ? text(body.note, 0, 500) : "";
+  if (note === null) return apiError("Note must be 500 characters or fewer.", 400);
+  try {
+    const reportPath = `reports/${params.id}`;
+    const report = await readDocument(db, reportPath);
+    if (!report) return apiError("Report not found.", 404);
+    const nextStatus = params.action === "resolve" ? "RESOLVED" : "DISMISSED";
+    const now = FirestoreTimestamp.now();
+    await db.updateDocument(reportPath, {
+      status: nextStatus,
+      resolvedBy: admin.uid,
+      resolvedAt: now,
+      ...(note ? { resolutionNote: note } : {})
+    });
+    await writeLog(
+      db,
+      admin,
+      `REPORT_${nextStatus}`,
+      report.targetType || "report",
+      report.targetId || params.id,
+      note || params.id
+    );
+    return json({ ok: true, id: params.id, status: nextStatus });
+  } catch (error) {
+    cleanError(error, "Admin report action");
+    return apiError("Could not update this report.");
+  }
+});
+
 register("POST", "/api/admin/returns/:postId/verify", "admin", async ({ params, admin, db }) => {
   try {
     if (!POST_ID.test(params.postId)) return apiError("Return record not found.", 404);
@@ -3071,7 +3103,11 @@ register("GET", "/api/me/returned-items/:id/photos/:index", "member", async ({ p
 
 register("GET", "/api/admin/returned-items", "admin", async ({ db }) => {
   try {
-    const documents = await db.queryCollection("returns", { filters: [fieldFilter("status", "VERIFIED")], limit: 300 });
+    const [documents, awaitingDocs, disputedDocs] = await Promise.all([
+      db.queryCollection("returns", { filters: [fieldFilter("status", "VERIFIED")], limit: 300 }),
+      db.queryCollection("returns", { filters: [fieldFilter("status", "AWAITING_ADMIN")], limit: 150 }).catch(() => []),
+      db.queryCollection("returns", { filters: [fieldFilter("status", "DISPUTED")], limit: 100 }).catch(() => [])
+    ]);
     const items = [];
     for (const document of documents) {
       const postId = uidFromDocument(document);
@@ -3095,7 +3131,46 @@ register("GET", "/api/admin/returned-items", "admin", async ({ db }) => {
       });
     }
     items.sort((left, right) => right.returnedAt - left.returnedAt);
-    return json({ ok: true, items });
+
+    const pending = [];
+    const seenPending = new Set();
+    for (const document of [...awaitingDocs, ...disputedDocs]) {
+      const postId = uidFromDocument(document);
+      if (!postId || seenPending.has(postId)) continue;
+      seenPending.add(postId);
+      const record = document.fields;
+      const [post, owner, finder] = await Promise.all([
+        readDocument(db, `lost_found_posts/${postId}`),
+        readDocument(db, `users/${record.ownerId}`),
+        readDocument(db, `users/${record.finderId}`)
+      ]);
+      const snapshot = record.itemSnapshot || (post ? itemSnapshotFrom(post) : {});
+      pending.push({
+        id: postId,
+        status: record.status || "AWAITING_ADMIN",
+        postStatus: post?.status || "MISSING",
+        title: snapshot.title || "",
+        description: snapshot.description || "",
+        category: snapshot.category || "",
+        postType: snapshot.postType || "",
+        cityName: snapshot.cityName || "",
+        photoCount: Number(snapshot.photoCount || 0),
+        ownerId: record.ownerId || "",
+        ownerName: owner?.fullName || "",
+        ownerEmail: owner?.email || "",
+        finderId: record.finderId || "",
+        finderName: finder?.fullName || "",
+        finderEmail: finder?.email || "",
+        ownerConfirmed: Boolean(record.confirmations?.[record.ownerId]),
+        finderConfirmed: Boolean(record.confirmations?.[record.finderId]),
+        chatId: record.chatId || "",
+        dispute: record.dispute || "",
+        updatedAt: toMillis(record.updatedAt)
+      });
+    }
+    pending.sort((left, right) => right.updatedAt - left.updatedAt);
+
+    return json({ ok: true, items, pending });
   } catch (error) {
     cleanError(error, "Admin returned-item records");
     return apiError("Could not load returned items.");
@@ -3180,24 +3255,31 @@ async function buildChatSummaries(db, uid, limit = 30) {
       db.getDocument(`user_blocks/${uid}__${otherUid}`)
     ]);
     let partnerCity = card?.cityName || "";
-    if (!partnerCity && otherUid) {
+    let partnerPhotoPath = card?.photoPath || "";
+    if ((!partnerCity || !partnerPhotoPath) && otherUid) {
       const otherProfile = await readDocument(db, `users/${otherUid}`).catch(() => null);
       if (otherProfile) {
-        partnerCity = otherProfile.detectedLocation?.city || otherProfile.cityName || "";
-        if (partnerCity) {
-          await db.setDocument(`profile_cards/${otherUid}`, {
-            uid: otherUid,
-            displayName: card?.displayName || otherProfile.fullName || "Wapas Mila member",
-            cityName: partnerCity,
-            updatedAt: FirestoreFieldValue.serverTimestamp()
-          }, { merge: true }).catch(() => {});
-        }
+        if (!partnerCity) partnerCity = otherProfile.detectedLocation?.city || otherProfile.cityName || "";
+        if (!partnerPhotoPath) partnerPhotoPath = otherProfile.profilePhotoPath || "";
+      }
+      if (!partnerPhotoPath) {
+        const photoDoc = await readDocument(db, `${PROFILE_PHOTO_COLLECTION}/${otherUid}`).catch(() => null);
+        if (photoDoc?.dataBase64) partnerPhotoPath = `profile-photos/${otherUid}/avatar.jpg`;
+      }
+      if (partnerCity || partnerPhotoPath) {
+        await db.setDocument(`profile_cards/${otherUid}`, {
+          uid: otherUid,
+          displayName: card?.displayName || otherProfile?.fullName || "Wapas Mila member",
+          ...(partnerCity ? { cityName: partnerCity } : {}),
+          ...(partnerPhotoPath ? { photoPath: partnerPhotoPath } : {}),
+          updatedAt: FirestoreFieldValue.serverTimestamp()
+        }, { merge: true }).catch(() => {});
       }
     }
     summaries.push({
       chatId, postId: chat.postId || "", postTitle: chat.postTitle || "Lost & Found conversation",
       status: chat.status || "OPEN", otherUid,
-      displayName: card?.displayName || "Wapas Mila member", photoPath: card?.photoPath || "",
+      displayName: card?.displayName || "Wapas Mila member", photoPath: partnerPhotoPath,
       cityName: partnerCity,
       unread: unreadCount(chat, uid), blockedByMe: Boolean(blockedByMe),
       lastMessagePreview: chat.lastMessagePreview || "Conversation started",
@@ -3911,6 +3993,7 @@ register("GET", "/api/admin/members", "admin", async ({ url, db }) => {
         status: u.status || "PENDING",
         role: u.role || "user",
         provider: u.provider || "",
+        profilePhotoPath: u.profilePhotoPath || "",
         verifiedReturns: Number(u.verifiedReturns || 0),
         monthlyStars: Number(u.monthlyStars || 0),
         warningCount: Number(u.warningCount || 0),
@@ -3954,6 +4037,7 @@ register("GET", "/api/admin/members/:uid", "admin", async ({ params, db }) => {
         status: user.status || "",
         role: user.role || "user",
         provider: user.provider || "",
+        profilePhotoPath: user.profilePhotoPath || "",
         verifiedReturns: Number(user.verifiedReturns || 0),
         monthlyStars: Number(user.monthlyStars || 0),
         warningCount: Number(user.warningCount || 0),
@@ -4229,23 +4313,50 @@ register("DELETE", "/api/account/profile-photo", "auth", async ({ authUser, db }
   }
 });
 
+function detectProfilePhotoContentType(bytes, declaredType = "") {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 16 || bytes.length > 512 * 1024) return "";
+  const candidates = ["image/jpeg", "image/png", "image/webp"];
+  const normalizedDeclared = String(declaredType || "").split(";")[0].trim().toLowerCase();
+  if (candidates.includes(normalizedDeclared) && validImageSignature(bytes, normalizedDeclared)) {
+    return normalizedDeclared;
+  }
+  return candidates.find(type => validImageSignature(bytes, type)) || "";
+}
+
 register("GET", "/api/profile-photos/:uid", "auth", async ({ params, db }) => {
   try {
     if (!POST_ID.test(params.uid)) return apiError("Profile photo not found.", 404);
-    const photoDoc = await readDocument(db, `${PROFILE_PHOTO_COLLECTION}/${params.uid}`);
-    if (!photoDoc?.dataBase64) return apiError("Profile photo not found.", 404);
-    const decoded = decodeProfilePhotoBase64(photoDoc.dataBase64);
-    if (!decoded || !validImageSignature(decoded.bytes, "image/jpeg")) {
-      return apiError("Profile photo not found.", 404);
-    }
-    return new Response(decoded.bytes, {
-      headers: {
-        "Content-Type": "image/jpeg",
-        "Cache-Control": "private, max-age=300",
-        "Content-Disposition": "inline",
-        "X-Content-Type-Options": "nosniff"
+    const photoDoc = await readDocument(db, `${PROFILE_PHOTO_COLLECTION}/${params.uid}`).catch(() => null);
+    if (photoDoc?.dataBase64) {
+      const decoded = decodeProfilePhotoBase64(photoDoc.dataBase64);
+      if (decoded && validImageSignature(decoded.bytes, "image/jpeg")) {
+        return new Response(decoded.bytes, {
+          headers: {
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "private, no-cache",
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
       }
-    });
+    }
+    try {
+      const stored = await db.readStorageObject(`profile-photos/${params.uid}/avatar.jpg`);
+      const contentType = detectProfilePhotoContentType(stored?.bytes, stored?.contentType);
+      if (contentType) {
+        return new Response(stored.bytes, {
+          headers: {
+            "Content-Type": contentType,
+            "Cache-Control": "private, no-cache",
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
+      }
+    } catch {
+      // Storage object may not exist or storage bucket may be unavailable; fall through to 404.
+    }
+    return apiError("Profile photo not found.", 404);
   } catch (error) {
     cleanError(error, "Profile photo fallback read");
     return apiError("Could not load profile photo.");

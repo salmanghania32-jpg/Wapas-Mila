@@ -421,7 +421,7 @@ async function afterLogin(user, msgEl, options = {}) {
     location.replace(nextTarget);
     return;
   }
-  location.replace("profile.html");
+  location.replace("verify-email.html");
 }
 let authBusy = false;
 async function googleLogin(msgEl, btn, options = {}) {
@@ -1633,7 +1633,9 @@ async function initSignup() {
       if (photoPickLabel) photoPickLabel.textContent = "Choose / Take Photo";
       return;
     }
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    const mime = String(file.type || "").toLowerCase();
+    const extOk = /\.(jpe?g|png|webp)$/i.test(String(file.name || ""));
+    if ((!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) && !(mime === "" && extOk)) || file.size > 10 * 1024 * 1024) {
       if (photoStatus) photoStatus.textContent = "Please choose a JPG, PNG, or WebP photo (max 10 MB).";
       return;
     }
@@ -1643,7 +1645,7 @@ async function initSignup() {
     if (photoPlaceholder) photoPlaceholder.hidden = true;
     if (photoStatus) photoStatus.textContent = `${file.name || "Photo"} ready`;
     if (photoPickLabel) photoPickLabel.textContent = "Change Photo";
-    import("./profile-photos.js")
+    import("./profile-photos.js?v=2")
       .then(m => { m.warmProfilePhotoStorage(); return m.precompressProfilePhoto(file); })
       .catch(() => {});
   });
@@ -1839,8 +1841,12 @@ async function initSignup() {
     if (!provSel.value) earlyErrors.push("Select your province.");
     if (!cityId) earlyErrors.push("Select your city.");
     if (!photoFile) earlyErrors.push("Choose a profile photo.");
-    else if (!["image/jpeg", "image/png", "image/webp"].includes(photoFile.type)) earlyErrors.push("Choose a JPG, PNG or WebP profile photo.");
-    else if (photoFile.size > 10 * 1024 * 1024) earlyErrors.push("The profile photo must be 10 MB or smaller.");
+    else {
+      const mime = String(photoFile.type || "").toLowerCase();
+      const extOk = /\.(jpe?g|png|webp)$/i.test(String(photoFile.name || ""));
+      if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) && !(mime === "" && extOk)) earlyErrors.push("Choose a JPG, PNG or WebP profile photo.");
+      else if (photoFile.size > 10 * 1024 * 1024) earlyErrors.push("The profile photo must be 10 MB or smaller.");
+    }
     if (!completing) {
       const issues = A.passwordIssues(pw.value);
       if (issues.length) earlyErrors.push("Password needs: " + issues.join(", ") + ".");
@@ -1940,10 +1946,14 @@ async function initSignup() {
           submit.textContent = "Opening Your Workspace...";
           location.replace(signupNext || "workspace.html?welcome=1");
         } else {
-          notice(msg, "Account approved! Please verify your email to open your workspace...", "success");
-          submit.textContent = "Opening Verification...";
-          location.replace(signupNext === "community.html" || signupNext.startsWith("community.html?") ? signupNext : "profile.html");
+          notice(msg, "Account approved! Opening your one-click email verification...", "success");
+          submit.textContent = "Opening Email Verification...";
+          location.replace(signupNext === "community.html" || signupNext.startsWith("community.html?") ? signupNext : "verify-email.html");
         }
+      } else if (!signedUser?.emailVerified) {
+        notice(msg, "Account created! Opening your one-click email verification...", "success");
+        submit.textContent = "Opening Email Verification...";
+        location.replace(signupNext === "community.html" || signupNext.startsWith("community.html?") ? signupNext : "verify-email.html");
       } else {
         notice(msg, "Account created! Opening your Pending Approval page...", "success");
         submit.textContent = "Opening Pending Page...";
@@ -1968,6 +1978,7 @@ async function initLogin() {
   const q = new URLSearchParams(location.search);
   if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
   if (q.get("logout")) notice(msg, "You have been logged out.", "info");
+  if (q.get("verified") === "1") notice(msg, "Email verified! Log in below to open your Workspace.", "success");
 
   form.addEventListener("submit", async e => {
     e.preventDefault(); msg.hidden = true;
@@ -2009,7 +2020,7 @@ async function initLogin() {
       location.replace(nextTarget || "workspace.html");
     } else {
       const nextTarget = safeNextTarget(q.get("next"));
-      location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "profile.html");
+      location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "verify-email.html");
     }
   });
 
@@ -2050,24 +2061,34 @@ async function initProfile() {
   const pAvatarImg = $("#pAvatarImg"), pAvatarInitial = $("#pAvatarInitial");
   const pPhotoInput = $("#pPhotoInput"), pPhotoBtnText = $("#pPhotoBtnText"), pPhotoHint = $("#pPhotoHint");
   if (pAvatarInitial) pAvatarInitial.textContent = (profile.fullName || "?").trim().charAt(0).toUpperCase();
-  const applyAvatarUrl = src => {
+  const applyAvatarUrl = (src, fallbackGoogleUrl = "") => {
     if (!pAvatarImg || !src) return;
+    pAvatarImg.referrerPolicy = "no-referrer";
+    pAvatarImg.onerror = () => {
+      if (fallbackGoogleUrl && pAvatarImg.src !== fallbackGoogleUrl) {
+        pAvatarImg.src = fallbackGoogleUrl;
+        return;
+      }
+      pAvatarImg.hidden = true;
+      if (pAvatarInitial) pAvatarInitial.hidden = false;
+    };
     pAvatarImg.src = src;
     pAvatarImg.hidden = false;
     if (pAvatarInitial) pAvatarInitial.hidden = true;
   };
+  const googlePhotoUrl = user.photoURL && /^https:\/\//i.test(user.photoURL) ? user.photoURL : "";
   const loadMemberPhoto = async path => {
     if (!pAvatarImg) return false;
     if (path) {
       try {
-        const { readProfilePhoto } = await import("./profile-photos.js");
+        const { readProfilePhoto } = await import("./profile-photos.js?v=2");
         const blob = await readProfilePhoto(path);
-        applyAvatarUrl(URL.createObjectURL(blob));
+        applyAvatarUrl(URL.createObjectURL(blob), googlePhotoUrl);
         return true;
       } catch { /* fall through to Google photoURL */ }
     }
-    if (user.photoURL && /^https:\/\//i.test(user.photoURL)) {
-      applyAvatarUrl(user.photoURL);
+    if (googlePhotoUrl) {
+      applyAvatarUrl(googlePhotoUrl);
       return true;
     }
     return false;
@@ -2096,7 +2117,9 @@ async function initProfile() {
         throw new Error(errData.error || "Could not save profile photo.");
       }
       profile.profilePhotoPath = photoPath;
-      applyAvatarUrl(URL.createObjectURL(file));
+      const { precompressProfilePhoto } = await import("./profile-photos.js?v=2");
+      const previewBlob = await precompressProfilePhoto(file).catch(() => file);
+      applyAvatarUrl(URL.createObjectURL(previewBlob || file));
       if (pPhotoHint) pPhotoHint.textContent = "Profile photo updated.";
       notice(msg, "Profile photo updated successfully.", "success");
     } catch (err) {

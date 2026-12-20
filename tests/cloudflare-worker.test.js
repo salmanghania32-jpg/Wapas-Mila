@@ -31,8 +31,8 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 95);
-  assert.equal(apiRouteInventory.length, 94);
+  assert.equal(body.migratedRoutes.length, 96);
+  assert.equal(apiRouteInventory.length, 95);
   assert.ok(body.migratedRoutes.includes("GET /api/admin/settings"));
   assert.ok(body.migratedRoutes.includes("POST /api/admin/cities/all-pakistan"));
   assert.ok(body.migratedRoutes.includes("GET /api/public/welcome-photos"));
@@ -54,6 +54,7 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.ok(body.migratedRoutes.includes("POST /api/chats/:chatId/messages"));
   assert.ok(body.migratedRoutes.includes("POST /api/attachments/:id/scan"));
   assert.ok(body.migratedRoutes.includes("POST /api/location/verify"));
+  assert.ok(body.migratedRoutes.includes("POST /api/admin/reports/:id/:action"));
 });
 
 test("Worker app returns JSON 404 for unknown API routes", async () => {

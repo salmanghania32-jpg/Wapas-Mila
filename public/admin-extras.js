@@ -1,6 +1,6 @@
 // Admin additions: account review requests (with inline approve/reject/info actions),
 // returned-item records, e-mail delivery tracking, and member warning history.
-export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDecision, confirmAction }) {
+export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDecision, confirmAction, askReason, onReturnedChange }) {
   const $ = selector => document.querySelector(selector);
   const when = ms => (ms ? new Date(ms).toLocaleString() : "-");
   const cell = (...kids) => h("td", {}, ...kids);
@@ -78,18 +78,108 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     renderReviews();
   }
 
-  // ----- returned items -----
+  // ----- returned items (pending verification + verified history) -----
+  function loadAdminPostThumb(item, photoEl, isVerified = false) {
+    if (!item.photoCount || !photoEl) return;
+    const endpoint = isVerified
+      ? `${apiBase}/api/admin/returned-items/${encodeURIComponent(item.id)}/photos/0`
+      : `${apiBase}/api/admin/posts/${encodeURIComponent(item.id)}/photos/0`;
+    getToken()
+      .then(token => fetch(endpoint, { headers: { Authorization: `Bearer ${token}` } }))
+      .then(response => (response.ok ? response.blob() : Promise.reject()))
+      .then(blob => photoEl.replaceWith(h("img", { src: URL.createObjectURL(blob), alt: "", style: "width:64px;height:64px;object-fit:cover;border-radius:8px" })))
+      .catch(() => { photoEl.textContent = "Photo unavailable"; });
+  }
+
   async function loadReturned() {
-    const { items } = await api("/returned-items");
+    const data = await api("/returned-items");
+    const items = Array.isArray(data.items) ? data.items : [];
+    const pending = Array.isArray(data.pending) ? data.pending : [];
+    const awaitingCount = pending.filter(p => p.status === "AWAITING_ADMIN").length;
+    const badgeEl = $("#returnedTabBadge");
+    if (badgeEl) {
+      badgeEl.hidden = awaitingCount === 0;
+      badgeEl.textContent = String(awaitingCount);
+    }
+
+    rows($("#pendingReturnsBody"), pending, item => {
+      const photo = h("span", { class: "hint" }, item.photoCount ? "Loading photo..." : "No photo");
+      loadAdminPostThumb(item, photo, false);
+
+      const isDisputed = item.status === "DISPUTED";
+      const statusBadge = h("span", { class: `badge ${isDisputed ? "badge-REJECTED" : "badge-PENDING"}` },
+        isDisputed ? "DISPUTED" : "AWAITING VERIFICATION");
+
+      const acts = [];
+      if (!isDisputed) {
+        const verifyBtn = h("button", { class: "btn btn-sm", type: "button" }, "Verify & Award Star");
+        verifyBtn.onclick = async () => {
+          const ok = confirmAction
+            ? await confirmAction({
+              title: "Verify Return & Issue Certificate?",
+              text: `Confirm handover of "${item.title || item.id}" between ${item.ownerName || "Owner"} and ${item.finderName || "Finder"}? This closes the listing, awards 1 Hero star, and issues a certificate.`,
+              okText: "Verify Return"
+            })
+            : false;
+          if (!ok) return;
+          const restore = setBusy(verifyBtn, "Verifying...");
+          try {
+            await api(`/returns/${encodeURIComponent(item.id)}/verify`, "POST");
+            toast("Return verified! Hero star and certificate issued.");
+            await loadReturned();
+            onReturnedChange?.();
+          } catch (error) {
+            toast(error.message, true);
+            restore();
+          }
+        };
+        acts.push(verifyBtn);
+      }
+
+      const disputeBtn = h("button", { class: "btn btn-sm btn-warn", type: "button" }, isDisputed ? "Update Dispute" : "Dispute");
+      disputeBtn.onclick = async () => {
+        const reason = askReason
+          ? await askReason({
+            title: `Mark Return Disputed (${item.title || item.id})`,
+            hint: "Record why this return is under investigation.",
+            required: true,
+            defaultValue: item.dispute || "",
+            submitText: "Mark Disputed",
+            danger: true
+          })
+          : null;
+        if (!reason) return;
+        const restore = setBusy(disputeBtn, "Saving...");
+        try {
+          await api(`/returns/${encodeURIComponent(item.id)}/dispute`, "POST", { reason });
+          toast("Return marked as disputed for investigation.");
+          await loadReturned();
+          onReturnedChange?.();
+        } catch (error) {
+          toast(error.message, true);
+          restore();
+        }
+      };
+      acts.push(disputeBtn);
+
+      return h("tr", {},
+        cell(photo),
+        cell(h("b", {}, item.title || "-"),
+          h("div", { class: "hint" }, `${item.postType || "ITEM"} · ${item.category || ""}`),
+          item.dispute ? h("div", { class: "hint", style: "color:#b3261e" }, `Dispute: ${item.dispute}`) : null),
+        cell(item.cityName || "-"),
+        cell(
+          h("div", {}, `Owner: ${item.ownerName || item.ownerId} ${item.ownerConfirmed ? "✓" : "(pending)"}`),
+          h("div", {}, `Finder: ${item.finderName || item.finderId} ${item.finderConfirmed ? "✓" : "(pending)"}`)
+        ),
+        cell(statusBadge, item.updatedAt ? h("div", { class: "hint" }, when(item.updatedAt)) : null),
+        cell(h("div", { class: "acts" }, ...acts))
+      );
+    }, "No return handovers awaiting verification.", 6);
+
     rows($("#returnedBody"), items, item => {
       const photo = h("span", { class: "hint" }, item.photoCount ? "Loading photo..." : "No photo");
-      if (item.photoCount) {
-        getToken().then(token => fetch(`${apiBase}/api/admin/returned-items/${encodeURIComponent(item.id)}/photos/0`,
-          { headers: { Authorization: `Bearer ${token}` } }))
-          .then(response => (response.ok ? response.blob() : Promise.reject()))
-          .then(blob => photo.replaceWith(h("img", { src: URL.createObjectURL(blob), alt: "", style: "width:64px;height:64px;object-fit:cover;border-radius:8px" })))
-          .catch(() => { photo.textContent = "Photo unavailable"; });
-      }
+      loadAdminPostThumb(item, photo, true);
       return h("tr", {}, cell(photo), cell(h("b", {}, item.title || "-"), h("div", { class: "hint" }, `${item.postType} · ${item.category || ""}`),
         h("div", { class: "hint" }, item.description)),
         cell(`${item.cityName || "-"}`), cell(h("div", {}, `Owner: ${item.ownerName} (${item.ownerEmail})`), h("div", {}, `Finder: ${item.finderName} (${item.finderEmail})`)),

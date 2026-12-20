@@ -2304,6 +2304,35 @@ app.post("/api/admin/appeals/:id/:action", requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 
+app.post("/api/admin/reports/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Report not found." });
+    if (!["resolve", "dismiss"].includes(req.params.action)) return res.status(400).json({ error: "Unknown report action." });
+    const note = req.body?.note ? cleanText(req.body.note, 0, 500) : "";
+    if (note === null) return res.status(400).json({ error: "Note must be 500 characters or fewer." });
+    const ref = adminDb.doc("reports/" + req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Report not found." });
+    const report = snap.data();
+    const nextStatus = req.params.action === "resolve" ? "RESOLVED" : "DISMISSED";
+    const now = Timestamp.now();
+    await ref.update({
+      status: nextStatus,
+      resolvedBy: req.admin.uid,
+      resolvedAt: now,
+      ...(note ? { resolutionNote: note } : {})
+    });
+    await writeLog(
+      req.admin,
+      `REPORT_${nextStatus}`,
+      report.targetType || "report",
+      report.targetId || req.params.id,
+      note || req.params.id
+    );
+    res.json({ ok: true, id: req.params.id, status: nextStatus });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Could not update this report." }); }
+});
+
 app.post("/api/admin/returns/:postId/verify", requireAdmin, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.postId)) return res.status(404).json({ error: "Return record not found." });
@@ -3408,7 +3437,11 @@ app.get("/api/me/returned-items/:id/photos/:index", requireApproved, async (req,
 
 app.get("/api/admin/returned-items", requireAdmin, async (_req, res) => {
   try {
-    const snap = await adminDb.collection("returns").where("status", "==", "VERIFIED").limit(300).get();
+    const [snap, awaitingSnap, disputedSnap] = await Promise.all([
+      adminDb.collection("returns").where("status", "==", "VERIFIED").limit(300).get(),
+      adminDb.collection("returns").where("status", "==", "AWAITING_ADMIN").limit(150).get().catch(() => ({ docs: [] })),
+      adminDb.collection("returns").where("status", "==", "DISPUTED").limit(100).get().catch(() => ({ docs: [] }))
+    ]);
     const items = [];
     for (const d of snap.docs) {
       const record = d.data();
@@ -3434,7 +3467,48 @@ app.get("/api/admin/returned-items", requireAdmin, async (_req, res) => {
       });
     }
     items.sort((a, b) => b.returnedAt - a.returnedAt);
-    res.json({ ok: true, items });
+
+    const pending = [];
+    const seenPending = new Set();
+    for (const d of [...awaitingSnap.docs, ...disputedSnap.docs]) {
+      if (!d.id || seenPending.has(d.id)) continue;
+      seenPending.add(d.id);
+      const record = d.data();
+      const [postSnap, ownerSnap, finderSnap] = await Promise.all([
+        adminDb.doc(`lost_found_posts/${d.id}`).get(),
+        adminDb.doc(`users/${record.ownerId}`).get(),
+        adminDb.doc(`users/${record.finderId}`).get()
+      ]);
+      const post = postSnap.exists ? postSnap.data() : null;
+      const owner = ownerSnap.exists ? ownerSnap.data() : {};
+      const finder = finderSnap.exists ? finderSnap.data() : {};
+      const snapshot = record.itemSnapshot || (post ? itemSnapshotFrom(post) : {});
+      pending.push({
+        id: d.id,
+        status: record.status || "AWAITING_ADMIN",
+        postStatus: post?.status || "MISSING",
+        title: snapshot.title || "",
+        description: snapshot.description || "",
+        category: snapshot.category || "",
+        postType: snapshot.postType || "",
+        cityName: snapshot.cityName || "",
+        photoCount: Number(snapshot.photoCount || 0),
+        ownerId: record.ownerId || "",
+        ownerName: owner.fullName || "",
+        ownerEmail: owner.email || "",
+        finderId: record.finderId || "",
+        finderName: finder.fullName || "",
+        finderEmail: finder.email || "",
+        ownerConfirmed: Boolean(record.confirmations?.[record.ownerId]),
+        finderConfirmed: Boolean(record.confirmations?.[record.finderId]),
+        chatId: record.chatId || "",
+        dispute: record.dispute || "",
+        updatedAt: toMs(record.updatedAt)
+      });
+    }
+    pending.sort((a, b) => b.updatedAt - a.updatedAt);
+
+    res.json({ ok: true, items, pending });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not load returned items." }); }
 });
 
@@ -3498,26 +3572,35 @@ async function buildChatSummariesExpress(uid, limitCount = 30) {
       otherUid ? adminDb.doc(`user_blocks/${uid}__${otherUid}`).get() : Promise.resolve({ exists: false })
     ]);
     let partnerCity = cardSnap.exists ? (cardSnap.data().cityName || "") : "";
-    if (!partnerCity && otherUid) {
+    let partnerPhotoPath = cardSnap.exists ? (cardSnap.data().photoPath || "") : "";
+    if ((!partnerCity || !partnerPhotoPath) && otherUid) {
       const otherSnap = await adminDb.doc(`users/${otherUid}`).get().catch(() => ({ exists: false }));
-      if (otherSnap.exists) {
-        const u = otherSnap.data();
-        partnerCity = u.detectedLocation?.city || u.cityName || "";
-        if (partnerCity) {
-          await adminDb.doc(`profile_cards/${otherUid}`).set({
-            uid: otherUid,
-            displayName: (cardSnap.exists && cardSnap.data().displayName) || u.fullName || "Wapas Mila member",
-            cityName: partnerCity,
-            updatedAt: FieldValue.serverTimestamp()
-          }, { merge: true }).catch(() => {});
+      const otherData = otherSnap.exists ? otherSnap.data() : null;
+      if (otherData) {
+        if (!partnerCity) partnerCity = otherData.detectedLocation?.city || otherData.cityName || "";
+        if (!partnerPhotoPath) partnerPhotoPath = otherData.profilePhotoPath || "";
+      }
+      if (!partnerPhotoPath) {
+        const photoSnap = await adminDb.doc(`${PROFILE_PHOTO_COLLECTION}/${otherUid}`).get().catch(() => ({ exists: false }));
+        if (photoSnap.exists && photoSnap.data()?.dataBase64) {
+          partnerPhotoPath = `profile-photos/${otherUid}/avatar.jpg`;
         }
+      }
+      if (partnerCity || partnerPhotoPath) {
+        await adminDb.doc(`profile_cards/${otherUid}`).set({
+          uid: otherUid,
+          displayName: (cardSnap.exists && cardSnap.data().displayName) || otherData?.fullName || "Wapas Mila member",
+          ...(partnerCity ? { cityName: partnerCity } : {}),
+          ...(partnerPhotoPath ? { photoPath: partnerPhotoPath } : {}),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true }).catch(() => {});
       }
     }
     summaries.push({
       chatId: d.id, postId: chat.postId || "", postTitle: chat.postTitle || "Lost & Found conversation",
       status: chat.status || "OPEN", otherUid,
       displayName: cardSnap.exists ? (cardSnap.data().displayName || "Wapas Mila member") : "Wapas Mila member",
-      photoPath: cardSnap.exists ? (cardSnap.data().photoPath || "") : "",
+      photoPath: partnerPhotoPath,
       cityName: partnerCity,
       unread: unreadCount(chat, uid), blockedByMe: blockSnap.exists,
       lastMessagePreview: chat.lastMessagePreview || "Conversation started",
@@ -3789,6 +3872,7 @@ app.get("/api/admin/members", requireAdmin, async (req, res) => {
         uid: d.id, fullName: u.fullName || "", email: u.email || "", mobile: u.mobile || "",
         cityName: u.cityName || "", province: u.province || "", country: u.country || "Pakistan",
         status: u.status || "PENDING", role: u.role || "user", provider: u.provider || "",
+        profilePhotoPath: u.profilePhotoPath || "",
         verifiedReturns: Number(u.verifiedReturns || 0), monthlyStars: Number(u.monthlyStars || 0),
         warningCount: Number(u.warningCount || 0), reputationScore: Number(u.reputationScore ?? 100),
         rejectionReason: u.rejectionReason || "", blockReason: u.blockReason || "",
@@ -3818,6 +3902,7 @@ app.get("/api/admin/members/:uid", requireAdmin, async (req, res) => {
         uid: req.params.uid, fullName: u.fullName || "", email: u.email || "", mobile: u.mobile || "",
         cityName: u.cityName || "", province: u.province || "", country: u.country || "",
         status: u.status || "", role: u.role || "user", provider: u.provider || "",
+        profilePhotoPath: u.profilePhotoPath || "",
         verifiedReturns: Number(u.verifiedReturns || 0), monthlyStars: Number(u.monthlyStars || 0),
         warningCount: Number(u.warningCount || 0), reputationScore: Number(u.reputationScore ?? 100),
         rejectionReason: u.rejectionReason || "", blockReason: u.blockReason || "",
@@ -4100,23 +4185,61 @@ app.delete("/api/account/profile-photo", requireSignedIn, async (req, res) => {
   }
 });
 
+function detectProfilePhotoMime(buf, declaredType = "") {
+  if (!Buffer.isBuffer(buf) || buf.length < 16 || buf.length > 512 * 1024) return "";
+  const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isPng = buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const isWebp = buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP";
+  const normalizedDeclared = String(declaredType || "").split(";")[0].trim().toLowerCase();
+  if (normalizedDeclared === "image/jpeg" && isJpg) return "image/jpeg";
+  if (normalizedDeclared === "image/png" && isPng) return "image/png";
+  if (normalizedDeclared === "image/webp" && isWebp) return "image/webp";
+  if (isJpg) return "image/jpeg";
+  if (isPng) return "image/png";
+  if (isWebp) return "image/webp";
+  return "";
+}
+
 app.get("/api/profile-photos/:uid", requireSignedIn, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.uid)) return res.status(404).json({ error: "Profile photo not found." });
-    const snap = await adminDb.doc(`${PROFILE_PHOTO_COLLECTION}/${req.params.uid}`).get();
-    const dataBase64 = snap.exists ? snap.data()?.dataBase64 : "";
-    if (!dataBase64) return res.status(404).json({ error: "Profile photo not found." });
-    const decoded = decodeProfilePhotoBase64(dataBase64);
-    if (!decoded || !(decoded.buf[0] === 0xff && decoded.buf[1] === 0xd8 && decoded.buf[2] === 0xff)) {
-      return res.status(404).json({ error: "Profile photo not found." });
+    const snap = await adminDb.doc(`${PROFILE_PHOTO_COLLECTION}/${req.params.uid}`).get().catch(() => null);
+    const dataBase64 = snap?.exists ? snap.data()?.dataBase64 : "";
+    if (dataBase64) {
+      const decoded = decodeProfilePhotoBase64(dataBase64);
+      if (decoded && decoded.buf[0] === 0xff && decoded.buf[1] === 0xd8 && decoded.buf[2] === 0xff) {
+        res.set({
+          "Content-Type": "image/jpeg",
+          "Cache-Control": "private, no-cache",
+          "Content-Disposition": "inline",
+          "X-Content-Type-Options": "nosniff"
+        });
+        return res.send(decoded.buf);
+      }
     }
-    res.set({
-      "Content-Type": "image/jpeg",
-      "Cache-Control": "private, max-age=300",
-      "Content-Disposition": "inline",
-      "X-Content-Type-Options": "nosniff"
-    });
-    res.send(decoded.buf);
+    try {
+      const file = adminStorage.bucket().file(`profile-photos/${req.params.uid}/avatar.jpg`);
+      const [exists] = await file.exists();
+      if (exists) {
+        const [metadata] = await file.getMetadata();
+        if (Number(metadata.size || 0) <= 512 * 1024) {
+          const [buf] = await file.download();
+          const mime = detectProfilePhotoMime(buf, metadata.contentType);
+          if (mime) {
+            res.set({
+              "Content-Type": mime,
+              "Cache-Control": "private, no-cache",
+              "Content-Disposition": "inline",
+              "X-Content-Type-Options": "nosniff"
+            });
+            return res.send(buf);
+          }
+        }
+      }
+    } catch {
+      // Storage fallback is best-effort; return 404 when photo is absent.
+    }
+    return res.status(404).json({ error: "Profile photo not found." });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not load profile photo." });

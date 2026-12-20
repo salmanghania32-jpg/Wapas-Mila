@@ -199,19 +199,25 @@ async function readProfilePhotoFromServer(uid) {
   const res = await withTimeout(
     fetch(`${API_BASE}/api/profile-photos/${encodeURIComponent(uid)}${qs}`, {
       headers,
-      ...(v ? { cache: "no-store" } : {})
+      cache: v ? "no-store" : "no-cache"
     }),
     6500,
     "Photo download timed out."
   );
   if (!res.ok) throw new Error("Profile photo not found.");
-  return await res.blob();
+  const blob = await res.blob();
+  if (!blob || blob.size < 16 || (blob.type && !/^image\//i.test(blob.type))) {
+    throw new Error("Profile photo could not be read.");
+  }
+  return blob;
 }
 
 async function readProfilePhotoFromStorage(path) {
   const storage = await withTimeout(getFirebaseStorage(), READ_STORAGE_TIMEOUT_MS, "Could not connect to photo storage.");
   const bytes = await withTimeout(getBytes(ref(storage, path), MAX_STORED_BYTES), READ_STORAGE_TIMEOUT_MS, "Photo download timed out.");
-  return new Blob([bytes], { type: "image/jpeg" });
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (arr.length < 16) throw new Error("Profile photo could not be read.");
+  return new Blob([arr], { type: "image/jpeg" });
 }
 
 const compressedBlobCache = new WeakMap();
@@ -240,51 +246,62 @@ export function precompressProfilePhoto(file) {
   return promise;
 }
 
+async function uploadProfilePhotoToStorage(user, blob) {
+  const storage = await withTimeout(
+    warmProfilePhotoStorage().then(s => s || getFirebaseStorage()),
+    6000,
+    "Storage service took too long to connect."
+  );
+  const photoRef = ref(storage, `profile-photos/${user.uid}/avatar.jpg`);
+  await withTimeout(
+    uploadBytes(photoRef, blob, { contentType: "image/jpeg" }),
+    STORAGE_TIMEOUT_MS,
+    "Profile photo upload timed out."
+  );
+  return photoRef.fullPath;
+}
+
 export async function uploadProfilePhoto(user, file) {
   if (!user?.uid) throw new Error("Sign in before uploading a profile photo.");
   const blob = await precompressProfilePhoto(file);
+  const expectedPath = `profile-photos/${user.uid}/avatar.jpg`;
 
   if (isStorageUnavailable()) {
     const path = await uploadProfilePhotoViaServer(user, blob, file);
     markProfilePhotoUpdated(user.uid);
-    return path;
+    return path || expectedPath;
   }
 
-  let storagePath = "";
-  let storageErr = null;
-  try {
-    const storage = await withTimeout(
-      warmProfilePhotoStorage().then(s => s || getFirebaseStorage()),
-      6000,
-      "Storage service took too long to connect."
-    );
-    const photoRef = ref(storage, `profile-photos/${user.uid}/avatar.jpg`);
-    await withTimeout(
-      uploadBytes(photoRef, blob, { contentType: "image/jpeg" }),
-      STORAGE_TIMEOUT_MS,
-      "Profile photo upload timed out."
-    );
-    storagePath = photoRef.fullPath;
-  } catch (err) {
-    storageErr = err;
-    if (isStorageUnavailableError(err)) markStorageUnavailable();
-  }
+  // Run server mirror and Firebase Storage in parallel and always await the server upload
+  // before returning, so navigation (e.g. signup redirect) never cancels profile_photos/{uid}.
+  const serverPromise = uploadProfilePhotoViaServer(user, blob, file)
+    .then(path => ({ ok: true, path }))
+    .catch(err => ({ ok: false, err }));
 
-  // Always mirror compressed JPEG to server fallback (or use it as primary if Storage failed)
-  // so every browser, admin dashboard, and mobile PWA view can read the latest photo reliably.
-  if (storagePath) {
-    uploadProfilePhotoViaServer(user, blob, file).catch(() => {});
+  const storagePromise = uploadProfilePhotoToStorage(user, blob)
+    .then(path => ({ ok: true, path }))
+    .catch(err => {
+      if (isStorageUnavailableError(err)) markStorageUnavailable();
+      return { ok: false, err };
+    });
+
+  const serverRes = await serverPromise;
+  if (serverRes.ok) {
+    await Promise.race([
+      storagePromise,
+      new Promise(resolve => setTimeout(resolve, 2500))
+    ]);
     markProfilePhotoUpdated(user.uid);
-    return storagePath;
+    return serverRes.path || expectedPath;
   }
 
-  try {
-    const fallbackPath = await uploadProfilePhotoViaServer(user, blob, file);
+  const storageRes = await storagePromise;
+  if (storageRes.ok) {
     markProfilePhotoUpdated(user.uid);
-    return fallbackPath;
-  } catch (fallbackErr) {
-    throw fallbackErr || storageErr || new Error("Could not upload profile photo.");
+    return storageRes.path || expectedPath;
   }
+
+  throw serverRes.err || storageRes.err || new Error("Could not upload profile photo.");
 }
 
 export async function readProfilePhoto(path) {
@@ -299,18 +316,24 @@ export async function readProfilePhoto(path) {
     }
   }
 
-  if (uid && auth.currentUser) {
-    try {
-      // Try fast API mirror first; if missing (e.g. older Storage-only upload), fall back to Storage.
-      return await Promise.any([
-        readProfilePhotoFromServer(uid),
-        readProfilePhotoFromStorage(cleanPath).catch(err => {
-          if (isStorageUnavailableError(err)) markStorageUnavailable();
-          throw err;
-        })
-      ]);
-    } catch {
-      throw new Error("Profile photo not found.");
+  if (uid) {
+    if (auth.authStateReady) {
+      await withTimeout(auth.authStateReady().catch(() => {}), 2000, "").catch(() => {});
+    }
+    if (auth.currentUser) {
+      try {
+        // Server API reads Firestore fallback AND Firebase Storage without browser CORS issues;
+        // race with direct Storage read for fastest resolution.
+        return await Promise.any([
+          readProfilePhotoFromServer(uid),
+          readProfilePhotoFromStorage(cleanPath).catch(err => {
+            if (isStorageUnavailableError(err)) markStorageUnavailable();
+            throw err;
+          })
+        ]);
+      } catch {
+        throw new Error("Profile photo not found.");
+      }
     }
   }
 

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="144x144" href="/assets/icon-144.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="modulepreload" href="verify-email.js?v=1">
+<link rel="modulepreload" href="firebase-config.js">
+<link rel="modulepreload" href="auth.js">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=39">
+<link rel="stylesheet" href="workspace.css?v=20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15803D">
+<meta name="robots" content="noindex, nofollow">
+<title>Verify Your Email - Wapas Mila</title>
+</head>
+<body data-page="verify-email" class="ws-body">
+<div id="configBanner" class="config-banner" hidden></div>
+<main class="pending-wrap verify-wrap">
+  <section class="pending-card verify-card" aria-live="polite">
+    <div class="pending-topbar">
+      <a class="pending-brand" href="index.html">
+        <span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="40" height="40"></span>
+        <span>Wapas Mila</span>
+      </a>
+      <button class="btn btn-outline btn-sm" id="logoutBtn" type="button" hidden>Logout</button>
+    </div>
+
+    <div id="verifyLoading" class="verify-state-box">
+      <div class="verify-icon-wrap is-checking" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-10 6L2 7"/></svg>
+      </div>
+      <h1>Checking your email status...</h1>
+      <p class="pending-lead">Just a moment while we prepare your one-click verification.</p>
+    </div>
+
+    <div id="verifyWaiting" class="verify-state-box" hidden>
+      <div class="verify-icon-wrap" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-10 6L2 7"/></svg>
+      </div>
+
+      <span class="pending-badge" id="verifyStepBadge">One-Click Email Verification</span>
+      <h1 id="verifyHeading">Verify Your Email to Continue</h1>
+      <p class="pending-lead" id="verifyLead">
+        We sent a verification link to your inbox. Click it once and your <strong>User Workspace</strong> will open automatically.
+      </p>
+
+      <div class="verify-email-pill" id="verifyEmailBox">
+        <span class="verify-email-dot" aria-hidden="true"></span>
+        <strong id="verifyEmailText">your email</strong>
+      </div>
+
+      <ol class="verify-steps" aria-label="Verification steps">
+        <li class="verify-step is-done">
+          <span class="step-dot">1</span>
+          <strong>Account Ready</strong>
+          <small>Profile created</small>
+        </li>
+        <li class="verify-step is-active" id="vStepInbox">
+          <span class="step-dot">2</span>
+          <strong>Open &amp; Click Link</strong>
+          <small id="vStepInboxSub">Inside your inbox</small>
+        </li>
+        <li class="verify-step" id="vStepOpen">
+          <span class="step-dot">3</span>
+          <strong id="vStepOpenTitle">Auto-Open Workspace</strong>
+          <small id="vStepOpenSub">Instant redirect</small>
+        </li>
+      </ol>
+
+      <div class="verify-primary-cta">
+        <a class="btn verify-gmail-btn" id="openInboxBtn" href="https://mail.google.com/mail/u/0/#inbox" target="_blank" rel="noopener noreferrer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>
+          <span id="openInboxLabel">Open Gmail Inbox</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+        </a>
+        <a class="btn btn-outline btn-sm" id="openSpamBtn" href="https://mail.google.com/mail/u/0/#spam" target="_blank" rel="noopener noreferrer">
+          Check Spam Folder
+        </a>
+      </div>
+
+      <div class="verify-live-bar" id="verifyLiveBar">
+        <span class="pending-live-dot" aria-hidden="true"></span>
+        <span id="verifyLiveText">Listening automatically — once you click the link in your email, this page moves forward on its own.</span>
+      </div>
+
+      <div id="verifyMsg" class="alert" hidden role="status"></div>
+
+      <div class="verify-secondary-actions">
+        <button class="btn btn-outline btn-sm" id="checkNowBtn" type="button">I Verified — Check Now</button>
+        <button class="btn btn-outline btn-sm" id="resendBtn" type="button">Resend Verification Link</button>
+      </div>
+
+      <p class="verify-tip">
+        Can't see the email? Wait 10–30 seconds and check <strong>Spam / Promotions</strong>. Sender: <code>Wapas Mila</code>.
+      </p>
+    </div>
+
+    <div id="verifySuccess" class="verify-state-box" hidden>
+      <div class="verify-icon-wrap is-success" aria-hidden="true">
+        <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8.5 12.5 2.5 2.5 4.8-5.2"/></svg>
+      </div>
+      <span class="pending-badge verify-badge-ok">Verified Successfully</span>
+      <h1 id="verifySuccessTitle">Email Verified!</h1>
+      <p class="pending-lead" id="verifySuccessLead">Opening your Wapas Mila Workspace automatically...</p>
+      <div class="verify-primary-cta" id="verifySuccessActions" hidden>
+        <a class="btn verify-gmail-btn" id="verifySuccessBtn" href="workspace.html">Open Workspace</a>
+      </div>
+    </div>
+
+    <div id="verifyError" class="verify-state-box" hidden>
+      <div class="verify-icon-wrap is-error" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+      </div>
+      <h1>Verification Link Expired or Invalid</h1>
+      <p class="pending-lead" id="verifyErrorText">This verification link may have already been used or expired. Request a fresh link below.</p>
+      <div class="verify-primary-cta">
+        <button class="btn verify-gmail-btn" id="errorRetryBtn" type="button">Request New Verification Link</button>
+        <a class="btn btn-outline btn-sm" href="login.html">Go to Login</a>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="verify-email.js?v=1"></script>
+</body>
+</html>
