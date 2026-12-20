@@ -4862,4 +4862,440 @@ html[lang="ur"] body.admin .admin-settings-arrow{
   }
 }
 
+/* ---------- Earn & Boost + SadaPay Payment Gate ---------- */
+.wm-earn-page{
+  padding-top:32px;
+  padding-bottom:64px;
+  display:grid;
+  gap:36px;
+}
+.wm-earn-hero{
+  display:grid;
+  grid-template-columns:minmax(0, 1.35fr) minmax(290px, .9fr);
+  gap:24px;
+  align-items:stretch;
+}
+.wm-earn-hero-copy{
+  background:linear-gradient(135deg, #f0fdf4 0%, #ffffff 55%, #ecfdf5 100%);
+  border:1px solid #bbf7d0;
+  border-radius:20px;
+  padding:28px;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  gap:12px;
+}
+.wm-earn-hero-copy h1{
+  margin:0;
+  font-size:clamp(1.65rem, 2.8vw, 2.3rem);
+  line-height:1.15;
+  color:#0f172a;
+}
+.wm-earn-hero-copy p{
+  margin:0;
+  color:#475569;
+  font-size:1rem;
+  line-height:1.55;
+}
+.wm-earn-hero-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-top:8px;
+}
+.wm-sadapay-card{
+  background:linear-gradient(155deg, #064e3b 0%, #0f766e 100%);
+  color:#ffffff;
+  border-radius:20px;
+  padding:24px;
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+  box-shadow:0 16px 36px rgba(6, 78, 59, .18);
+}
+.wm-sadapay-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.wm-sadapay-badge{
+  font-size:.75rem;
+  font-weight:700;
+  text-transform:uppercase;
+  letter-spacing:.05em;
+  background:rgba(255,255,255,.16);
+  padding:5px 10px;
+  border-radius:999px;
+}
+.wm-sadapay-brand{
+  font-size:1.1rem;
+  letter-spacing:.01em;
+}
+.wm-sadapay-number-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.22);
+  border-radius:14px;
+  padding:14px 16px;
+}
+.wm-sadapay-number-row small,
+.wm-sadapay-meta small{
+  display:block;
+  font-size:.76rem;
+  color:rgba(255,255,255,.8);
+  margin-bottom:2px;
+}
+.wm-sadapay-number{
+  font-family:"JetBrains Mono", monospace;
+  font-size:clamp(1.25rem, 2vw, 1.55rem);
+  font-weight:700;
+  letter-spacing:.04em;
+}
+.wm-sadapay-copy{
+  background:#ffffff;
+  color:#065f46;
+  border:none;
+  font-weight:700;
+}
+.wm-sadapay-copy:hover{
+  background:#ecfdf5;
+}
+.wm-sadapay-meta{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+}
+.wm-sadapay-meta strong{
+  font-size:.98rem;
+}
+.wm-sadapay-note{
+  margin:0;
+  font-size:.82rem;
+  line-height:1.45;
+  color:rgba(255,255,255,.88);
+}
+.wm-earn-section{
+  display:grid;
+  gap:18px;
+}
+.wm-earn-sec-head{
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+}
+.wm-earn-sec-head h2{
+  margin:4px 0 0;
+  font-size:clamp(1.3rem, 2vw, 1.65rem);
+  color:#0f172a;
+}
+.wm-earn-sec-head p{
+  margin:0;
+  color:#64748b;
+  max-width:480px;
+  font-size:.94rem;
+}
+.wm-earn-plan-grid,
+.wm-earn-way-grid{
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  gap:16px;
+}
+.wm-earn-plan-card,
+.wm-earn-way-card{
+  background:#ffffff;
+  border:1px solid #e2e8f0;
+  border-radius:16px;
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  box-shadow:0 4px 16px rgba(15, 23, 42, .04);
+}
+.wm-earn-plan-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.wm-earn-plan-badge{
+  font-size:.72rem;
+  font-weight:700;
+  color:#15803d;
+  background:#dcfce7;
+  padding:4px 9px;
+  border-radius:999px;
+}
+.wm-earn-plan-price{
+  font-family:"JetBrains Mono", monospace;
+  font-size:1.15rem;
+  color:#0f172a;
+}
+.wm-earn-plan-card h3,
+.wm-earn-way-card h3{
+  margin:0;
+  font-size:1.02rem;
+  color:#0f172a;
+}
+.wm-earn-plan-card p,
+.wm-earn-way-card p{
+  margin:0;
+  font-size:.9rem;
+  color:#475569;
+  line-height:1.5;
+  flex:1;
+}
+.wm-earn-plan-btn{
+  width:100%;
+  justify-content:center;
+  margin-top:6px;
+}
+.wm-earn-highlights-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:20px;
+}
+.wm-earn-highlight-col{
+  background:#ffffff;
+  border:1px solid #e2e8f0;
+  border-radius:16px;
+  padding:20px;
+  display:grid;
+  gap:12px;
+}
+.wm-earn-highlight-col h2{
+  margin:0;
+  font-size:1.15rem;
+}
+.wm-earn-list,
+.wm-earn-history-list{
+  display:grid;
+  gap:10px;
+}
+.wm-earn-item,
+.wm-earn-history-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  background:#f8fafc;
+  border:1px solid #e2e8f0;
+  border-radius:12px;
+  padding:12px 14px;
+}
+.wm-earn-item strong,
+.wm-earn-history-main strong{
+  display:block;
+  color:#0f172a;
+  font-size:.95rem;
+}
+.wm-earn-item-sub{
+  display:block;
+  color:#64748b;
+  font-size:.82rem;
+  margin-top:2px;
+}
+.wm-earn-item-note{
+  display:block;
+  color:#0f766e;
+  font-size:.82rem;
+  margin-top:4px;
+}
+.wm-earn-empty{
+  margin:0;
+  color:#64748b;
+  font-size:.9rem;
+}
+.wm-earn-chip{
+  font-size:.75rem;
+  font-weight:700;
+  padding:4px 10px;
+  border-radius:999px;
+  white-space:nowrap;
+}
+.wm-earn-chip.is-approved{ background:#dcfce7; color:#166534; }
+.wm-earn-chip.is-pending{ background:#fef3c7; color:#92400e; }
+.wm-earn-chip.is-rejected{ background:#fee2e2; color:#991b1b; }
+.wm-earn-chip.is-urgent{ background:#e0f2fe; color:#075985; }
+.wm-earn-submit-card{
+  background:#ffffff;
+  border:1px solid #cbd5e1;
+  border-radius:20px;
+  padding:26px;
+  display:grid;
+  gap:18px;
+  box-shadow:0 8px 28px rgba(15, 23, 42, .05);
+}
+.wm-earn-submit-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:16px;
+  flex-wrap:wrap;
+}
+.wm-earn-submit-head h2{
+  margin:4px 0 6px;
+}
+.wm-earn-submit-head p{
+  margin:0;
+  color:#475569;
+  font-size:.94rem;
+}
+.wm-earn-gate-pills{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.wm-earn-gate-pills span{
+  font-size:.75rem;
+  font-weight:700;
+  color:#065f46;
+  background:#ecfdf5;
+  border:1px solid #a7f3d0;
+  padding:5px 10px;
+  border-radius:999px;
+}
+.wm-earn-auth-notice{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:14px;
+  background:#f8fafc;
+  border:1px solid #cbd5e1;
+  border-radius:14px;
+  padding:16px 18px;
+}
+.wm-earn-auth-notice p{
+  margin:4px 0 0;
+  font-size:.88rem;
+  color:#475569;
+}
+.wm-earn-auth-actions{
+  display:flex;
+  gap:8px;
+}
+.wm-earn-form{
+  display:grid;
+  gap:14px;
+}
+.wm-earn-form-grid{
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  gap:14px;
+}
+.wm-earn-status{
+  padding:12px 14px;
+  border-radius:12px;
+  font-size:.92rem;
+  font-weight:600;
+  line-height:1.45;
+}
+.wm-earn-status.is-error{
+  background:#fef2f2;
+  color:#991b1b;
+  border:1px solid #fecaca;
+}
+.wm-earn-status.is-success{
+  background:#f0fdf4;
+  color:#166534;
+  border:1px solid #bbf7d0;
+}
+.wm-earn-status.is-info{
+  background:#eff6ff;
+  color:#1e40af;
+  border:1px solid #bfdbfe;
+}
+.wm-earn-preview-wrap{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  background:#f8fafc;
+  border:1px solid #cbd5e1;
+  border-radius:14px;
+  padding:12px;
+}
+.wm-earn-preview-wrap img{
+  width:96px;
+  height:96px;
+  object-fit:cover;
+  border-radius:10px;
+  border:1px solid #e2e8f0;
+  background:#ffffff;
+}
+.wm-earn-preview-meta{
+  display:grid;
+  gap:4px;
+}
+.wm-earn-preview-meta span{
+  color:#64748b;
+  font-size:.82rem;
+}
+.wm-earn-form-actions{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:12px;
+}
+/* Admin Payments Queue */
+.wm-pay-admin-body{
+  display:grid;
+  grid-template-columns:190px minmax(0, 1fr);
+  gap:16px;
+  align-items:start;
+  margin-top:12px;
+}
+.wm-pay-admin-shot{
+  display:grid;
+  gap:8px;
+}
+.wm-pay-admin-thumb{
+  width:100%;
+  max-height:220px;
+  object-fit:cover;
+  border-radius:12px;
+  border:1px solid #cbd5e1;
+  background:#f8fafc;
+}
+.wm-pay-admin-meta{
+  display:grid;
+  gap:6px;
+}
+.wm-pay-admin-line{
+  margin:0;
+  font-size:.9rem;
+  color:#1e293b;
+}
+.wm-pay-admin-note{
+  width:100%;
+  margin-top:6px;
+}
+@media(max-width:980px){
+  .wm-earn-hero,
+  .wm-earn-highlights-grid{
+    grid-template-columns:1fr;
+  }
+  .wm-earn-plan-grid,
+  .wm-earn-way-grid{
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+  }
+}
+@media(max-width:640px){
+  .wm-earn-plan-grid,
+  .wm-earn-way-grid,
+  .wm-earn-form-grid,
+  .wm-pay-admin-body{
+    grid-template-columns:1fr;
+  }
+  .wm-earn-submit-card{
+    padding:18px;
+  }
+}
+
+
 

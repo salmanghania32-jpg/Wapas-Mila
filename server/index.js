@@ -160,7 +160,14 @@ if (!emailAlertsEnabled) console.warn("INFO: Optional email alerts are disabled 
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
-app.use(express.json({ limit: "300kb" }));
+const defaultJsonParser = express.json({ limit: "300kb" });
+const paymentUploadJsonParser = express.json({ limit: "4mb" });
+app.use((req, res, next) => {
+  if (req.method === "POST" && req.path === "/api/payments/verify-and-submit") {
+    return paymentUploadJsonParser(req, res, next);
+  }
+  return defaultJsonParser(req, res, next);
+});
 function stripUnsafeKeys(value, depth = 0) {
   if (!value || typeof value !== "object" || depth > 8) return value;
   if (Array.isArray(value)) {
@@ -4656,6 +4663,713 @@ app.post("/api/ai/assist", rateLimit(25, 10 * 60 * 1000, "ai-assist"), async (re
     const message = error?.message || "Could not analyze item details right now.";
     console.error("Smart assistant error:", message);
     res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
+  }
+});
+
+// ---------- SadaPay payments, Earn & Boost, and Anti-AI Screenshot Verification Gate ----------
+const PAYMENTS_COLLECTION = "payment_requests";
+const PAYMENT_SHOTS_COLLECTION = "payment_screenshots";
+const EARN_HIGHLIGHTS_COLLECTION = "earn_highlights";
+
+const SADAPAY_DETAILS = Object.freeze({
+  method: "SadaPay",
+  number: "03017088369",
+  displayNumber: "0301 7088369",
+  accountName: "Salman Ghani",
+  lastFour: "8369"
+});
+
+const EARN_PLANS = Object.freeze([
+  {
+    id: "URGENT_24H",
+    name: "Urgent Boost Post (24 Hours)",
+    price: 150,
+    durationHours: 24,
+    kind: "URGENT",
+    badge: "Most Popular",
+    summary: "Pin your Lost, Found or Stolen post at the top of the public feed for 24 hours so nearby people see it first."
+  },
+  {
+    id: "URGENT_72H",
+    name: "Urgent Boost Post (72 Hours)",
+    price: 300,
+    durationHours: 72,
+    kind: "URGENT",
+    badge: "Best Reach",
+    summary: "Keep your urgent post highlighted for 3 full days with priority city visibility."
+  },
+  {
+    id: "SHOP_SPONSOR",
+    name: "Local Shop Sponsor / Safe Handover Point",
+    price: 2000,
+    durationHours: 24 * 30,
+    kind: "SPONSOR",
+    badge: "Monthly",
+    summary: "Feature your shop, mobile center, pharmacy or cafe as an Official Wapas Mila Safe Handover Point in your city."
+  },
+  {
+    id: "QR_TAG",
+    name: "QR Safety Tag Sticker (Pre-Order)",
+    price: 150,
+    durationHours: 0,
+    kind: "QR_TAG",
+    badge: "Pre-Order",
+    summary: "Order a waterproof QR sticker for bikes, wallets, keys or bags so honest finders can contact you safely."
+  }
+]);
+const EARN_PLAN_MAP = new Map(EARN_PLANS.map(p => [p.id, p]));
+
+const PAYMENT_AI_TOOL_PATTERNS = [
+  { regex: /\bmidjourney\b/i, kind: "AI_GENERATED", label: "Midjourney" },
+  { regex: /\bdall[\s·-]*e\b/i, kind: "AI_GENERATED", label: "DALL-E" },
+  { regex: /\bstable[\s_-]*diffusion\b/i, kind: "AI_GENERATED", label: "Stable Diffusion" },
+  { regex: /\bcomfyui\b/i, kind: "AI_GENERATED", label: "ComfyUI" },
+  { regex: /\bautomatic1111\b/i, kind: "AI_GENERATED", label: "Automatic1111" },
+  { regex: /\badobe[\s_-]*firefly\b/i, kind: "AI_GENERATED", label: "Adobe Firefly" },
+  { regex: /\bimagen\b/i, kind: "AI_GENERATED", label: "Imagen" },
+  { regex: /\bsynthid\b/i, kind: "AI_GENERATED", label: "SynthID" },
+  { regex: /\bleonardo\.?ai\b/i, kind: "AI_GENERATED", label: "Leonardo AI" },
+  { regex: /\bideogram\b/i, kind: "AI_GENERATED", label: "Ideogram" },
+  { regex: /\bai[\s_-]*generated\b/i, kind: "AI_GENERATED", label: "AI-generated marker" },
+  { regex: /\baigc\b/i, kind: "AI_GENERATED", label: "AIGC marker" },
+  { regex: /\bgemini\b.{0,40}\b(generat|imagen|synth|google ai)\b/i, kind: "AI_GENERATED", label: "Gemini generated image marker" },
+  { regex: /\bc2pa\b.{0,80}\b(trainedalgorithmicmedia|ai|generat)\b/i, kind: "AI_GENERATED", label: "C2PA AI provenance marker" },
+  { regex: /\badobe[\s_-]*photoshop\b/i, kind: "EDITED", label: "Adobe Photoshop" },
+  { regex: /\bphotopea\b/i, kind: "EDITED", label: "Photopea" },
+  { regex: /\bcanva\b/i, kind: "EDITED", label: "Canva" },
+  { regex: /\bgimp\b/i, kind: "EDITED", label: "GIMP" },
+  { regex: /\bpicsart\b/i, kind: "EDITED", label: "PicsArt" },
+  { regex: /\bpixelmator\b/i, kind: "EDITED", label: "Pixelmator" },
+  { regex: /\bsnapseed\b/i, kind: "EDITED", label: "Snapseed" },
+  { regex: /\bcoreldraw\b/i, kind: "EDITED", label: "CorelDRAW" },
+  { regex: /\bfigma\b/i, kind: "EDITED", label: "Figma" },
+  { regex: /\bfake[\s_-]*receipt\b/i, kind: "EDITED", label: "Fake receipt editor marker" }
+];
+
+function detectImageFormatFromMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { mimeType: "image/jpeg", ext: "jpg" };
+  }
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+      buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) {
+    return { mimeType: "image/png", ext: "png" };
+  }
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP") {
+    return { mimeType: "image/webp", ext: "webp" };
+  }
+  return null;
+}
+
+function extractImageMetadataStrings(buf, mimeType) {
+  const chunks = [];
+  const pushSlice = (start, end) => {
+    if (end <= start) return;
+    const raw = buf.subarray(start, Math.min(end, buf.length)).toString("latin1");
+    const printable = raw.replace(/[^\x20-\x7e]+/g, " ").trim();
+    if (printable.length >= 4) chunks.push(printable);
+  };
+
+  if (mimeType === "image/png") {
+    let offset = 8;
+    while (offset + 8 <= buf.length && chunks.length < 80) {
+      const length = buf.readUInt32BE(offset);
+      const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
+      const dataStart = offset + 8;
+      const dataEnd = dataStart + length;
+      if (dataEnd > buf.length) break;
+      if (type === "tEXt" || type === "iTXt" || type === "eXIf") {
+        pushSlice(dataStart, Math.min(dataEnd, dataStart + 32768));
+      } else if (type === "zTXt" && length > 2) {
+        try {
+          const nul = buf.indexOf(0, dataStart);
+          if (nul > dataStart && nul + 2 < dataEnd) {
+            const key = buf.subarray(dataStart, nul).toString("latin1");
+            const inflated = inflateSync(buf.subarray(nul + 2, dataEnd), { maxOutputLength: 32768 });
+            chunks.push(`${key} ${inflated.toString("latin1").replace(/[^\x20-\x7e]+/g, " ")}`);
+          }
+        } catch {
+          // Ignore malformed compressed metadata chunk.
+        }
+      }
+      if (type === "IEND") break;
+      offset = dataEnd + 4;
+    }
+  } else if (mimeType === "image/jpeg") {
+    let offset = 2;
+    while (offset + 4 <= buf.length && chunks.length < 80) {
+      if (buf[offset] !== 0xff) break;
+      const marker = buf[offset + 1];
+      if (marker === 0xda || marker === 0xd9) break;
+      if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) {
+        offset += 2;
+        continue;
+      }
+      const segLen = buf.readUInt16BE(offset + 2);
+      if (segLen < 2 || offset + 2 + segLen > buf.length) break;
+      if ((marker >= 0xe1 && marker <= 0xef) || marker === 0xfe) {
+        pushSlice(offset + 4, Math.min(offset + 2 + segLen, offset + 4 + 32768));
+      }
+      offset += 2 + segLen;
+    }
+  } else if (mimeType === "image/webp") {
+    let offset = 12;
+    while (offset + 8 <= buf.length && chunks.length < 80) {
+      const fourcc = buf.subarray(offset, offset + 4).toString("ascii");
+      const size = buf.readUInt32LE(offset + 4);
+      const dataStart = offset + 8;
+      const dataEnd = dataStart + size;
+      if (dataEnd > buf.length) break;
+      if (fourcc === "EXIF" || fourcc === "XMP ") {
+        pushSlice(dataStart, Math.min(dataEnd, dataStart + 32768));
+      }
+      offset = dataEnd + (size % 2);
+    }
+  }
+
+  // Also sample first 16KB and last 8KB for C2PA/JUMBF or generator tags appended outside standard chunks.
+  pushSlice(0, Math.min(16384, buf.length));
+  if (buf.length > 24576) pushSlice(buf.length - 8192, buf.length);
+  return chunks.join(" ").slice(0, 65536);
+}
+
+function inspectPaymentScreenshotBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8 * 1024) {
+    return { ok: false, blocked: true, verdict: "NOT_A_RECEIPT", reason: "Screenshot file is too small or corrupted. Please upload a clear payment receipt image (at least 8 KB)." };
+  }
+  if (buf.length > 2.6 * 1024 * 1024) {
+    return { ok: false, blocked: true, verdict: "INVALID_SIZE", reason: "Screenshot is too large (max 2.5 MB). Please upload the original screenshot directly." };
+  }
+  const format = detectImageFormatFromMagic(buf);
+  if (!format) {
+    return { ok: false, blocked: true, verdict: "NOT_A_RECEIPT", reason: "Only real JPG, PNG, or WebP screenshots are allowed." };
+  }
+  const metadataText = extractImageMetadataStrings(buf, format.mimeType);
+  for (const rule of PAYMENT_AI_TOOL_PATTERNS) {
+    if (rule.regex.test(metadataText)) {
+      return {
+        ok: false,
+        blocked: true,
+        verdict: rule.kind,
+        flagTool: rule.label,
+        mimeType: format.mimeType,
+        sha256: createHash("sha256").update(buf).digest("hex"),
+        reason: rule.kind === "AI_GENERATED"
+          ? `Blocked: This image appears to be AI-generated (${rule.label} signature detected). Only genuine SadaPay screenshots are accepted.`
+          : `Blocked: This screenshot shows signs of editing software (${rule.label} detected). Please upload the original unedited screenshot from your wallet app.`
+      };
+    }
+  }
+  return {
+    ok: true,
+    blocked: false,
+    mimeType: format.mimeType,
+    ext: format.ext,
+    sizeBytes: buf.length,
+    sha256: createHash("sha256").update(buf).digest("hex")
+  };
+}
+
+function parsePaymentDataUrl(dataUrl) {
+  const str = String(dataUrl || "").trim();
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(str);
+  if (!match) return null;
+  const declaredMime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const b64 = match[2].replace(/\s+/g, "");
+  if (!b64 || b64.length > 3.6 * 1024 * 1024) return null;
+  const buffer = Buffer.from(b64, "base64");
+  if (!buffer.length) return null;
+  return { declaredMime, base64: b64, buffer };
+}
+
+async function verifyScreenshotWithGemini(base64, mimeType, expected) {
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      aiChecked: false,
+      verdict: "BASIC_PASSED",
+      confidence: 0,
+      reasons: ["Automated AI visual scanner is awaiting GEMINI_API_KEY configuration. Basic file, metadata, and duplicate checks passed."],
+      detectedRecipient: "",
+      detectedNumber: "",
+      detectedAmount: 0,
+      detectedTid: ""
+    };
+  }
+
+  const prompt = [
+    "You are a strict payment receipt fraud and AI-image forensic verifier for Wapas Mila in Pakistan.",
+    "Inspect this uploaded payment screenshot carefully.",
+    `Expected recipient name: ${SADAPAY_DETAILS.accountName}`,
+    `Expected recipient wallet/account: ${SADAPAY_DETAILS.method} ${SADAPAY_DETAILS.number} (last 4 digits ${SADAPAY_DETAILS.lastFour})`,
+    `Expected minimum amount (PKR): ${expected.amount}`,
+    `User-entered Transaction ID (TID): ${expected.tid}`,
+    "Check for:",
+    "1) Signs of AI-generated image (garbled text, weird fonts, distorted icons, glossy synthetic phone mockups, wrong currency symbols, inconsistent Urdu/English glyphs, fake status bar icons).",
+    "2) Signs of photo editing or tampering (misaligned digits in amount/date/TID, mismatched font weights or background rectangles behind numbers, pasted text, cropped/blurry edited patches, Canva/Photoshop layout).",
+    "3) Whether it is genuinely a Pakistani mobile banking/wallet payment confirmation screenshot (SadaPay, EasyPaisa, JazzCash, NayaPay, Raast, or Pakistani bank app).",
+    "4) Whether the recipient name, number (if shown), amount, and Transaction ID match or conflict.",
+    "Set verdict strictly to one of: AUTHENTIC, SUSPICIOUS, AI_GENERATED, EDITED, NOT_A_RECEIPT.",
+    "Only use AUTHENTIC if it clearly looks like a genuine, unedited Pakistani payment receipt with no AI or tampering signs and no conflicting amount/recipient.",
+    "Be conservative: if unsure or visually tampered, choose SUSPICIOUS or EDITED."
+  ].join("\n");
+
+  const schema = {
+    type: "object",
+    properties: {
+      verdict: {
+        type: "string",
+        enum: ["AUTHENTIC", "SUSPICIOUS", "AI_GENERATED", "EDITED", "NOT_A_RECEIPT"]
+      },
+      confidence: { type: "number" },
+      reasons: {
+        type: "array",
+        items: { type: "string" }
+      },
+      detectedRecipient: { type: "string" },
+      detectedNumber: { type: "string" },
+      detectedAmount: { type: "number" },
+      detectedTid: { type: "string" }
+    },
+    required: ["verdict", "confidence", "reasons"]
+  };
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      input: [
+        { type: "image", mime_type: mimeType, data: base64 },
+        { type: "text", text: prompt }
+      ],
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema
+      },
+      store: false
+    });
+    const raw = String(interaction?.output_text || "").trim();
+    const parsed = JSON.parse(raw);
+    const allowedVerdicts = new Set(["AUTHENTIC", "SUSPICIOUS", "AI_GENERATED", "EDITED", "NOT_A_RECEIPT"]);
+    const verdict = allowedVerdicts.has(parsed?.verdict) ? parsed.verdict : "SUSPICIOUS";
+    const confidence = Math.max(0, Math.min(1, Number(parsed?.confidence) || 0));
+    const reasons = Array.isArray(parsed?.reasons)
+      ? parsed.reasons.slice(0, 4).map(r => String(r || "").slice(0, 180)).filter(Boolean)
+      : [];
+    return {
+      aiChecked: true,
+      verdict,
+      confidence,
+      reasons,
+      detectedRecipient: String(parsed?.detectedRecipient || "").slice(0, 100),
+      detectedNumber: String(parsed?.detectedNumber || "").slice(0, 40),
+      detectedAmount: Number.isFinite(Number(parsed?.detectedAmount)) ? Math.max(0, Math.round(Number(parsed.detectedAmount))) : 0,
+      detectedTid: String(parsed?.detectedTid || "").slice(0, 64)
+    };
+  } catch (err) {
+    console.warn("Gemini screenshot check error:", err?.message || err);
+    return {
+      aiChecked: false,
+      verdict: "BASIC_PASSED",
+      confidence: 0,
+      reasons: ["AI visual verifier could not respond right now; basic file, metadata, and duplicate checks passed. Admin will verify directly in SadaPay."],
+      detectedRecipient: "",
+      detectedNumber: "",
+      detectedAmount: 0,
+      detectedTid: ""
+    };
+  }
+}
+
+function normalizeTid(raw) {
+  return String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 40);
+}
+
+app.get("/api/public/earn-highlights", async (_req, res) => {
+  try {
+    const nowMs = Date.now();
+    let sponsors = [];
+    let urgentPosts = [];
+    try {
+      const snap = await adminDb.collection(EARN_HIGHLIGHTS_COLLECTION)
+        .where("active", "==", true)
+        .limit(60)
+        .get();
+      const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      sponsors = rows
+        .filter(r => r.kind === "SPONSOR" && (!r.expiresAtMs || r.expiresAtMs > nowMs))
+        .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt))
+        .slice(0, 20)
+        .map(r => ({
+          id: r.id,
+          shopName: String(r.shopName || "").slice(0, 80),
+          city: String(r.city || "").slice(0, 60),
+          notes: String(r.notes || "").slice(0, 160),
+          expiresAtMs: Number(r.expiresAtMs) || 0
+        }));
+      urgentPosts = rows
+        .filter(r => r.kind === "URGENT" && (!r.expiresAtMs || r.expiresAtMs > nowMs))
+        .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt))
+        .slice(0, 12)
+        .map(r => ({
+          id: r.id,
+          postId: String(r.postId || "").slice(0, 80),
+          title: String(r.title || r.notes || "Urgent Boosted Post").slice(0, 100),
+          city: String(r.city || "").slice(0, 60),
+          expiresAtMs: Number(r.expiresAtMs) || 0
+        }));
+    } catch {
+      sponsors = [];
+      urgentPosts = [];
+    }
+    res.setHeader("Cache-Control", "public, max-age=30");
+    res.json({
+      ok: true,
+      paymentDetails: SADAPAY_DETAILS,
+      plans: EARN_PLANS,
+      sponsors,
+      urgentPosts
+    });
+  } catch (e) {
+    console.error("earn-highlights error:", e);
+    res.status(500).json({ error: "Could not load earning & boost details." });
+  }
+});
+
+app.get("/api/payments/my", requireSignedIn, async (req, res) => {
+  try {
+    const snap = await adminDb.collection(PAYMENTS_COLLECTION)
+      .where("uid", "==", req.authUser.uid)
+      .limit(30)
+      .get();
+    const items = snap.docs
+      .map(d => {
+        const m = d.data();
+        return {
+          id: d.id,
+          planId: m.planId,
+          planName: m.planName,
+          amount: Number(m.amount) || 0,
+          tid: m.tid,
+          status: m.status,
+          city: m.city || "",
+          shopName: m.shopName || "",
+          postId: m.postId || "",
+          verificationVerdict: m.verificationVerdict || "BASIC_PASSED",
+          aiChecked: Boolean(m.aiChecked),
+          adminNote: m.adminNote || "",
+          createdAt: toMs(m.createdAt),
+          reviewedAt: toMs(m.reviewedAt)
+        };
+      })
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ ok: true, requests: items });
+  } catch (e) {
+    console.error("payments/my error:", e);
+    res.status(500).json({ error: "Could not load your payment history." });
+  }
+});
+
+app.post("/api/payments/verify-and-submit", rateLimit(10, 15 * 60 * 1000, "payment-submit"), requireSignedIn, async (req, res) => {
+  try {
+    const planId = String(req.body?.planId || "").trim().toUpperCase();
+    const plan = EARN_PLAN_MAP.get(planId);
+    if (!plan) {
+      return res.status(400).json({ error: "Please select a valid Boost, Sponsor, or QR Tag plan." });
+    }
+
+    const amount = Math.round(Number(req.body?.amount));
+    if (!Number.isFinite(amount) || amount < plan.price || amount > 500000) {
+      return res.status(400).json({ error: `Minimum payment for ${plan.name} is Rs. ${plan.price}.` });
+    }
+
+    const tid = normalizeTid(req.body?.tid);
+    if (tid.length < 5) {
+      return res.status(400).json({ error: "Please enter a valid SadaPay Transaction ID / Reference (at least 5 characters)." });
+    }
+
+    const city = cleanText(req.body?.city, 2, 60) || "";
+    const shopName = cleanText(req.body?.shopName, 0, 80) || "";
+    const postId = cleanText(req.body?.postId, 0, 100) || "";
+    const notes = cleanText(req.body?.notes, 0, 300) || "";
+    if (plan.kind === "SPONSOR" && shopName.length < 2) {
+      return res.status(400).json({ error: "Please enter your Shop or Safe Handover Point name." });
+    }
+    if (plan.kind === "URGENT" && !postId && notes.length < 4) {
+      return res.status(400).json({ error: "Please add your Post ID or item title so Admin knows which post to boost." });
+    }
+
+    const parsedShot = parsePaymentDataUrl(req.body?.screenshotDataUrl);
+    if (!parsedShot) {
+      return res.status(400).json({ error: "Please attach a valid JPG, PNG, or WebP payment screenshot (max 2.5 MB)." });
+    }
+
+    // 1. Magic-byte, size, and EXIF/XMP/PNG AI & photo-editor metadata inspection.
+    const metaCheck = inspectPaymentScreenshotBuffer(parsedShot.buffer);
+    if (!metaCheck.ok || metaCheck.blocked) {
+      return res.status(422).json({
+        ok: false,
+        blocked: true,
+        verdict: metaCheck.verdict,
+        error: metaCheck.reason
+      });
+    }
+
+    // 2. Duplicate Transaction ID (TID) and duplicate image hash checks.
+    const [tidDupSnap, hashDupSnap] = await Promise.all([
+      adminDb.collection(PAYMENTS_COLLECTION).where("tid", "==", tid).limit(1).get(),
+      adminDb.collection(PAYMENTS_COLLECTION).where("imageSha256", "==", metaCheck.sha256).limit(1).get()
+    ]);
+    if (!tidDupSnap.empty) {
+      return res.status(409).json({
+        ok: false,
+        blocked: true,
+        verdict: "DUPLICATE_TID",
+        error: "Blocked: This Transaction ID (TID) has already been submitted before."
+      });
+    }
+    if (!hashDupSnap.empty) {
+      return res.status(409).json({
+        ok: false,
+        blocked: true,
+        verdict: "DUPLICATE_SCREENSHOT",
+        error: "Blocked: This exact screenshot has already been uploaded before."
+      });
+    }
+
+    // 3. Server-side Gemini Vision forensic verification (runs automatically when GEMINI_API_KEY is configured).
+    const aiCheck = await verifyScreenshotWithGemini(parsedShot.base64, metaCheck.mimeType, {
+      amount: plan.price,
+      tid
+    });
+
+    if (aiCheck.aiChecked) {
+      if (aiCheck.verdict !== "AUTHENTIC") {
+        const verdictMessages = {
+          AI_GENERATED: "Blocked: Our screenshot checker detected signs that this image may be AI-generated. It was NOT sent to Admin.",
+          EDITED: "Blocked: Our screenshot checker detected signs of editing or tampering on this receipt. It was NOT sent to Admin.",
+          NOT_A_RECEIPT: "Blocked: The uploaded image does not look like a genuine SadaPay or Pakistani wallet payment receipt. It was NOT sent to Admin.",
+          SUSPICIOUS: "Blocked: This screenshot could not pass authenticity checks. Please upload a clear, original unedited SadaPay screenshot."
+        };
+        const detail = aiCheck.reasons.length ? ` (${aiCheck.reasons[0]})` : "";
+        return res.status(422).json({
+          ok: false,
+          blocked: true,
+          verdict: aiCheck.verdict,
+          reasons: aiCheck.reasons,
+          error: `${verdictMessages[aiCheck.verdict] || verdictMessages.SUSPICIOUS}${detail}`
+        });
+      }
+
+      if (aiCheck.detectedAmount > 0 && aiCheck.detectedAmount < plan.price) {
+        return res.status(422).json({
+          ok: false,
+          blocked: true,
+          verdict: "AMOUNT_MISMATCH",
+          error: `Blocked: Screenshot shows Rs. ${aiCheck.detectedAmount}, which is less than Rs. ${plan.price} required for ${plan.name}.`
+        });
+      }
+
+      const detectedDigits = String(aiCheck.detectedNumber || "").replace(/\D/g, "");
+      if (detectedDigits.length >= 4 && !detectedDigits.endsWith(SADAPAY_DETAILS.lastFour)) {
+        return res.status(422).json({
+          ok: false,
+          blocked: true,
+          verdict: "WRONG_RECIPIENT",
+          error: `Blocked: Screenshot recipient number does not match SadaPay ${SADAPAY_DETAILS.displayNumber} (${SADAPAY_DETAILS.accountName}).`
+        });
+      }
+    }
+
+    // 4. Passed all active checks — save screenshot privately and enqueue for Admin approval.
+    const requestId = `pay_${randomBytes(10).toString("hex")}`;
+    const now = Timestamp.now();
+    await adminDb.doc(`${PAYMENT_SHOTS_COLLECTION}/${requestId}`).set({
+      uid: req.authUser.uid,
+      mimeType: metaCheck.mimeType,
+      base64: parsedShot.base64,
+      sizeBytes: metaCheck.sizeBytes,
+      sha256: metaCheck.sha256,
+      createdAt: now
+    });
+
+    const record = {
+      uid: req.authUser.uid,
+      userName: String(req.authUser.displayName || "").slice(0, 100),
+      userEmail: String(req.authUser.email || "").slice(0, 254),
+      planId: plan.id,
+      planName: plan.name,
+      planKind: plan.kind,
+      durationHours: plan.durationHours,
+      amount,
+      expectedAmount: plan.price,
+      tid,
+      city,
+      shopName,
+      postId,
+      notes,
+      imageSha256: metaCheck.sha256,
+      imageMimeType: metaCheck.mimeType,
+      imageSizeBytes: metaCheck.sizeBytes,
+      aiChecked: aiCheck.aiChecked,
+      verificationVerdict: aiCheck.verdict,
+      verificationConfidence: aiCheck.confidence,
+      verificationReasons: aiCheck.reasons,
+      detectedRecipient: aiCheck.detectedRecipient,
+      detectedNumber: aiCheck.detectedNumber,
+      detectedAmount: aiCheck.detectedAmount,
+      detectedTid: aiCheck.detectedTid,
+      status: "PENDING_ADMIN",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now
+    };
+    await adminDb.doc(`${PAYMENTS_COLLECTION}/${requestId}`).set(record);
+
+    res.status(201).json({
+      ok: true,
+      requestId,
+      status: "PENDING_ADMIN",
+      aiChecked: aiCheck.aiChecked,
+      verificationVerdict: aiCheck.verdict,
+      verificationReasons: aiCheck.reasons,
+      message: aiCheck.aiChecked
+        ? "Screenshot passed AI authenticity checks and was sent to Admin for final SadaPay confirmation."
+        : "Screenshot passed file, metadata, and duplicate checks and was sent to Admin for SadaPay verification."
+    });
+  } catch (e) {
+    console.error("verify-and-submit error:", e);
+    res.status(500).json({ error: "Could not verify or submit your payment screenshot right now." });
+  }
+});
+
+app.get("/api/admin/payment-requests", requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb.collection(PAYMENTS_COLLECTION).limit(100).get();
+    const requests = snap.docs
+      .map(d => {
+        const m = d.data();
+        return {
+          id: d.id,
+          uid: m.uid,
+          userName: m.userName || "",
+          userEmail: m.userEmail || "",
+          planId: m.planId,
+          planName: m.planName,
+          planKind: m.planKind || "URGENT",
+          amount: Number(m.amount) || 0,
+          expectedAmount: Number(m.expectedAmount) || 0,
+          tid: m.tid,
+          city: m.city || "",
+          shopName: m.shopName || "",
+          postId: m.postId || "",
+          notes: m.notes || "",
+          imageMimeType: m.imageMimeType || "image/jpeg",
+          imageSizeBytes: Number(m.imageSizeBytes) || 0,
+          aiChecked: Boolean(m.aiChecked),
+          verificationVerdict: m.verificationVerdict || "BASIC_PASSED",
+          verificationConfidence: Number(m.verificationConfidence) || 0,
+          verificationReasons: Array.isArray(m.verificationReasons) ? m.verificationReasons : [],
+          detectedRecipient: m.detectedRecipient || "",
+          detectedNumber: m.detectedNumber || "",
+          detectedAmount: Number(m.detectedAmount) || 0,
+          detectedTid: m.detectedTid || "",
+          status: m.status || "PENDING_ADMIN",
+          adminNote: m.adminNote || "",
+          createdAt: toMs(m.createdAt),
+          reviewedAt: toMs(m.reviewedAt)
+        };
+      })
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ ok: true, paymentDetails: SADAPAY_DETAILS, requests });
+  } catch (e) {
+    console.error("admin payment-requests error:", e);
+    res.status(500).json({ error: "Could not load payment requests." });
+  }
+});
+
+app.get("/api/admin/payment-requests/:id/screenshot", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid payment id." });
+    const snap = await adminDb.doc(`${PAYMENT_SHOTS_COLLECTION}/${id}`).get();
+    if (!snap.exists) return res.status(404).json({ error: "Screenshot not found." });
+    const shot = snap.data();
+    const mime = ["image/jpeg", "image/png", "image/webp"].includes(shot.mimeType) ? shot.mimeType : "image/jpeg";
+    const buf = Buffer.from(String(shot.base64 || ""), "base64");
+    res.setHeader("Content-Type", mime);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(buf);
+  } catch (e) {
+    console.error("admin payment screenshot error:", e);
+    res.status(500).json({ error: "Could not load screenshot." });
+  }
+});
+
+app.post("/api/admin/payment-requests/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid payment id." });
+    if (action !== "approve" && action !== "reject") {
+      return res.status(400).json({ error: "Invalid action." });
+    }
+    const ref = adminDb.doc(`${PAYMENTS_COLLECTION}/${id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Payment request not found." });
+    const reqData = snap.data();
+    const now = Timestamp.now();
+    const adminNote = cleanText(req.body?.note, 0, 300) || "";
+    const nextStatus = action === "approve" ? "APPROVED" : "REJECTED";
+
+    await ref.update({
+      status: nextStatus,
+      adminNote,
+      reviewedBy: req.admin.uid,
+      reviewedAt: now,
+      updatedAt: now
+    });
+
+    if (action === "approve" && (reqData.planKind === "SPONSOR" || reqData.planKind === "URGENT")) {
+      const durationHours = Math.max(1, Number(reqData.durationHours) || 24);
+      const expiresAtMs = Date.now() + durationHours * 3600_000;
+      await adminDb.doc(`${EARN_HIGHLIGHTS_COLLECTION}/${id}`).set({
+        active: true,
+        kind: reqData.planKind,
+        planId: reqData.planId,
+        uid: reqData.uid,
+        shopName: reqData.shopName || "",
+        postId: reqData.postId || "",
+        title: reqData.planKind === "SPONSOR" ? (reqData.shopName || "Safe Handover Point") : (reqData.notes || reqData.postId || "Urgent Boosted Post"),
+        city: reqData.city || "",
+        notes: reqData.notes || "",
+        expiresAtMs,
+        createdAt: now
+      });
+    } else if (action === "reject") {
+      await adminDb.doc(`${EARN_HIGHLIGHTS_COLLECTION}/${id}`).delete().catch(() => {});
+    }
+
+    if (reqData.uid) {
+      await adminDb.collection("notifications").add({
+        uid: reqData.uid,
+        type: "PAYMENT_STATUS",
+        title: action === "approve" ? `Payment Approved: ${reqData.planName}` : `Payment Rejected: ${reqData.planName}`,
+        message: action === "approve"
+          ? `Your SadaPay payment (TID: ${reqData.tid}) was confirmed by Admin and activated.${adminNote ? ` Note: ${adminNote}` : ""}`
+          : `Your SadaPay payment request (TID: ${reqData.tid}) could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`,
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    }
+
+    await writeLog(req.admin, `PAYMENT_${nextStatus}`, "payment_request", id, `${reqData.planId} Rs.${reqData.amount} TID:${reqData.tid}`);
+    res.json({ ok: true, status: nextStatus, adminNote });
+  } catch (e) {
+    console.error("admin payment action error:", e);
+    res.status(500).json({ error: "Could not update payment request." });
   }
 });
 

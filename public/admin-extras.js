@@ -986,9 +986,201 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
   }
   $("#reconcileBtn")?.addEventListener("click", reconcile);
 
+  // ----- SadaPay payments queue -----
+  let paymentsCache = [];
+  let paymentsFiltersWired = false;
+  const paymentThumbUrls = new Map();
+
+  function updatePaymentsSummary(items) {
+    const stats = $("#paymentsStats");
+    const badge = $("#paymentsTabBadge");
+    const pending = items.filter(x => x.status === "PENDING_ADMIN").length;
+    const approved = items.filter(x => x.status === "APPROVED").length;
+    const approvedAmount = items.filter(x => x.status === "APPROVED").reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    if (badge) {
+      badge.hidden = pending === 0;
+      badge.textContent = String(pending);
+    }
+    if (stats) {
+      stats.replaceChildren(
+        h("div", { class: "admin-contact-stat" }, h("strong", {}, String(pending)), h("span", {}, "Pending Review")),
+        h("div", { class: "admin-contact-stat" }, h("strong", {}, String(approved)), h("span", {}, "Approved")),
+        h("div", { class: "admin-contact-stat" }, h("strong", {}, `Rs. ${approvedAmount}`), h("span", {}, "Confirmed Revenue")),
+        h("div", { class: "admin-contact-stat" }, h("strong", {}, String(items.length)), h("span", {}, "Total Requests"))
+      );
+    }
+  }
+
+  async function loadPaymentScreenshotBlob(id, imgEl, fallbackEl) {
+    if (paymentThumbUrls.has(id)) {
+      imgEl.src = paymentThumbUrls.get(id);
+      imgEl.hidden = false;
+      if (fallbackEl) fallbackEl.hidden = true;
+      return;
+    }
+    try {
+      const token = await getToken();
+      const res = await fetch(`${apiBase}/api/admin/payment-requests/${encodeURIComponent(id)}/screenshot`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error("Missing");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      paymentThumbUrls.set(id, url);
+      imgEl.src = url;
+      imgEl.hidden = false;
+      if (fallbackEl) fallbackEl.hidden = true;
+    } catch {
+      if (fallbackEl) {
+        fallbackEl.textContent = "Preview unavailable";
+        fallbackEl.hidden = false;
+      }
+    }
+  }
+
+  function renderPayments() {
+    const list = $("#adminPaymentsList");
+    if (!list) return;
+    const statusFilter = $("#paymentsStatusFilter")?.value ?? "PENDING_ADMIN";
+    const q = String($("#paymentsSearchInput")?.value || "").trim().toLowerCase();
+    const filtered = paymentsCache.filter(item => {
+      if (statusFilter && item.status !== statusFilter) return false;
+      if (!q) return true;
+      const hay = [item.tid, item.userName, item.userEmail, item.shopName, item.city, item.planName, item.postId, item.notes]
+        .join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (!filtered.length) {
+      list.replaceChildren(h("p", { class: "empty" }, "No SadaPay payment requests match this filter."));
+      return;
+    }
+
+    list.replaceChildren(...filtered.map(item => {
+      const imgEl = h("img", { class: "wm-pay-admin-thumb", alt: `Payment screenshot ${item.tid}`, hidden: true });
+      const fallbackEl = h("span", { class: "hint" }, "Loading screenshot...");
+      const viewBtn = h("button", { class: "btn btn-outline btn-sm", type: "button" }, "Open Full Image");
+      viewBtn.addEventListener("click", async () => {
+        if (!paymentThumbUrls.has(item.id)) await loadPaymentScreenshotBlob(item.id, imgEl, fallbackEl);
+        const url = paymentThumbUrls.get(item.id);
+        if (url) {
+          const dlg = h("dialog", { class: "chat-review-dialog wm-pay-preview-dlg" },
+            h("h3", { style: "margin-top:0" }, `${item.planName} · TID ${item.tid}`),
+            h("img", { src: url, alt: `Receipt ${item.tid}`, style: "max-width:100%;max-height:72vh;border-radius:12px;display:block;margin:10px auto" }),
+            h("div", { style: "display:flex;justify-content:flex-end;margin-top:12px" },
+              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => { e.target.closest("dialog")?.close(); e.target.closest("dialog")?.remove(); } }, "Close")
+            )
+          );
+          document.body.appendChild(dlg);
+          dlg.showModal();
+        }
+      });
+      loadPaymentScreenshotBlob(item.id, imgEl, fallbackEl);
+
+      const noteInput = h("input", {
+        type: "text",
+        maxlength: "250",
+        placeholder: "Optional admin note / rejection reason...",
+        value: item.adminNote || "",
+        class: "wm-pay-admin-note"
+      });
+      const approveBtn = h("button", { class: "btn btn-sm", type: "button" }, "Approve & Activate");
+      const rejectBtn = h("button", { class: "btn btn-sm btn-warn", type: "button" }, "Reject");
+
+      const handleAction = async (action, btn) => {
+        const restore = setBusy(btn, action === "approve" ? "Approving..." : "Rejecting...");
+        try {
+          const res = await api(`/payment-requests/${encodeURIComponent(item.id)}/${action}`, "POST", {
+            note: noteInput.value.trim()
+          });
+          item.status = res.status;
+          item.adminNote = noteInput.value.trim();
+          updatePaymentsSummary(paymentsCache);
+          renderPayments();
+          toast(action === "approve" ? "Payment approved & activated." : "Payment rejected.");
+        } catch (err) {
+          toast(err.message, true);
+          restore();
+        }
+      };
+      approveBtn.addEventListener("click", () => handleAction("approve", approveBtn));
+      rejectBtn.addEventListener("click", () => handleAction("reject", rejectBtn));
+
+      const statusBadgeClass = item.status === "APPROVED" ? "badge-approved" : item.status === "REJECTED" ? "badge-rejected" : "badge-pending";
+      const verdictLabel = item.aiChecked
+        ? `AI Check: ${item.verificationVerdict} (${Math.round((item.verificationConfidence || 0) * 100)}%)`
+        : "Basic Check Passed (Add GEMINI_API_KEY for AI scan)";
+
+      const detailsList = [
+        `Plan: ${item.planName} (Expected Rs. ${item.expectedAmount})`,
+        `TID: ${item.tid}`,
+        item.city ? `City: ${item.city}` : "",
+        item.shopName ? `Shop: ${item.shopName}` : "",
+        item.postId ? `Post ID: ${item.postId}` : "",
+        item.notes ? `Details: ${item.notes}` : "",
+        item.detectedRecipient ? `Detected Recipient: ${item.detectedRecipient}` : "",
+        item.detectedAmount ? `Detected Amount: Rs. ${item.detectedAmount}` : ""
+      ].filter(Boolean);
+
+      return h("article", { class: "admin-contact-card wm-pay-admin-card" },
+        h("div", { class: "admin-contact-top" },
+          h("div", {},
+            h("strong", {}, `${item.userName || "Member"} · Rs. ${item.amount}`),
+            h("div", { class: "hint" }, `${item.userEmail || item.uid} · ${when(item.createdAt)}`)
+          ),
+          h("div", { class: "admin-contact-badges" },
+            h("span", { class: "badge badge-approved" }, verdictLabel),
+            h("span", { class: `badge ${statusBadgeClass}` }, item.status)
+          )
+        ),
+        h("div", { class: "wm-pay-admin-body" },
+          h("div", { class: "wm-pay-admin-shot" }, imgEl, fallbackEl, viewBtn),
+          h("div", { class: "wm-pay-admin-meta" },
+            ...detailsList.map(line => h("p", { class: "wm-pay-admin-line" }, line)),
+            Array.isArray(item.verificationReasons) && item.verificationReasons.length
+              ? h("p", { class: "hint" }, `Check note: ${item.verificationReasons.join(" · ")}`)
+              : null,
+            noteInput,
+            h("div", { class: "admin-contact-actions" },
+              item.status !== "APPROVED" ? approveBtn : null,
+              item.status !== "REJECTED" ? rejectBtn : null
+            )
+          )
+        )
+      );
+    }));
+  }
+
+  function wirePaymentsFilters() {
+    if (paymentsFiltersWired) return;
+    paymentsFiltersWired = true;
+    $("#paymentsStatusFilter")?.addEventListener("change", renderPayments);
+    $("#paymentsSearchInput")?.addEventListener("input", renderPayments);
+    $("#paymentsReloadBtn")?.addEventListener("click", async () => {
+      const btn = $("#paymentsReloadBtn");
+      const restore = setBusy(btn, "Refreshing...");
+      try {
+        await loadPayments();
+        toast("Payments refreshed.");
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        restore();
+      }
+    });
+  }
+
+  async function loadPayments() {
+    wirePaymentsFilters();
+    const data = await api("/payment-requests");
+    paymentsCache = Array.isArray(data.requests) ? data.requests : [];
+    updatePaymentsSummary(paymentsCache);
+    renderPayments();
+  }
+
   const loadAll = () => Promise.all([
-    loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages(), loadCommunityMessages()
+    loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages(), loadCommunityMessages(), loadPayments()
   ].map(p => p.catch(e => toast(e.message, true))));
-  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages, loadCommunityMessages };
+  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages, loadCommunityMessages, loadPayments };
 }
 

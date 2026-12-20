@@ -19,8 +19,8 @@
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="modulepreload" href="/admin.js?v=25">
 <link rel="modulepreload" href="/firebase-config.js">
-<link rel="modulepreload" href="/admin-extras.js?v=6">
-<link rel="stylesheet" href="/style.css?v=43">
+<link rel="modulepreload" href="/admin-extras.js?v=8">
+<link rel="stylesheet" href="/style.css?v=46">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -182,6 +182,11 @@
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
       <span class="admin-tab-label">Reports</span>
       <span class="admin-tab-count" id="reportsTabBadge" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="payments" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+      <span class="admin-tab-label">SadaPay Payments</span>
+      <span class="admin-tab-count" id="paymentsTabBadge" hidden>0</span>
     </button>
 
     <div class="admin-nav-group">More</div>
@@ -524,6 +529,28 @@
         <input id="communitySearchInput" type="search" placeholder="Search member name, email, city or feedback...">
       </div>
       <div id="communityMessagesList" class="admin-contact-list"></div>
+    </section>
+
+    <!-- 12c. SadaPay Payments & Boost Requests -->
+    <section id="tab-payments" hidden>
+      <div class="admin-contact-head">
+        <div>
+          <h2>SadaPay Payments &amp; Boost Queue</h2>
+          <p class="hint">Account: <strong>SadaPay 0301 7088369 (Salman Ghani)</strong>. Only screenshots that passed anti-AI, metadata, and duplicate TID checks appear here. Always confirm the TID in your SadaPay app before approving.</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="paymentsReloadBtn" type="button">Refresh Payments</button>
+      </div>
+      <div class="admin-contact-stats" id="paymentsStats"></div>
+      <div class="toolbar">
+        <select id="paymentsStatusFilter" aria-label="Filter payments by status">
+          <option value="PENDING_ADMIN">Pending Review</option>
+          <option value="">All Requests</option>
+          <option value="APPROVED">Approved</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+        <input id="paymentsSearchInput" type="search" placeholder="Search TID, member name, email, shop or city...">
+      </div>
+      <div id="adminPaymentsList" class="admin-contact-list"></div>
     </section>
 
     <!-- 13. Notifications -->

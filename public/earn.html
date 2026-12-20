@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Earn with Wapas Mila and boost urgent Lost & Found posts, sponsor Safe Handover Points, or pre-order QR Safety Tags via SadaPay with instant AI screenshot screening.">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="144x144" href="/assets/icon-144.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="shortcut icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=46">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15803D">
+<title>Earn &amp; Boost — Wapas Mila</title>
+</head>
+<body data-page="earn">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav">
+  <a class="brand" href="index.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a>
+  <button class="btn btn-install btn-sm install-top" data-install-app type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button>
+  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
+  <nav id="navLinks" class="nav-links" aria-label="Main navigation">
+    <a href="index.html">Home</a>
+    <a href="about.html">About</a>
+    <a href="lost-found.html">Lost &amp; Found</a>
+    <a href="heroes.html">Heroes</a>
+    <a href="earn.html" aria-current="page">Earn &amp; Boost</a>
+    <a href="community.html">Community</a>
+    <a class="btn btn-outline btn-sm" href="login.html">Login</a>
+    <a class="btn btn-sm" href="signup.html">Sign up</a>
+  </nav>
+</header>
+
+<main class="section-shell wm-earn-page">
+  <section class="wm-earn-hero">
+    <div class="wm-earn-hero-copy">
+      <span class="wm-comm-kicker">Community Growth &amp; Boost</span>
+      <h1>Earn with Wapas Mila &amp; Boost Urgent Posts</h1>
+      <p>Keep Wapas Mila free for everyone across Pakistan while giving members optional ways to recover items faster, partner as Safe Handover Points, and earn honest community rewards.</p>
+      <div class="wm-earn-hero-actions">
+        <a class="btn" href="#submitPayment">Boost or Sponsor Now</a>
+        <a class="btn btn-outline" href="#howToEarn">How Members Earn</a>
+      </div>
+    </div>
+
+    <aside class="wm-sadapay-card" aria-label="Official SadaPay Account Details">
+      <div class="wm-sadapay-head">
+        <span class="wm-sadapay-badge">Official Payment Account</span>
+        <strong class="wm-sadapay-brand">SadaPay</strong>
+      </div>
+      <div class="wm-sadapay-number-row">
+        <div>
+          <small>SadaPay Number</small>
+          <div class="wm-sadapay-number" id="sadapayNumberText">0301 7088369</div>
+        </div>
+        <button class="btn btn-sm wm-sadapay-copy" id="copySadapayBtn" type="button">Copy</button>
+      </div>
+      <div class="wm-sadapay-meta">
+        <div>
+          <small>Account Title</small>
+          <strong id="sadapayNameText">Salman Ghani</strong>
+        </div>
+        <div>
+          <small>Accepted Transfer</small>
+          <strong>SadaPay / Raast / Bank</strong>
+        </div>
+      </div>
+      <p class="wm-sadapay-note">Every uploaded receipt is checked automatically for AI-generation, editing tools, and duplicate IDs before reaching Admin review.</p>
+    </aside>
+  </section>
+
+  <section class="wm-earn-section" id="boostPlans" aria-labelledby="boostPlansTitle">
+    <div class="wm-earn-sec-head">
+      <div>
+        <span class="wm-comm-kicker">Optional Services</span>
+        <h2 id="boostPlansTitle">Boost, Sponsor &amp; QR Safety Plans</h2>
+      </div>
+      <p>Core Lost &amp; Found posting always stays 100% free. Choose a plan only when you want extra reach or business visibility.</p>
+    </div>
+    <div id="earnPlanGrid" class="wm-earn-plan-grid"></div>
+  </section>
+
+  <section class="wm-earn-section wm-earn-how" id="howToEarn" aria-labelledby="howToEarnTitle">
+    <div class="wm-earn-sec-head">
+      <div>
+        <span class="wm-comm-kicker">For Honest Members</span>
+        <h2 id="howToEarnTitle">4 Simple Ways Members Earn &amp; Save</h2>
+      </div>
+      <p>Zero investment needed for members — earn respect, recognition, and optional thank-you rewards from the community.</p>
+    </div>
+    <div class="wm-earn-way-grid">
+      <article class="wm-earn-way-card">
+        <h3>1. Finder Thank-You Reward (Inam)</h3>
+        <p>Owners can optionally offer a voluntary thank-you reward when posting lost valuables. Handovers happen safely in person with zero commission taken by Wapas Mila.</p>
+      </article>
+      <article class="wm-earn-way-card">
+        <h3>2. Community Hero Recognition</h3>
+        <p>Every verified item return adds to your public Hero Wall profile, certificate, and monthly top-helper spotlight across your city and campus.</p>
+      </article>
+      <article class="wm-earn-way-card">
+        <h3>3. Safe Handover Partner Shop</h3>
+        <p>Local shops, mobile centers, and pharmacies can register as Official Safe Handover Points to attract genuine daily foot traffic and community trust.</p>
+      </article>
+      <article class="wm-earn-way-card">
+        <h3>4. City Ambassadors &amp; Referrals</h3>
+        <p>Invite universities, hostels, and local markets to join Wapas Mila. Active volunteers qualify for featured boosts and partner recognition bonuses.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="wm-earn-section wm-earn-highlights-wrap" aria-labelledby="highlightsTitle">
+    <div class="wm-earn-highlights-grid">
+      <div class="wm-earn-highlight-col">
+        <h2 id="highlightsTitle">Active Safe Handover Sponsors</h2>
+        <div id="earnSponsorsList" class="wm-earn-list"></div>
+      </div>
+      <div class="wm-earn-highlight-col">
+        <h2>Urgent Boosted Posts</h2>
+        <div id="earnUrgentList" class="wm-earn-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wm-earn-section" id="submitPayment" aria-labelledby="submitPaymentTitle">
+    <div class="wm-earn-submit-card">
+      <div class="wm-earn-submit-head">
+        <div>
+          <span class="wm-comm-kicker">Protected Upload Gate</span>
+          <h2 id="submitPaymentTitle">Submit SadaPay Payment Screenshot</h2>
+          <p>First send payment to <strong>SadaPay 0301 7088369 (Salman Ghani)</strong>, then upload the <strong>original, unedited screenshot</strong> below.</p>
+        </div>
+        <div class="wm-earn-gate-pills">
+          <span>AI / Edit Blocker</span>
+          <span>Duplicate TID Check</span>
+          <span>Admin Confirmation</span>
+        </div>
+      </div>
+
+      <div id="earnAuthNotice" class="wm-earn-auth-notice" hidden>
+        <div>
+          <strong>Sign in required to submit payment proof</strong>
+          <p>Log in to your Wapas Mila account so Admin can link your Boost, Sponsor badge, or QR Tag directly to you.</p>
+        </div>
+        <div class="wm-earn-auth-actions">
+          <a class="btn btn-sm" href="login.html?next=earn.html">Login</a>
+          <a class="btn btn-outline btn-sm" href="signup.html?next=earn.html">Create Account</a>
+        </div>
+      </div>
+
+      <form id="paymentSubmitForm" class="wm-earn-form" hidden>
+        <div id="paymentStatusMsg" class="wm-earn-status" hidden role="status" aria-live="polite"></div>
+
+        <div class="wm-earn-form-grid">
+          <div class="field">
+            <label for="payPlanSelect">Select Plan</label>
+            <select id="payPlanSelect" required></select>
+          </div>
+          <div class="field">
+            <label for="payAmountInput">Amount Sent (PKR)</label>
+            <input id="payAmountInput" type="number" min="150" max="500000" step="1" required placeholder="150">
+          </div>
+          <div class="field">
+            <label for="payTidInput">Transaction ID / Reference (TID)</label>
+            <input id="payTidInput" type="text" minlength="5" maxlength="40" required placeholder="e.g. SP-2026-98412">
+          </div>
+          <div class="field">
+            <label for="payCityInput">City</label>
+            <input id="payCityInput" type="text" maxlength="60" placeholder="e.g. Shorkot, Lahore, Faisalabad">
+          </div>
+          <div class="field" id="payShopWrap" hidden>
+            <label for="payShopInput">Shop / Safe Handover Point Name</label>
+            <input id="payShopInput" type="text" maxlength="80" placeholder="e.g. Madina Mobile Center">
+          </div>
+          <div class="field" id="payPostIdWrap">
+            <label for="payPostIdInput">Post ID (Optional for Boost)</label>
+            <input id="payPostIdInput" type="text" maxlength="100" placeholder="Paste your Lost/Found Post ID">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="payNotesInput">Item Title / Address / Details</label>
+          <textarea id="payNotesInput" rows="2" maxlength="300" placeholder="For Urgent Boost: your item title. For Shop Sponsor: market address. For QR Tag: delivery city & quantity."></textarea>
+        </div>
+
+        <div class="field">
+          <label for="payScreenshotInput">Original SadaPay Screenshot (JPG, PNG or WebP · Max 2.5 MB)</label>
+          <input id="payScreenshotInput" type="file" accept="image/jpeg,image/png,image/webp" required>
+          <small class="hint">Upload the original screenshot directly from your phone without editing, cropping in Canva/Photoshop, or using AI tools. Fake or edited screenshots are automatically blocked and never sent to Admin.</small>
+        </div>
+
+        <div id="payPreviewWrap" class="wm-earn-preview-wrap" hidden>
+          <img id="payPreviewImg" alt="Selected payment screenshot preview">
+          <div class="wm-earn-preview-meta">
+            <strong id="payPreviewName">screenshot.jpg</strong>
+            <span id="payPreviewSize">0 KB</span>
+            <button class="btn btn-outline btn-sm" id="payClearFileBtn" type="button">Change Screenshot</button>
+          </div>
+        </div>
+
+        <div class="wm-earn-form-actions">
+          <button class="btn" id="paySubmitBtn" type="submit">Verify Screenshot &amp; Send to Admin</button>
+          <span class="hint" id="payMemberLabel"></span>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="wm-earn-section" id="myPaymentsSection" hidden aria-labelledby="myPaymentsTitle">
+    <div class="wm-earn-sec-head">
+      <div>
+        <h2 id="myPaymentsTitle">My Submitted Payments</h2>
+      </div>
+      <button class="btn btn-outline btn-sm" id="refreshMyPaymentsBtn" type="button">Refresh</button>
+    </div>
+    <div id="myPaymentsList" class="wm-earn-history-list"></div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="index.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a><p>A trusted community that helps people recover lost belongings and recognizes honest helpers.</p></div>
+    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a><a href="earn.html">Earn &amp; Boost</a><a href="community.html">Community Feedback</a></div>
+    <div class="footer-col"><h4>Workspace</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html">User Workspace</a><a href="pending.html">Account review status</a></div>
+  </div>
+</footer>
+
+<script src="site.js?v=8" defer></script>
+<script type="module" src="earn.js?v=2"></script>
+</body>
+</html>

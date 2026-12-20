@@ -2,7 +2,7 @@
 // to the secure server, which verifies it and (on success) sets a time-limited admin claim.
 // All changes go through the server; Firestore rules only allow admin READS here.
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
-import { createAdminExtras } from "./admin-extras.js?v=6";
+import { createAdminExtras } from "./admin-extras.js?v=8";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
   GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut
@@ -644,7 +644,8 @@ async function refreshAll() {
     safe(loadLogs()),
     extras.loadReturned ? safe(extras.loadReturned()) : Promise.resolve(),
     extras.loadEmails ? safe(extras.loadEmails()) : Promise.resolve(),
-    extras.loadWarnings ? safe(extras.loadWarnings()) : Promise.resolve()
+    extras.loadWarnings ? safe(extras.loadWarnings()) : Promise.resolve(),
+    extras.loadPayments ? safe(extras.loadPayments()) : Promise.resolve()
   ]);
 }
 
