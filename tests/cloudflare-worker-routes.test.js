@@ -328,7 +328,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 96);
+  assert.equal(apiRouteInventory.length, 97);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -1131,4 +1131,110 @@ test("GET /api/profile-photos/:uid falls back to Firebase Storage when Firestore
   assert.equal(detailRes.status, 200);
   const detailBody = await detailRes.json();
   assert.equal(Object.hasOwn(detailBody.member, "profilePhotoPath"), true);
+});
+
+test("inline post photos upload to Firestore, serve without Storage, and reject invalid payloads", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const adapter = new MemoryAdapter(env);
+  const store = new Map();
+  const origGet = adapter.getDocument.bind(adapter);
+  const origSet = adapter.setDocument.bind(adapter);
+  adapter.verifyIdToken = async token => {
+    if (token === "Bearer owner-token" || token === "owner-token") return { uid: "member-1", email: "member@example.test", email_verified: true };
+    if (token === "Bearer other-token" || token === "other-token") return { uid: "other-1", email: "other@example.test", email_verified: true };
+    throw new Error("Invalid token");
+  };
+  adapter.getDocument = async path => {
+    if (store.has(path)) return document(path, store.get(path));
+    return origGet(path);
+  };
+  adapter.setDocument = async (path, fields) => {
+    store.set(path, fields);
+    return origSet(path, fields);
+  };
+  // Simulate unprovisioned/broken Firebase Storage bucket (storage/unknown)
+  adapter.listStorageFiles = async () => { throw new Error("storage/unknown"); };
+
+  store.set("lost_found_posts/post-inline-1", {
+    ownerId: "member-1",
+    postType: "LOST",
+    category: "Other",
+    title: "Red Helmet",
+    description: "Lost near Tehsil Chowk",
+    cityName: "Shorkot",
+    province: "Punjab",
+    approximateLocation: "Tehsil Chowk",
+    eventDate: "2026-12-20",
+    photoCount: 1,
+    status: "APPROVED",
+    expiryDate: future,
+    publishedAt: FirestoreTimestamp.now(),
+    createdAt: FirestoreTimestamp.now()
+  });
+
+  const jpegBytes = Uint8Array.from(Buffer.from(SAMPLE_JPEG_BASE64, "base64"));
+  const validDataUrl = `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}`;
+
+  // Reject wrong owner
+  const wrongOwnerRes = await handleRequest(
+    new Request("https://worker.test/api/posts/post-inline-1/photos/0", {
+      method: "POST",
+      headers: { authorization: "Bearer other-token", "content-type": "application/json" },
+      body: JSON.stringify({ contentType: "image/jpeg", dataUrl: validDataUrl })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(wrongOwnerRes.status, 404);
+
+  // Reject spoofed signature
+  const spoofedRes = await handleRequest(
+    new Request("https://worker.test/api/posts/post-inline-1/photos/0", {
+      method: "POST",
+      headers: { authorization: "Bearer owner-token", "content-type": "application/json" },
+      body: JSON.stringify({ contentType: "image/jpeg", dataUrl: "data:image/jpeg;base64,bm90LWEtanBlZy1pbWFnZS1hdC1hbGw=" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(spoofedRes.status, 400);
+
+  // Upload succeeds into Firestore
+  const uploadRes = await handleRequest(
+    new Request("https://worker.test/api/posts/post-inline-1/photos/0", {
+      method: "POST",
+      headers: { authorization: "Bearer owner-token", "content-type": "application/json" },
+      body: JSON.stringify({ contentType: "image/jpeg", dataUrl: validDataUrl })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(uploadRes.status, 200);
+  const uploadBody = await uploadRes.json();
+  assert.equal(uploadBody.ok, true);
+  assert.equal(uploadBody.storage, "firestore");
+
+  // Public post detail (member-gated) returns photo URL even though Storage throws
+  const detailRes = await handleRequest(
+    new Request("https://worker.test/api/public/posts/post-inline-1", {
+      headers: { authorization: "Bearer owner-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(detailRes.status, 200);
+  const postDetail = await detailRes.json();
+  assert.deepEqual(postDetail.post.photos, ["/api/public/posts/post-inline-1/photos/0"]);
+
+  // Public photo endpoint serves the JPEG directly from Firestore with nosniff
+  const serveRes = await handleRequest(
+    new Request("https://worker.test/api/public/posts/post-inline-1/photos/0"),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(serveRes.status, 200);
+  assert.equal(serveRes.headers.get("content-type"), "image/jpeg");
+  assert.equal(serveRes.headers.get("x-content-type-options"), "nosniff");
+  const servedBytes = new Uint8Array(await serveRes.arrayBuffer());
+  assert.deepEqual(Array.from(servedBytes), Array.from(jpegBytes));
 });

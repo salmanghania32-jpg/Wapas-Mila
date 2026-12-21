@@ -118,6 +118,84 @@ async function api(path, method = "GET", body) {
   return data;
 }
 
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read selected photo."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressPhotoForFirestore(file, maxBytes = 175 * 1024) {
+  const allowed = ["image/jpeg", "image/png", "image/webp"];
+  if (allowed.includes(file.type) && file.size >= 16 && file.size <= maxBytes) {
+    const dataUrl = await fileToDataUrl(file);
+    return { blob: file, contentType: file.type, dataUrl };
+  }
+  let source = null;
+  let width = 0;
+  let height = 0;
+  let cleanup = () => {};
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      source = bitmap;
+      width = bitmap.width;
+      height = bitmap.height;
+      cleanup = () => bitmap.close?.();
+    } catch { /* fallback to Image element */ }
+  }
+  if (!source) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const elImg = new Image();
+        elImg.onload = () => resolve(elImg);
+        elImg.onerror = () => reject(new Error("Could not decode photo."));
+        elImg.src = url;
+      });
+      source = img;
+      width = img.naturalWidth || img.width;
+      height = img.naturalHeight || img.height;
+      cleanup = () => URL.revokeObjectURL(url);
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      throw err;
+    }
+  }
+  try {
+    const largest = Math.max(1, width, height);
+    const maxDims = [1024, 800, 640, 480, 384];
+    const qualities = [0.82, 0.72, 0.6, 0.48, 0.36];
+    for (const mime of ["image/webp", "image/jpeg"]) {
+      for (let d = 0; d < maxDims.length; d++) {
+        const scale = Math.min(1, maxDims[d] / largest);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) break;
+        if (mime === "image/jpeg") {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        for (const q of qualities) {
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, mime, q));
+          if (blob && blob.type === mime && blob.size >= 16 && blob.size <= maxBytes) {
+            const dataUrl = await fileToDataUrl(blob);
+            return { blob, contentType: mime, dataUrl };
+          }
+        }
+      }
+    }
+    throw new Error("Photo is too large even after compression. Try a smaller photo.");
+  } finally {
+    cleanup();
+  }
+}
+
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   const nav = $("#navLinks");
@@ -819,26 +897,48 @@ $("#submitPostForm").addEventListener("submit", async e => {
     button.textContent = files.length ? "Creating post & uploading photos..." : "Submitting post...";
     const out = await api("/posts", "POST", body);
 
+    let uploadedPhotos = 0;
     if (files.length) {
       button.textContent = `Uploading ${files.length} photo(s)...`;
+      const uid = currentUser?.uid || auth.currentUser?.uid || profile?.uid || "";
       await Promise.all(files.map(async (file, i) => {
+        let uploaded = false;
         try {
-          const signed = await api("/posts/" + out.id + "/upload-url", "POST", { contentType: file.type, index: i });
-          const upload = await withTimeout(
-            fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file }),
-            15000,
+          const compressed = await compressPhotoForFirestore(file);
+          await withTimeout(
+            api("/posts/" + encodeURIComponent(out.id) + "/photos/" + i, "POST", {
+              contentType: compressed.contentType,
+              dataUrl: compressed.dataUrl
+            }),
+            20000,
             "Photo upload timed out."
           );
-          if (!upload.ok) throw new Error("Signed upload rejected");
-        } catch {
-          const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-          const storage = await withTimeout(getFirebaseStorage(), 6000, "Storage connection timed out.");
-          await withTimeout(
-            uploadBytes(ref(storage, `posts/${out.id}/${i}.${ext}`), file, { contentType: file.type }),
-            15000,
-            "Photo upload timed out. Please try again."
-          );
+          uploaded = true;
+        } catch { /* fall back to signed URL / Storage SDK below */ }
+        if (!uploaded) {
+          try {
+            const signed = await api("/posts/" + encodeURIComponent(out.id) + "/upload-url", "POST", { contentType: file.type, index: i });
+            const upload = await withTimeout(
+              fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file }),
+              15000,
+              "Photo upload timed out."
+            );
+            if (upload.ok) uploaded = true;
+          } catch { /* fall back to Firebase Storage SDK below */ }
         }
+        if (!uploaded && uid) {
+          try {
+            const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+            const storage = await withTimeout(getFirebaseStorage(), 6000, "Storage connection timed out.");
+            await withTimeout(
+              uploadBytes(ref(storage, `lost-found/${uid}/${out.id}/${i}.${ext}`), file, { contentType: file.type }),
+              15000,
+              "Photo upload timed out."
+            );
+            uploaded = true;
+          } catch { /* keep the saved post instead of blocking or duplicating */ }
+        }
+        if (uploaded) uploadedPhotos++;
       }));
     }
 
@@ -851,11 +951,18 @@ $("#submitPostForm").addEventListener("submit", async e => {
     $("#tagPostLocation").disabled = true;
     $("#postLocationStatus").textContent = "Optional. GPS is not used unless you opt in.";
     const isAutoApproved = out?.status === "APPROVED";
+    const photoNote = files.length
+      ? (uploadedPhotos === files.length
+        ? ` with ${uploadedPhotos} photo(s)`
+        : uploadedPhotos > 0
+          ? ` (${uploadedPhotos}/${files.length} photos saved)`
+          : " (saved without photo)")
+      : "";
     const statusText = isAutoApproved
-      ? "Post published live across Wapas Mila!"
-      : "Post submitted and waiting for Admin approval.";
+      ? `Post published live across Wapas Mila${photoNote}!`
+      : `Post submitted${photoNote} and waiting for Admin approval.`;
     notice(
-      optimizedCount
+      optimizedCount && uploadedPhotos === files.length
         ? `${statusText} ${optimizedCount} photo(s) optimized automatically.`
         : statusText,
       "success"

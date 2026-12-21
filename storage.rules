@@ -19,7 +19,7 @@ service firebase.storage {
       allow create: if approvedUser()
         && uid == request.auth.uid
         && firestore.get(/databases/(default)/documents/lost_found_posts/$(postId)).data.ownerId == uid
-        && firestore.get(/databases/(default)/documents/lost_found_posts/$(postId)).data.status == 'PENDING'
+        && firestore.get(/databases/(default)/documents/lost_found_posts/$(postId)).data.status in ['PENDING', 'APPROVED']
         && fileName.matches('^(0|1|2|3|4)\\.(jpg|png|webp)$')
         && request.resource.size < 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');

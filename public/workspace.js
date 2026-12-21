@@ -2244,6 +2244,76 @@ function fileToDataUrl(file) {
   });
 }
 
+async function compressPhotoForFirestore(file, maxBytes = 175 * 1024) {
+  const allowed = ["image/jpeg", "image/png", "image/webp"];
+  if (allowed.includes(file.type) && file.size >= 16 && file.size <= maxBytes) {
+    const dataUrl = await fileToDataUrl(file);
+    return { blob: file, contentType: file.type, dataUrl };
+  }
+  let source = null;
+  let width = 0;
+  let height = 0;
+  let cleanup = () => {};
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      source = bitmap;
+      width = bitmap.width;
+      height = bitmap.height;
+      cleanup = () => bitmap.close?.();
+    } catch { /* fallback to Image element */ }
+  }
+  if (!source) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const elImg = new Image();
+        elImg.onload = () => resolve(elImg);
+        elImg.onerror = () => reject(new Error("Could not decode photo."));
+        elImg.src = url;
+      });
+      source = img;
+      width = img.naturalWidth || img.width;
+      height = img.naturalHeight || img.height;
+      cleanup = () => URL.revokeObjectURL(url);
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      throw err;
+    }
+  }
+  try {
+    const largest = Math.max(1, width, height);
+    const maxDims = [1024, 800, 640, 480, 384];
+    const qualities = [0.82, 0.72, 0.6, 0.48, 0.36];
+    const mimeCandidates = ["image/webp", "image/jpeg"];
+    for (const mime of mimeCandidates) {
+      for (let d = 0; d < maxDims.length; d++) {
+        const scale = Math.min(1, maxDims[d] / largest);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) break;
+        if (mime === "image/jpeg") {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        for (const q of qualities) {
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, mime, q));
+          if (blob && blob.type === mime && blob.size >= 16 && blob.size <= maxBytes) {
+            const dataUrl = await fileToDataUrl(blob);
+            return { blob, contentType: mime, dataUrl };
+          }
+        }
+      }
+    }
+    throw new Error("Photo is too large even after compression. Try a smaller photo.");
+  } finally {
+    cleanup();
+  }
+}
+
 function renderSelectedPostPhotos() {
   const grid = $("#epPhotoPreview");
   const status = $("#epPhotoStatus");
@@ -2442,43 +2512,62 @@ $("#editPostForm")?.addEventListener("submit", async event => {
           15000,
           "Submitting your post took too long. Please check your connection and try again."
         );
+        let uploadedPhotos = 0;
         if (files.length) {
           saveBtn.textContent = `Uploading ${files.length} photo(s)...`;
           await Promise.all(files.map(async (file, i) => {
-            const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
             let uploaded = false;
             try {
-              const signed = await A.withTimeout(
-                apiJson(`/posts/${encodeURIComponent(created.id)}/upload-url`, "POST", {
-                  contentType: file.type,
-                  index: i
-                }),
-                10000,
-                ""
-              );
-              const putRes = await A.withTimeout(
-                fetch(signed.uploadUrl, {
-                  method: "PUT",
-                  headers: { "Content-Type": file.type },
-                  body: file
-                }),
-                15000,
-                ""
-              );
-              if (putRes.ok) uploaded = true;
-            } catch { /* fall back to Firebase Storage SDK below */ }
-            if (!uploaded) {
-              const storage = await A.withTimeout(getFirebaseStorage(), 6000, "Photo storage connection timed out.");
+              const compressed = await compressPhotoForFirestore(file);
               await A.withTimeout(
-                uploadBytes(
-                  storageRef(storage, `lost-found/${user.uid}/${created.id}/${i}.${ext}`),
-                  file,
-                  { contentType: file.type }
-                ),
-                16000,
-                "Photo upload timed out. Please try smaller images."
+                apiJson(`/posts/${encodeURIComponent(created.id)}/photos/${i}`, "POST", {
+                  contentType: compressed.contentType,
+                  dataUrl: compressed.dataUrl
+                }),
+                20000,
+                "Photo upload timed out."
               );
+              uploaded = true;
+            } catch { /* try signed URL / Storage fallback below */ }
+            if (!uploaded) {
+              try {
+                const signed = await A.withTimeout(
+                  apiJson(`/posts/${encodeURIComponent(created.id)}/upload-url`, "POST", {
+                    contentType: file.type,
+                    index: i
+                  }),
+                  10000,
+                  ""
+                );
+                const putRes = await A.withTimeout(
+                  fetch(signed.uploadUrl, {
+                    method: "PUT",
+                    headers: { "Content-Type": file.type },
+                    body: file
+                  }),
+                  15000,
+                  ""
+                );
+                if (putRes.ok) uploaded = true;
+              } catch { /* try Firebase Storage SDK below */ }
             }
+            if (!uploaded) {
+              try {
+                const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+                const storage = await A.withTimeout(getFirebaseStorage(), 6000, "Photo storage connection timed out.");
+                await A.withTimeout(
+                  uploadBytes(
+                    storageRef(storage, `lost-found/${user.uid}/${created.id}/${i}.${ext}`),
+                    file,
+                    { contentType: file.type }
+                  ),
+                  16000,
+                  "Photo upload timed out."
+                );
+                uploaded = true;
+              } catch { /* keep the saved post instead of blocking or duplicating */ }
+            }
+            if (uploaded) uploadedPhotos++;
           }));
         }
         shareableCreated = {
@@ -2488,14 +2577,17 @@ $("#editPostForm")?.addEventListener("submit", async event => {
         };
         $("#editPostDialog").close();
         const isAutoApproved = created?.status === "APPROVED";
+        const photoNote = files.length
+          ? (uploadedPhotos === files.length
+            ? ` with ${uploadedPhotos} photo(s)`
+            : uploadedPhotos > 0
+              ? ` (${uploadedPhotos}/${files.length} photos saved)`
+              : " (saved without photo — you can add a clearer photo later)")
+          : "";
         if (isAutoApproved) {
-          flash(files.length
-            ? `Post published live across Wapas Mila with ${files.length} photo(s)!`
-            : "Post published live across Wapas Mila!");
+          flash(`Post published live across Wapas Mila${photoNote}!`);
         } else {
-          flash(files.length
-            ? `Post submitted with ${files.length} photo(s) and waiting for Admin approval.`
-            : "Post submitted without photos and waiting for Admin approval.");
+          flash(`Post submitted${photoNote} and waiting for Admin approval.`);
         }
       }
       postsCache = null;

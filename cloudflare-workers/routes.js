@@ -1264,6 +1264,70 @@ register("POST", "/api/posts/:id/upload-url", "member", async ({ params, body, m
   }
 });
 
+const POST_PHOTO_COLLECTION = "lost_found_photos";
+const MAX_INLINE_POST_PHOTO_BYTES = 180 * 1024;
+
+function parsePostPhotoPayload(body) {
+  const rawDataUrl = typeof body?.dataUrl === "string" ? body.dataUrl.trim() : "";
+  const rawBase64 = typeof body?.dataBase64 === "string" ? body.dataBase64.trim() : "";
+  let declaredType = String(body?.contentType || "").split(";")[0].trim().toLowerCase();
+  let base64Input = "";
+  if (rawDataUrl) {
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(rawDataUrl);
+    if (!match) return { error: "Photo must be a valid JPG, PNG, or WebP image." };
+    declaredType = match[1].toLowerCase();
+    base64Input = match[2];
+  } else if (rawBase64) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(declaredType)) {
+      return { error: "Only JPG, PNG, and WebP photos are allowed." };
+    }
+    base64Input = rawBase64;
+  } else {
+    return { error: "Photo data is required." };
+  }
+  const decoded = decodeProfilePhotoBase64(base64Input);
+  if (!decoded) return { error: "Invalid photo encoding." };
+  if (decoded.bytes.length < 16 || decoded.bytes.length > MAX_INLINE_POST_PHOTO_BYTES) {
+    return { error: "Compressed photo must be 180 KB or smaller." };
+  }
+  if (!validImageSignature(decoded.bytes, declaredType)) {
+    return { error: "Photo file does not match its image type." };
+  }
+  return { contentType: declaredType, clean: decoded.clean, bytes: decoded.bytes };
+}
+
+register("POST", "/api/posts/:id/photos/:index", "member", async ({ params, body, member, db }) => {
+  try {
+    if (!POST_ID.test(params.id) || !/^[0-4]$/.test(String(params.index))) {
+      return apiError("Photo slot not found.", 404);
+    }
+    const index = Number(params.index);
+    const post = await readDocument(db, `lost_found_posts/${params.id}`);
+    if (!post || post.ownerId !== member.uid || !["PENDING", "APPROVED"].includes(post.status)) {
+      return apiError("Post not found.", 404);
+    }
+    const maxAllowed = Math.max(index + 1, Math.min(5, Number(post.photoCount) || 0));
+    if (index >= 5 || index >= maxAllowed) {
+      return apiError("Photo index is outside the submitted photo limit.", 400);
+    }
+    const parsed = parsePostPhotoPayload(body);
+    if (parsed.error) return apiError(parsed.error, 400);
+    await db.setDocument(`${POST_PHOTO_COLLECTION}/${params.id}_${index}`, {
+      postId: params.id,
+      ownerId: member.uid,
+      index,
+      contentType: parsed.contentType,
+      dataBase64: parsed.clean,
+      size: parsed.bytes.length,
+      updatedAt: FirestoreFieldValue.serverTimestamp()
+    });
+    return json({ ok: true, index, storage: "firestore" });
+  } catch (error) {
+    cleanError(error, "Inline post photo upload");
+    return apiError("Could not save photo.");
+  }
+});
+
 register("GET", "/api/public/posts/:id", "member", async ({ params, member, db }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
@@ -1272,15 +1336,24 @@ register("GET", "/api/public/posts/:id", "member", async ({ params, member, db }
     const post = publicPost(params.id, data, member?.uid || "");
     post.photos = [];
     if (post.photoCount > 0) {
-      const files = await db.listStorageFiles(`lost-found/${data.ownerId}/${params.id}/`);
-      post.photos = await Promise.all(files
-        .map(file => {
+      const indexSet = new Set();
+      const inlineChecks = await Promise.all(
+        Array.from({ length: Math.min(5, post.photoCount) }, (_, idx) =>
+          readDocument(db, `${POST_PHOTO_COLLECTION}/${params.id}_${idx}`).catch(() => null))
+      );
+      inlineChecks.forEach((doc, idx) => {
+        if (doc?.dataBase64) indexSet.add(idx);
+      });
+      try {
+        const files = await db.listStorageFiles(`lost-found/${data.ownerId}/${params.id}/`);
+        files.forEach(file => {
           const match = /^(0|1|2|3|4)\.(jpg|png|webp)$/i.exec(file.name.split("/").pop());
-          return match && Number(match[1]) < post.photoCount ? Number(match[1]) : null;
-        })
-        .filter(index => index !== null)
+          if (match && Number(match[1]) < post.photoCount) indexSet.add(Number(match[1]));
+        });
+      } catch { /* Storage optional on Spark free tier */ }
+      post.photos = [...indexSet]
         .sort((left, right) => left - right)
-        .map(index => `/api/public/posts/${encodeURIComponent(params.id)}/photos/${index}`));
+        .map(index => `/api/public/posts/${encodeURIComponent(params.id)}/photos/${index}`);
     }
     return json({ ok: true, post });
   } catch (error) {
@@ -1319,7 +1392,29 @@ async function postPhotoResponse(db, post, postId, indexParam, cacheControl) {
   if (!POST_ID.test(postId) || !/^\d$/.test(String(indexParam))) return apiError("Photo not found.", 404);
   const index = Number(indexParam);
   if (index >= Math.min(5, Number(post.photoCount) || 0)) return apiError("Photo not found.", 404);
-  const files = await db.listStorageFiles(`lost-found/${post.ownerId}/${postId}/`);
+  const inlineDoc = await readDocument(db, `${POST_PHOTO_COLLECTION}/${postId}_${index}`).catch(() => null);
+  if (inlineDoc?.dataBase64) {
+    const contentType = String(inlineDoc.contentType || "").toLowerCase();
+    const decoded = decodeProfilePhotoBase64(inlineDoc.dataBase64);
+    if (decoded && ["image/jpeg", "image/png", "image/webp"].includes(contentType)
+        && decoded.bytes.length <= MAX_INLINE_POST_PHOTO_BYTES
+        && validImageSignature(decoded.bytes, contentType)) {
+      return new Response(decoded.bytes, {
+        headers: {
+          "Content-Type": contentType,
+          "Cache-Control": cacheControl,
+          "Content-Disposition": "inline",
+          "X-Content-Type-Options": "nosniff"
+        }
+      });
+    }
+  }
+  let files = [];
+  try {
+    files = await db.listStorageFiles(`lost-found/${post.ownerId}/${postId}/`);
+  } catch {
+    return apiError("Photo not found.", 404);
+  }
   const file = files.find(item => {
     const name = item.name.split("/").pop();
     return /^(0|1|2|3|4)\.(jpg|png|webp)$/i.test(name) && Number.parseInt(name, 10) === index;
@@ -2042,6 +2137,9 @@ register("DELETE", "/api/admin/posts/:id", "admin", async ({ params, admin, db }
       const files = await db.listStorageFiles(`lost-found/${post.ownerId}/${postId}/`).catch(() => []);
       await Promise.all((files || []).map(file => db.deleteStorageObject(file.name).catch(() => {})));
     }
+    await Promise.all([0, 1, 2, 3, 4].map(idx =>
+      db.deleteDocument(`${POST_PHOTO_COLLECTION}/${postId}_${idx}`).catch(() => {})
+    ));
     await db.deleteDocument(path);
     await db.deleteDocument(`expired_posts/${postId}`).catch(() => {});
     await writeLog(db, admin, "POST_DELETED", "lost_found_post", postId, `${post.postType || "ITEM"}: ${post.title || postId}`);

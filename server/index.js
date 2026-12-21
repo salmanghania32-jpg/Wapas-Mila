@@ -1545,6 +1545,72 @@ app.post("/api/posts/:id/upload-url", requireApproved, async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not create a secure upload link." }); }
 });
 
+const POST_PHOTO_COLLECTION = "lost_found_photos";
+const MAX_INLINE_POST_PHOTO_BYTES = 180 * 1024;
+
+function isValidPostPhotoBytes(buf, contentType) {
+  if (!buf || buf.length < 16 || buf.length > MAX_INLINE_POST_PHOTO_BYTES) return false;
+  if (contentType === "image/jpeg") return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (contentType === "image/png") return buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (contentType === "image/webp") return buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP";
+  return false;
+}
+
+app.post("/api/posts/:id/photos/:index", requireApproved, async (req, res) => {
+  try {
+    if (!postIdPattern.test(req.params.id) || !/^[0-4]$/.test(String(req.params.index))) {
+      return res.status(404).json({ error: "Photo slot not found." });
+    }
+    const index = Number(req.params.index);
+    const snap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
+    if (!snap.exists || snap.data().ownerId !== req.member.uid || !["PENDING", "APPROVED"].includes(snap.data().status)) {
+      return res.status(404).json({ error: "Post not found." });
+    }
+    const photoCount = Math.min(5, Number(snap.data().photoCount) || 0);
+    if (index >= Math.max(index + 1, photoCount) || index >= 5) {
+      return res.status(400).json({ error: "Photo index is outside the submitted photo limit." });
+    }
+    const rawDataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl.trim() : "";
+    const rawBase64 = typeof req.body?.dataBase64 === "string" ? req.body.dataBase64.trim() : "";
+    let contentType = String(req.body?.contentType || "").split(";")[0].trim().toLowerCase();
+    let base64Input = "";
+    if (rawDataUrl) {
+      const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(rawDataUrl);
+      if (!m) return res.status(400).json({ error: "Photo must be a valid JPG, PNG, or WebP image." });
+      contentType = m[1].toLowerCase();
+      base64Input = m[2];
+    } else if (rawBase64) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) {
+        return res.status(400).json({ error: "Only JPG, PNG, and WebP photos are allowed." });
+      }
+      base64Input = rawBase64;
+    } else {
+      return res.status(400).json({ error: "Photo data is required." });
+    }
+    const clean = String(base64Input).replace(/\s+/g, "");
+    if (!clean || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean) || clean.length % 4 === 1) {
+      return res.status(400).json({ error: "Invalid photo encoding." });
+    }
+    const buf = Buffer.from(clean, "base64");
+    if (!isValidPostPhotoBytes(buf, contentType)) {
+      return res.status(400).json({ error: "Compressed photo must be a valid image (180 KB or smaller)." });
+    }
+    await adminDb.doc(`${POST_PHOTO_COLLECTION}/${req.params.id}_${index}`).set({
+      postId: req.params.id,
+      ownerId: req.member.uid,
+      index,
+      contentType,
+      dataBase64: clean,
+      size: buf.length,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    res.json({ ok: true, index, storage: "firestore" });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Could not save photo." });
+  }
+});
+
 app.get("/api/public/posts/:id", requireApproved, async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
@@ -1553,15 +1619,25 @@ app.get("/api/public/posts/:id", requireApproved, async (req, res) => {
     const post = publicPost(snap.id, snap.data(), req.member.uid);
     post.photos = [];
     if (post.photoCount > 0) {
-      const prefix = `lost-found/${snap.data().ownerId}/${snap.id}/`;
-      const [files] = await adminStorage.bucket().getFiles({ prefix });
-      post.photos = files
-        .filter(file => {
+      const indexSet = new Set();
+      const inlineDocs = await Promise.all(
+        Array.from({ length: Math.min(5, post.photoCount) }, (_, idx) =>
+          adminDb.doc(`${POST_PHOTO_COLLECTION}/${snap.id}_${idx}`).get().catch(() => null))
+      );
+      inlineDocs.forEach((doc, idx) => {
+        if (doc?.exists && doc.data()?.dataBase64) indexSet.add(idx);
+      });
+      try {
+        const prefix = `lost-found/${snap.data().ownerId}/${snap.id}/`;
+        const [files] = await adminStorage.bucket().getFiles({ prefix });
+        files.forEach(file => {
           const match = /^(0|1|2|3|4)\.(jpg|png|webp)$/i.exec(path.basename(file.name));
-          return match && Number(match[1]) < post.photoCount;
-        })
-        .sort((a, b) => Number.parseInt(path.basename(a.name), 10) - Number.parseInt(path.basename(b.name), 10))
-        .map(file => `/api/public/posts/${encodeURIComponent(snap.id)}/photos/${Number.parseInt(path.basename(file.name), 10)}`);
+          if (match && Number(match[1]) < post.photoCount) indexSet.add(Number(match[1]));
+        });
+      } catch { /* Storage optional on Spark free tier */ }
+      post.photos = [...indexSet]
+        .sort((a, b) => a - b)
+        .map(idx => `/api/public/posts/${encodeURIComponent(snap.id)}/photos/${idx}`);
     }
     res.json({ ok: true, post });
   } catch (e) {
@@ -1600,33 +1676,7 @@ app.get("/api/public/posts/:id/photos/:index", requireApproved, async (req, res)
     }
     const postSnap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
     if (!postSnap.exists || !(await isPublicPost(postSnap.id, postSnap.data()))) return res.status(404).json({ error: "Photo not found." });
-    const index = Number(req.params.index);
-    if (index >= Math.min(5, Number(postSnap.data().photoCount) || 0)) {
-      return res.status(404).json({ error: "Photo not found." });
-    }
-    const [files] = await adminStorage.bucket().getFiles({
-      prefix: `lost-found/${postSnap.data().ownerId}/${postSnap.id}/`
-    });
-    const file = files.find(item => /^(0|1|2|3|4)\.(jpg|png|webp)$/i.test(path.basename(item.name))
-      && Number.parseInt(path.basename(item.name), 10) === index);
-    if (!file) return res.status(404).json({ error: "Photo not found." });
-    const [metadata] = await file.getMetadata();
-    if (!["image/jpeg", "image/png", "image/webp"].includes(metadata.contentType)
-        || Number(metadata.size) > 5 * 1024 * 1024) {
-      return res.status(415).json({ error: "This photo cannot be displayed." });
-    }
-    if (!await hasValidImageSignature(file, metadata.contentType)) {
-      return res.status(415).json({ error: "This photo cannot be displayed." });
-    }
-    res.setHeader("Content-Type", metadata.contentType);
-    res.setHeader("Cache-Control", "private, max-age=60");
-    res.setHeader("Content-Disposition", "inline");
-    await new Promise((resolve, reject) => {
-      const stream = file.createReadStream();
-      stream.on("error", reject);
-      res.on("finish", resolve);
-      stream.pipe(res);
-    });
+    await servePostPhotoFromStorage(res, postSnap.data(), req.params.id, req.params.index, "private, max-age=60");
   } catch (e) {
     console.error(e);
     if (!res.headersSent) res.status(500).json({ error: "Could not load this photo." });
@@ -2335,6 +2385,9 @@ app.delete("/api/admin/posts/:id", requireAdmin, async (req, res) => {
       const [files] = await adminStorage.bucket().getFiles({ prefix }).catch(() => [[]]);
       await Promise.all((files || []).map(file => file.delete({ ignoreNotFound: true }).catch(() => {})));
     }
+    await Promise.all([0, 1, 2, 3, 4].map(idx =>
+      adminDb.doc(`${POST_PHOTO_COLLECTION}/${postId}_${idx}`).delete().catch(() => {})
+    ));
     await ref.delete();
     await adminDb.doc("expired_posts/" + postId).delete().catch(() => {});
     await writeLog(req.admin, "POST_DELETED", "lost_found_post", postId, `${post.postType || "ITEM"}: ${post.title || postId}`);
@@ -3513,7 +3566,26 @@ async function servePostPhotoFromStorage(res, post, postId, indexStr, cacheContr
   if (!/^\d$/.test(indexStr)) return res.status(404).json({ error: "Photo not found." });
   const index = Number(indexStr);
   if (index >= Math.min(5, Number(post.photoCount) || 0)) return res.status(404).json({ error: "Photo not found." });
-  const [files] = await adminStorage.bucket().getFiles({ prefix: `lost-found/${post.ownerId}/${postId}/` });
+  const inlineSnap = await adminDb.doc(`${POST_PHOTO_COLLECTION}/${postId}_${index}`).get().catch(() => null);
+  if (inlineSnap?.exists && inlineSnap.data()?.dataBase64) {
+    const data = inlineSnap.data();
+    const contentType = String(data.contentType || "").toLowerCase();
+    const buf = Buffer.from(String(data.dataBase64).replace(/\s+/g, ""), "base64");
+    if (["image/jpeg", "image/png", "image/webp"].includes(contentType) && isValidPostPhotoBytes(buf, contentType)) {
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", cacheControl);
+      res.setHeader("Content-Disposition", "inline");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.end(buf);
+      return;
+    }
+  }
+  let files = [];
+  try {
+    [files] = await adminStorage.bucket().getFiles({ prefix: `lost-found/${post.ownerId}/${postId}/` });
+  } catch {
+    return res.status(404).json({ error: "Photo not found." });
+  }
   const file = files.find(item => /^(0|1|2|3|4)\.(jpg|png|webp)$/i.test(path.basename(item.name)) && Number.parseInt(path.basename(item.name), 10) === index);
   if (!file) return res.status(404).json({ error: "Photo not found." });
   const [metadata] = await file.getMetadata();
@@ -3526,6 +3598,7 @@ async function servePostPhotoFromStorage(res, post, postId, indexStr, cacheContr
   res.setHeader("Content-Type", metadata.contentType);
   res.setHeader("Cache-Control", cacheControl);
   res.setHeader("Content-Disposition", "inline");
+  res.setHeader("X-Content-Type-Options", "nosniff");
   await new Promise((resolve, reject) => {
     const stream = file.createReadStream();
     stream.on("error", reject);
