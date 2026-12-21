@@ -285,11 +285,15 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       } else {
         const missingList = missing.length ? missing.join(", ") : "EMAIL_SMTP_URL or EMAIL_API_KEY, EMAIL_FROM, PUBLIC_SITE_URL";
         const runtimeLabel = emailConfigCache?.runtime ? ` (${emailConfigCache.runtime})` : "";
+        const seenKeys = Array.isArray(emailConfigCache?.seenEmailEnvKeys) ? emailConfigCache.seenEmailEnvKeys.filter(Boolean) : [];
         banner.replaceChildren(
           h("div", { class: "admin-email-banner-copy" },
             h("strong", {}, `Automated Email Setup Pending${runtimeLabel} — In-App Approval Alerts Are Active`),
             h("p", {}, "Members already receive instant in-app approval notifications and can log in immediately. The live backend does not yet see: ", h("code", {}, missingList), "."),
-            h("p", { class: "hint", style: "margin:4px 0 0" }, "On Cloudflare, save ", h("code", {}, "EMAIL_API_KEY"), " (or ", h("code", {}, "RESEND_API_KEY"), ") as a Production Secret on the ", h("strong", {}, "wapas-mila Worker"), " (Workers & Pages -> wapas-mila -> Settings -> Variables and Secrets), not only in Pages, then redeploy. Also verify ", h("code", {}, "wapasmila.store"), " in Resend for ", h("code", {}, "noreply@wapasmila.store"), ". Until active here, use 'Email App', 'Copy Text', or 'Mark Handled' below."))
+            seenKeys.length
+              ? h("p", { class: "hint", style: "margin:4px 0 0" }, "Email-related keys visible on live runtime (names only): ", h("code", {}, seenKeys.join(", ")), ".")
+              : null,
+            h("p", { class: "hint", style: "margin:4px 0 0" }, "On Cloudflare, open ", h("strong", {}, "Workers & Pages -> wapas-mila -> Settings -> Variables and Secrets"), " (Worker, not Pages), add ", h("code", {}, "EMAIL_API_KEY"), " (or ", h("code", {}, "RESEND_API_KEY"), ") as a ", h("strong", {}, "Production Secret"), " with your ", h("code", {}, "re_..."), " key, and click ", h("strong", {}, "Deploy"), " so the live Worker reloads the secret."))
         );
       }
     }

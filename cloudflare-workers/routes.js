@@ -2509,7 +2509,34 @@ async function isBlockedBetween(db, firstUid, secondUid) {
 // concurrent calls can never both send. A SENT delivery is never sent again.
 // ---------------------------------------------------------------------------
 const DEFAULT_PUBLIC_SITE_URL = "https://wapasmila.store";
-const EMAIL_KEY_CANDIDATES = ["EMAIL_API_KEY", "RESEND_API_KEY", "RESEND_KEY", "MAIL_API_KEY", "EMAIL_KEY"];
+const EMAIL_KEY_CANDIDATES = [
+  "EMAIL_API_KEY",
+  "RESEND_API_KEY",
+  "RESEND_KEY",
+  "MAIL_API_KEY",
+  "EMAIL_KEY",
+  "RESEND_TOKEN",
+  "EMAIL_TOKEN",
+  "EMAIL_SECRET",
+  "RESEND_SECRET",
+  "MAIL_KEY"
+];
+const EMAIL_KEY_NORMALIZED = new Set([
+  "EMAILAPIKEY",
+  "RESENDAPIKEY",
+  "RESENDKEY",
+  "MAILAPIKEY",
+  "EMAILKEY",
+  "RESENDTOKEN",
+  "EMAILTOKEN",
+  "EMAILSECRET",
+  "RESENDSECRET",
+  "MAILKEY",
+  "RESENDAPI",
+  "EMAILAPI",
+  "MAILAPI"
+]);
+const NON_KEY_EMAIL_ENVS = new Set(["EMAILFROM", "MAILFROM", "RESENDFROM", "EMAILAPIURL", "OWNEREMAIL", "PUBLICSITEURL"]);
 
 function cleanSecretEnvValue(raw) {
   let value = String(raw ?? "").trim();
@@ -2525,12 +2552,49 @@ function cleanSecretEnvValue(raw) {
   return value;
 }
 
+function normalizeEnvKeyName(key) {
+  return String(key || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
 function resolveEmailApiKey(env = {}) {
   for (const name of EMAIL_KEY_CANDIDATES) {
     const cleaned = cleanSecretEnvValue(env?.[name]);
     if (cleaned) return { apiKey: cleaned, source: name };
   }
+  const keys = Object.keys(env || {});
+  for (const key of keys) {
+    if (typeof env[key] !== "string") continue;
+    const norm = normalizeEnvKeyName(key);
+    if (!norm || NON_KEY_EMAIL_ENVS.has(norm)) continue;
+    if (EMAIL_KEY_NORMALIZED.has(norm)) {
+      const cleaned = cleanSecretEnvValue(env[key]);
+      if (cleaned) return { apiKey: cleaned, source: key };
+    }
+  }
+  for (const key of keys) {
+    if (typeof env[key] !== "string") continue;
+    const norm = normalizeEnvKeyName(key);
+    if (!norm || NON_KEY_EMAIL_ENVS.has(norm)) continue;
+    if (!/(EMAIL|RESEND|MAIL|SMTP)/.test(norm)) continue;
+    const cleaned = cleanSecretEnvValue(env[key]);
+    if (cleaned.startsWith("re_") && cleaned.length >= 16) {
+      return { apiKey: cleaned, source: key };
+    }
+  }
   return { apiKey: "", source: "" };
+}
+
+function listSeenEmailEnvKeys(env = {}) {
+  const hints = [];
+  for (const key of Object.keys(env || {})) {
+    const norm = normalizeEnvKeyName(key);
+    if (!norm || NON_KEY_EMAIL_ENVS.has(norm)) continue;
+    if (!/(EMAIL|RESEND|MAIL|SMTP)/.test(norm)) continue;
+    const raw = env[key];
+    const hasVal = typeof raw === "string" ? cleanSecretEnvValue(raw).length > 0 : Boolean(raw);
+    hints.push(hasVal ? key : `${key} (empty)`);
+  }
+  return hints.slice(0, 8);
 }
 
 function resolveEmailFrom(env = {}) {
@@ -2615,6 +2679,7 @@ function getEmailConfigStatusWorker(env, request) {
   if (!hasApiKey) missing.push("EMAIL_API_KEY");
   if (!hasFrom) missing.push("EMAIL_FROM");
   if (!hasSiteUrl) missing.push("PUBLIC_SITE_URL");
+  const seenEmailEnvKeys = hasApiKey ? [] : listSeenEmailEnvKeys(env);
   return {
     configured: Boolean(hasApiKey && hasFrom && hasSiteUrl),
     provider: hasApiKey ? "RESEND" : "NONE",
@@ -2625,7 +2690,8 @@ function getEmailConfigStatusWorker(env, request) {
     hasFrom,
     hasSiteUrl,
     siteUrl: resolvedSite,
-    missing
+    missing,
+    seenEmailEnvKeys
   };
 }
 
@@ -4990,6 +5056,7 @@ export async function handleRequest(request, env = {}, options = {}) {
       emailConfigured,
       emailFromConfigured,
       emailProviderSource: emailKeyInfo.source,
+      emailKeyHints: emailConfigured ? [] : listSeenEmailEnvKeys(env),
       publicSiteUrl: resolveSiteUrlWorker(env, request),
       migratedRoutes: apiRoutes.map(route => `${route.method} ${route.path}`).concat("GET /api/health")
     }), request, env);

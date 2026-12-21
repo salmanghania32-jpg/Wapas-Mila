@@ -59,7 +59,34 @@ if (String(process.env.RATE_LIMIT_HMAC_KEY || "").length < 32) {
   console.warn("INFO: RATE_LIMIT_HMAC_KEY not configured (min 32 chars); using ephemeral in-memory rate-limit key.");
 }
 const DEFAULT_PUBLIC_SITE_URL = "https://wapasmila.store";
-const EMAIL_KEY_CANDIDATES = ["EMAIL_API_KEY", "RESEND_API_KEY", "RESEND_KEY", "MAIL_API_KEY", "EMAIL_KEY"];
+const EMAIL_KEY_CANDIDATES = [
+  "EMAIL_API_KEY",
+  "RESEND_API_KEY",
+  "RESEND_KEY",
+  "MAIL_API_KEY",
+  "EMAIL_KEY",
+  "RESEND_TOKEN",
+  "EMAIL_TOKEN",
+  "EMAIL_SECRET",
+  "RESEND_SECRET",
+  "MAIL_KEY"
+];
+const EMAIL_KEY_NORMALIZED = new Set([
+  "EMAILAPIKEY",
+  "RESENDAPIKEY",
+  "RESENDKEY",
+  "MAILAPIKEY",
+  "EMAILKEY",
+  "RESENDTOKEN",
+  "EMAILTOKEN",
+  "EMAILSECRET",
+  "RESENDSECRET",
+  "MAILKEY",
+  "RESENDAPI",
+  "EMAILAPI",
+  "MAILAPI"
+]);
+const NON_KEY_EMAIL_ENVS = new Set(["EMAILFROM", "MAILFROM", "RESENDFROM", "EMAILAPIURL", "OWNEREMAIL", "PUBLICSITEURL"]);
 
 function cleanSecretEnvValue(raw) {
   let value = String(raw ?? "").trim();
@@ -75,10 +102,34 @@ function cleanSecretEnvValue(raw) {
   return value;
 }
 
+function normalizeEnvKeyName(key) {
+  return String(key || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
 function resolveEmailApiKeyExpress(env = process.env) {
   for (const name of EMAIL_KEY_CANDIDATES) {
     const cleaned = cleanSecretEnvValue(env?.[name]);
     if (cleaned) return { apiKey: cleaned, source: name };
+  }
+  const keys = Object.keys(env || {});
+  for (const key of keys) {
+    if (typeof env[key] !== "string") continue;
+    const norm = normalizeEnvKeyName(key);
+    if (!norm || NON_KEY_EMAIL_ENVS.has(norm)) continue;
+    if (EMAIL_KEY_NORMALIZED.has(norm)) {
+      const cleaned = cleanSecretEnvValue(env[key]);
+      if (cleaned) return { apiKey: cleaned, source: key };
+    }
+  }
+  for (const key of keys) {
+    if (typeof env[key] !== "string") continue;
+    const norm = normalizeEnvKeyName(key);
+    if (!norm || NON_KEY_EMAIL_ENVS.has(norm)) continue;
+    if (!/(EMAIL|RESEND|MAIL|SMTP)/.test(norm)) continue;
+    const cleaned = cleanSecretEnvValue(env[key]);
+    if (cleaned.startsWith("re_") && cleaned.length >= 16) {
+      return { apiKey: cleaned, source: key };
+    }
   }
   return { apiKey: "", source: "" };
 }
