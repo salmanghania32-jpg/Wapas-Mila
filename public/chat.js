@@ -150,7 +150,7 @@ onAuthStateChanged(auth, async user => {
     await logout();
     location.href = "index.html";
   });
-  nav.append(buildNavLink("workspace.html", "User Workspace"), outBtn);
+  nav.append(outBtn);
   try {
     profile = await getProfile(user.uid);
   } catch {
@@ -169,6 +169,10 @@ onAuthStateChanged(auth, async user => {
     notice("Only approved and verified users can chat.", "warn");
     return;
   }
+  const wsLink = buildNavLink("workspace.html", "User Workspace");
+  const insertBefore = nav.querySelector(":scope > .btn") || nav.querySelector(":scope > .nav-extras");
+  if (insertBefore) nav.insertBefore(wsLink, insertBefore);
+  else nav.append(wsLink);
 
   const restrictionUntil = profile.accountRestrictedUntil?.toMillis?.() || 0;
   $("#appealRestriction").hidden = restrictionUntil <= Date.now();

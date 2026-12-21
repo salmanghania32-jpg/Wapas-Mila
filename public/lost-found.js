@@ -139,16 +139,12 @@ onAuthStateChanged(auth, async user => {
     location.href = "login.html?next=" + encodeURIComponent("lost-found.html" + location.search);
     return;
   }
-  nav.append(
-    buildNavLink("workspace.html", "User Workspace"),
-    buildNavLink("chat.html", "Chat")
-  );
   const outBtn = document.createElement("button");
   outBtn.type = "button";
   outBtn.className = "btn btn-outline btn-sm";
   outBtn.textContent = "Logout";
   outBtn.addEventListener("click", async () => { await logout(); location.href = "index.html"; });
-  nav.appendChild(outBtn);
+  nav.append(outBtn);
   try {
     profile = await getProfile(user.uid);
   } catch {
@@ -161,6 +157,17 @@ onAuthStateChanged(auth, async user => {
   }
   initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
   const allowed = canAccess(user, profile);
+  if (allowed) {
+    const insertBefore = nav.querySelector(":scope > .btn") || nav.querySelector(":scope > .nav-extras");
+    const wsLink = buildNavLink("workspace.html", "User Workspace");
+    const chatLink = buildNavLink("chat.html", "Chat");
+    if (insertBefore) {
+      nav.insertBefore(wsLink, insertBefore);
+      nav.insertBefore(chatLink, insertBefore);
+    } else {
+      nav.append(wsLink, chatLink);
+    }
+  }
   $("#submitPostCard").hidden = !allowed;
   const params = new URLSearchParams(location.search);
   const applyAutoLocation = res => {

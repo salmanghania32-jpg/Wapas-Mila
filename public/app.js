@@ -282,11 +282,6 @@ function buildNav(user) {
     link("Heroes", "heroes.html");
     link("Community", "community.html");
     if (user) {
-      const dashLink = document.createElement("a");
-      dashLink.textContent = "User Workspace";
-      dashLink.href = "profile.html";
-      if (page === "profile") dashLink.setAttribute("aria-current", "page");
-      nav.appendChild(dashLink);
       const b = document.createElement("button");
       b.className = "btn btn-outline btn-sm"; b.textContent = "Logout";
       b.onclick = async () => { await A.logout(); location.href = "index.html"; };
@@ -305,6 +300,7 @@ function buildNav(user) {
     return;
   }
   Promise.all([fetchProfileSafe(user.uid), user.getIdTokenResult().catch(() => ({ claims: {} }))]).then(([{ profile: p, error }, tok]) => {
+    if (currentAuthUser?.uid !== user.uid) return;
     const claims = tok?.claims || {};
     const isAdm = (p && ADMIN_ROLES.has(String(p.role || "").toLowerCase()))
       || claims.superAdmin === true || claims.admin === true
@@ -321,18 +317,28 @@ function buildNav(user) {
       return;
     }
     if (nav) {
-      const dashLink = nav.querySelector('a[href="profile.html"]');
-      if (dashLink) {
-        if (p && p.status === "APPROVED" && user.emailVerified) {
-          dashLink.textContent = "User Workspace";
-          dashLink.href = "workspace.html";
-        } else if (p && p.status === "PENDING") {
-          dashLink.textContent = "Approval Status";
-          dashLink.href = "pending.html";
-        } else if (isAdm) {
-          dashLink.textContent = "Browse Board";
-          dashLink.href = "lost-found.html";
-        }
+      nav.querySelectorAll('[data-nav-workspace="1"]').forEach(el => el.remove());
+      let linkText = "";
+      let linkHref = "";
+      if (p && p.status === "APPROVED" && user.emailVerified) {
+        linkText = "User Workspace";
+        linkHref = "workspace.html";
+      } else if (p && p.status === "PENDING") {
+        linkText = "Approval Status";
+        linkHref = "pending.html";
+      } else if (isAdm) {
+        linkText = "Browse Board";
+        linkHref = "lost-found.html";
+      }
+      if (linkText && linkHref) {
+        const dashLink = document.createElement("a");
+        dashLink.textContent = linkText;
+        dashLink.href = linkHref;
+        dashLink.dataset.navWorkspace = "1";
+        if (page === "profile" && linkHref === "workspace.html") dashLink.setAttribute("aria-current", "page");
+        const insertBefore = nav.querySelector(":scope > .btn") || nav.querySelector(":scope > .nav-extras");
+        if (insertBefore) nav.insertBefore(dashLink, insertBefore);
+        else nav.appendChild(dashLink);
       }
     }
     if (page === "home") updateHomeAuthViews(user, p, isAdm);
