@@ -1,5 +1,6 @@
-import { auth, API_BASE } from "./firebase-config.js";
+import { auth, db, API_BASE } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getProfile, canAccess } from "./auth.js";
 import { initLocationVpnGuard } from "./location-guard.js";
 import { createShareBar } from "./share-post.js?v=1";
@@ -7,12 +8,20 @@ import "./pwa.js";
 import "./i18n.js";
 
 const $ = selector => document.querySelector(selector);
-const postId = new URLSearchParams(location.search).get("id");
+const params = new URLSearchParams(location.search);
+const postId = params.get("id");
+const focusMatches = params.get("tab") === "matches" || location.hash === "#matches";
 let currentUser = null;
 let profile = null;
+let loadedPost = null;
 
 function notice(message, type = "info") {
   const box = $("#postMessage");
+  if (!box) return;
+  if (!message) {
+    box.hidden = true;
+    return;
+  }
   box.className = "alert alert-" + type;
   box.textContent = message;
   box.hidden = false;
@@ -30,51 +39,241 @@ async function api(path, method = "GET", body) {
 }
 
 function text(id, value) {
-  $("#" + id).textContent = value || "Not provided";
+  const el = $("#" + id);
+  if (el) el.textContent = value || "Not provided";
+}
+
+function renderStatusBadge(statusRaw) {
+  const badge = $("#postStatusBadge");
+  if (!badge) return;
+  const st = String(statusRaw || "APPROVED").toUpperCase();
+  if (st === "RETURNED") {
+    badge.className = "badge badge-APPROVED";
+    badge.textContent = "RETURNED";
+  } else if (st === "PENDING") {
+    badge.className = "badge badge-PENDING";
+    badge.textContent = "PENDING APPROVAL";
+  } else if (st === "REJECTED") {
+    badge.className = "badge badge-REJECTED";
+    badge.textContent = "REJECTED";
+  } else {
+    badge.className = "badge badge-APPROVED";
+    badge.textContent = "LIVE";
+  }
+}
+
+async function startChatForPost(targetPostId, triggerBtn = null) {
+  if (!canAccess(currentUser, profile)) {
+    return notice("Sign in with an approved account to start a chat.", "warn");
+  }
+  const prevLabel = triggerBtn?.textContent || "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = "Opening chat...";
+  }
+  try {
+    const result = await api("/chats", "POST", { postId: targetPostId });
+    location.href = "chat.html?chat=" + encodeURIComponent(result.chatId);
+  } catch (error) {
+    notice(error.message || "Could not start chat.", "error");
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = prevLabel;
+    }
+  }
+}
+
+async function loadMatches(post) {
+  const sec = $("#postMatchesSection");
+  const sub = $("#postMatchesSub");
+  const list = $("#postMatchesList");
+  if (!sec || !sub || !list || !post?.id) return;
+  if (String(post.status || "APPROVED").toUpperCase() !== "APPROVED") {
+    sec.hidden = false;
+    sub.textContent = "Automatic matches appear here once this post is approved and live.";
+    list.replaceChildren();
+    return;
+  }
+  sec.hidden = false;
+  sub.textContent = "Scanning active community reports for matching items...";
+  list.replaceChildren();
+  try {
+    const res = await api("/posts/" + encodeURIComponent(post.id) + "/matches");
+    const matches = Array.isArray(res.matches) ? res.matches : [];
+    if (!matches.length) {
+      sub.textContent = "No close matches found yet. Share this post on WhatsApp or check back later.";
+      return;
+    }
+    sub.textContent = `Found ${matches.length} possible match${matches.length === 1 ? "" : "es"} based on item details and city.`;
+    list.replaceChildren(...matches.map(m => {
+      const card = document.createElement("article");
+      card.className = "post-match-card";
+
+      const tagRow = document.createElement("div");
+      tagRow.className = "post-badge-row";
+      const typeTag = document.createElement("span");
+      typeTag.className = "post-type";
+      typeTag.textContent = m.postType || "ITEM";
+      tagRow.append(typeTag);
+      if (m.score) {
+        const scoreTag = document.createElement("small");
+        scoreTag.className = "post-match-score";
+        scoreTag.textContent = `${Math.min(100, Math.round(Number(m.score)))}% match`;
+        tagRow.append(scoreTag);
+      }
+
+      const title = document.createElement("h3");
+      title.textContent = m.title || "Matching item";
+      const meta = document.createElement("p");
+      meta.className = "hint";
+      meta.textContent = [m.category, m.cityName, m.approximateLocation].filter(Boolean).join(" · ");
+
+      const acts = document.createElement("div");
+      acts.className = "acts";
+      const viewLink = document.createElement("a");
+      viewLink.className = "btn btn-outline btn-sm";
+      viewLink.href = "post.html?id=" + encodeURIComponent(m.id);
+      viewLink.textContent = "View Item";
+      acts.append(viewLink);
+
+      if (!m.isOwner && m.ownerId !== currentUser?.uid) {
+        const msgBtn = document.createElement("button");
+        msgBtn.type = "button";
+        msgBtn.className = "btn btn-sm";
+        msgBtn.textContent = m.postType === "FOUND" ? "Message Finder" : "Message Owner";
+        msgBtn.addEventListener("click", () => startChatForPost(m.id, msgBtn));
+        acts.append(msgBtn);
+      }
+
+      card.append(tagRow, title, meta, acts);
+      return card;
+    }));
+    if (focusMatches) {
+      sec.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  } catch {
+    sub.textContent = "Could not load matches right now. Try refreshing or check Lost & Found.";
+  }
+}
+
+async function fetchOwnerFallbackPost() {
+  if (!currentUser || !postId) return null;
+  try {
+    const snap = await getDoc(doc(db, "lost_found_posts", postId));
+    if (!snap.exists()) return null;
+    const data = snap.data() || {};
+    if (data.ownerId !== currentUser.uid) return null;
+    return {
+      id: snap.id,
+      ...data,
+      isOwner: true,
+      photos: []
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function loadPost() {
-  if (!postId) return notice("This item link is incomplete.", "error");
+  if (!postId) {
+    notice("This item link is incomplete.", "error");
+    return;
+  }
+  notice("Loading item details...", "info");
   try {
-    const result = await api("/public/posts/" + encodeURIComponent(postId));
-    const post = result.post;
+    let post = null;
+    try {
+      const result = await api("/public/posts/" + encodeURIComponent(postId));
+      post = result.post;
+    } catch (err) {
+      post = await fetchOwnerFallbackPost();
+      if (!post) throw err;
+    }
+    loadedPost = post;
+    notice("", "info");
     $("#postDetails").hidden = false;
-    text("postType", post.postType);
+    const statusUpper = String(post.status || "APPROVED").toUpperCase();
+    const isOwner = Boolean(post.isOwner || (currentUser && post.ownerId === currentUser.uid));
+
+    text("postType", post.postType || "LOST");
+    renderStatusBadge(statusUpper);
     text("postTitle", post.title);
     text("postDescription", post.description);
     text("postCategory", post.category);
     text("postColor", post.color);
     text("postBrand", post.brand);
-    text("postCity", `${post.cityName}, ${post.province}, ${post.country}`);
+    const cityParts = [post.cityName, post.province, post.country].filter(Boolean).join(", ");
+    text("postCity", cityParts || "Pakistan");
     text("postArea", post.approximateLocation);
     text("postDate", post.eventDate);
-    document.title = `${post.postType}: ${post.title} - Wapas Mila`;
-    document.querySelector('meta[name="description"]').content =
-      `${post.postType} ${post.category} in ${post.cityName}. View this public Wapas Mila item report.`;
+    document.title = `${post.postType || "Item"}: ${post.title || "Details"} - Wapas Mila`;
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.content = `${post.postType || "Item"} ${post.category || ""} in ${post.cityName || "Pakistan"}. View this Wapas Mila item report.`;
+    }
+
+    const privateBox = $("#postPrivateBox");
+    if (privateBox) {
+      if (isOwner && (post.privateLocation || post.verificationNotes)) {
+        const lines = [];
+        if (post.privateLocation) lines.push(`Private Spot: ${post.privateLocation}`);
+        if (post.verificationNotes) lines.push(`Verification Clue: ${post.verificationNotes}`);
+        privateBox.textContent = `Visible only to you & Admin — ${lines.join(" · ")}`;
+        privateBox.hidden = false;
+      } else {
+        privateBox.hidden = true;
+      }
+    }
 
     const photos = $("#postPhotos");
     photos.replaceChildren();
     (Array.isArray(post.photos) ? post.photos : []).forEach((src, index) => {
       const image = document.createElement("img");
-      image.src = API_BASE + src;
-      image.alt = `${post.postType.toLowerCase()} ${post.category.toLowerCase()} photo ${index + 1}`;
+      image.src = src.startsWith("http") ? src : (API_BASE + src);
+      image.alt = `${(post.postType || "item").toLowerCase()} ${(post.category || "photo").toLowerCase()} photo ${index + 1}`;
       image.loading = "lazy";
       image.decoding = "async";
+      image.onerror = () => image.remove();
       photos.append(image);
     });
 
     const shareWrap = $("#postShareWrap");
     const shareBarHost = $("#postShareBar");
     if (shareWrap && shareBarHost) {
-      shareBarHost.replaceChildren(createShareBar({ ...post, status: post.status || "APPROVED", id: post.id || postId }, {
+      shareBarHost.replaceChildren(createShareBar({ ...post, status: statusUpper, id: post.id || postId }, {
         onCopy: ok => {
           if (ok) notice("Message & Wapas Mila link copied! Paste it in any WhatsApp or Facebook group.", "success");
         }
       }));
       shareWrap.hidden = false;
     }
-    $("#startChat").hidden = !canAccess(currentUser, profile);
-    $("#reportPost").hidden = !canAccess(currentUser, profile);
+
+    const startChatBtn = $("#startChat");
+    const ownerChatsLink = $("#ownerChatsLink");
+    const reportBtn = $("#reportPost");
+    const approved = canAccess(currentUser, profile);
+    if (isOwner) {
+      if (startChatBtn) startChatBtn.hidden = true;
+      if (reportBtn) reportBtn.hidden = true;
+      if (ownerChatsLink) {
+        ownerChatsLink.textContent = statusUpper === "PENDING" ? "Message Admin / Workspace" : "Open My Messages";
+        ownerChatsLink.href = statusUpper === "PENDING" ? "workspace.html#support" : "chat.html";
+        ownerChatsLink.hidden = false;
+      }
+    } else {
+      if (ownerChatsLink) ownerChatsLink.hidden = true;
+      if (startChatBtn) {
+        startChatBtn.textContent = post.postType === "FOUND"
+          ? "Message Finder"
+          : post.postType === "STOLEN"
+            ? "Report Sighting"
+            : "Message Owner";
+        startChatBtn.hidden = !approved || statusUpper !== "APPROVED";
+      }
+      if (reportBtn) reportBtn.hidden = !approved || statusUpper !== "APPROVED";
+    }
+
+    void loadMatches(post);
   } catch (error) {
     notice(error.message || "Could not load this item.", "error");
   }
@@ -83,33 +282,26 @@ async function loadPost() {
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   if (!user) {
-    location.href = "login.html?next=" + encodeURIComponent("post.html" + location.search);
+    location.href = "login.html?next=" + encodeURIComponent("post.html" + location.search + location.hash);
     return;
   }
   try {
     profile = await getProfile(user.uid);
   } catch {
     profile = null;
-    notice("Could not verify your account. Refresh and try again before starting a chat.", "error");
+    notice("Could not verify your account. Refresh and try again.", "error");
     return;
   }
   if (!profile) { location.href = "signup.html?complete=1"; return; }
   if (profile.status === "PENDING" || profile.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (!canAccess(user, profile)) { location.href = "profile.html"; return; }
   initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
-  $("#startChat").hidden = false;
-  $("#reportPost").hidden = false;
   loadPost();
 });
 
-$("#startChat").addEventListener("click", async () => {
-  if (!canAccess(currentUser, profile)) return notice("Sign in with an approved account to start a chat.", "warn");
-  try {
-    const result = await api("/chats", "POST", { postId });
-    location.href = "chat.html?chat=" + encodeURIComponent(result.chatId);
-  } catch (error) {
-    notice(error.message, "error");
-  }
+$("#startChat")?.addEventListener("click", ev => {
+  if (!loadedPost?.id && !postId) return;
+  startChatForPost(loadedPost?.id || postId, ev.currentTarget);
 });
 
 function askReportReason() {
@@ -147,7 +339,7 @@ function askReportReason() {
   });
 }
 
-$("#reportPost").addEventListener("click", async () => {
+$("#reportPost")?.addEventListener("click", async () => {
   if (!canAccess(currentUser, profile)) return notice("Sign in with an approved account to report a post.", "warn");
   const reason = await askReportReason();
   if (!reason) return;

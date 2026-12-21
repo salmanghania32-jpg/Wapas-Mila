@@ -1669,7 +1669,7 @@ app.get("/api/public/posts", requireApproved, async (req, res) => {
   }
 });
 
-app.get("/api/public/posts/:id/photos/:index", requireApproved, async (req, res) => {
+app.get("/api/public/posts/:id/photos/:index", async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id) || !/^\d$/.test(req.params.index)) {
       return res.status(404).json({ error: "Photo not found." });

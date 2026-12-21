@@ -269,7 +269,17 @@ const previewData = {
       category: "Documents", brand: "Unbranded", color: "Blue", cityName: "Lahore", province: "Punjab",
       approximateLocation: "Kalma Chowk Metro Station", eventDate: new Date().toISOString().slice(0, 10),
       description: "Found near the ticket counter; awaiting Admin moderation approval.",
+      exactLocation: "Inside left zip pocket has metro slip #44",
+      photoCount: 1,
       createdAt: Date.now() - 1000 * 60 * 45
+    },
+    {
+      id: "pv-my-3", postType: "FOUND", status: "RETURNED", title: "Black Leather Cardholder & License",
+      category: "Wallet", brand: "Jafferjees", color: "Black", cityName: "Lahore", province: "Punjab",
+      approximateLocation: "Liberty Market Gate 3", eventDate: new Date().toISOString().slice(0, 10),
+      description: "Handed over safely to the verified owner at Liberty Market main entrance.",
+      returnedAt: Date.now() - 1000 * 60 * 60 * 24 * 3,
+      createdAt: Date.now() - 1000 * 60 * 60 * 24 * 6
     }
   ],
   conversations: [
@@ -513,23 +523,9 @@ async function startChatFromPost(post, btn = null) {
   try {
     const res = await apiJson("/chats", "POST", { postId: post.id });
     const chatId = res.chatId;
-    await refreshConversations().catch(() => {});
-    const existing = conversations.find(c => c.chatId === chatId);
-    pendingChatToOpen = existing || {
-      chatId,
-      postId: post.id,
-      postTitle: post.title || "Item Post",
-      displayName: post.postType === "FOUND" ? "Item Finder" : "Item Owner",
-      cityName: post.cityName || "",
-      photoPath: "",
-      status: "OPEN",
-      blockedByMe: false,
-      unread: 0,
-      lastMessageAt: Date.now(),
-      lastMessagePreview: ""
-    };
     if (dlg?.open) dlg.close();
-    location.hash = "#messages";
+    location.href = `chat.html?chat=${encodeURIComponent(chatId)}`;
+    return;
   } catch (error) {
     flash(error.message || "Could not start private chat.", "error");
   } finally {
@@ -540,17 +536,60 @@ async function startChatFromPost(post, btn = null) {
   }
 }
 
-function openItemDetailModal(item) {
+function openChatForOwnPost(post, btn) {
+  const dlg = $("#wsItemDetailDialog");
+  const list = isPreview ? (previewData.conversations || []) : (Array.isArray(conversations) ? conversations : []);
+  const matched = list.find(c => c.postId === post?.id);
+  if (dlg?.open) dlg.close();
+  if (matched) {
+    if (!isPreview) {
+      location.href = `chat.html?chat=${encodeURIComponent(matched.chatId)}`;
+      return;
+    }
+    pendingChatToOpen = matched;
+    location.hash = "#messages";
+    return;
+  }
+  const st = String(post?.status || "").toUpperCase();
+  if (st === "PENDING") {
+    flash("Your post is waiting for Admin approval. Opening Support so you can message Admin if needed.");
+    location.hash = "#support";
+    return;
+  }
+  if (!isPreview) {
+    location.href = "chat.html";
+    return;
+  }
+  location.hash = "#messages";
+  flash(btn ? "Opening your Chat Inbox for messages about this post." : "Chat Inbox opened.");
+}
+
+function openItemDetailModal(item, opts = {}) {
   if (!item) return;
   const dlg = $("#wsItemDetailDialog");
   if (!dlg) return;
+  const isOwner = Boolean(item.isOwner || opts.isOwner);
+  const statusUpper = String(item.status || (opts.isReturned ? "RETURNED" : "APPROVED")).toUpperCase();
+  const isReturned = statusUpper === "RETURNED" || item.closedReason === "RETURNED_BY_OWNER" || opts.isReturned;
+  const isPending = statusUpper === "PENDING";
   const img = $("#wsItemDlgImg");
   if (img) {
-    const photoSrc = item.photoUrl || (item.photoCount > 0 ? `${API_BASE}/api/public/posts/${encodeURIComponent(item.id)}/photos/0` : "");
+    const canTryPublicPhoto = !isPending && !isReturned && item.photoCount > 0 && item.id;
+    const photoSrc = item.photoUrl || opts.resolvedPhotoUrl || (canTryPublicPhoto ? `${API_BASE}/api/public/posts/${encodeURIComponent(item.id)}/photos/0` : "");
     if (photoSrc && isSafeImageUrl(photoSrc)) {
       img.src = photoSrc;
       img.hidden = false;
       img.onerror = () => { img.hidden = true; img.removeAttribute("src"); };
+    } else if (isReturned && item.photoCount > 0 && item.id && !isPreview) {
+      img.removeAttribute("src");
+      img.hidden = true;
+      authorizedImage(`/me/returned-items/${encodeURIComponent(item.id)}/photos/0`, `ret:${item.id}`)
+        .then(url => {
+          if (dlg.open) {
+            img.src = url;
+            img.hidden = false;
+          }
+        }).catch(() => {});
     } else {
       img.removeAttribute("src");
       img.hidden = true;
@@ -561,44 +600,176 @@ function openItemDetailModal(item) {
     typeTag.textContent = item.postType || "LOST";
     typeTag.className = `ws-tag ${item.postType || "LOST"}`;
   }
-  const when = relativeTimeText(item.publishedAt || item.createdAt);
+  const statusTag = $("#wsItemDlgStatus");
+  if (statusTag) {
+    if (isOwner || isPending || isReturned) {
+      statusTag.hidden = false;
+      const statusLabel = isReturned ? "RETURNED" : statusUpper === "APPROVED" ? "LIVE" : statusUpper;
+      statusTag.textContent = statusLabel;
+      statusTag.className = `ws-tag ${isReturned ? "RETURNED" : statusUpper === "APPROVED" ? "LIVE" : statusUpper}`;
+    } else {
+      statusTag.hidden = true;
+    }
+  }
+  const when = relativeTimeText(item.returnedAt || item.publishedAt || item.createdAt);
   if ($("#wsItemDlgMeta")) {
     $("#wsItemDlgMeta").textContent = [item.category, item.cityName, item.approximateLocation, when].filter(Boolean).join(" · ");
   }
   if ($("#wsItemDlgTitle")) $("#wsItemDlgTitle").textContent = item.title || "Item Details";
+  const trackerEl = $("#wsItemDlgTracker");
+  if (trackerEl) {
+    if (isOwner || isPending || isReturned) {
+      trackerEl.replaceChildren(buildPostStatusTracker({ ...item, status: isReturned ? "RETURNED" : statusUpper }));
+      trackerEl.hidden = false;
+    } else {
+      trackerEl.replaceChildren();
+      trackerEl.hidden = true;
+    }
+  }
   const specsEl = $("#wsItemDlgSpecs");
   if (specsEl) {
     const specs = [
       item.cityName ? `City: ${item.cityName}` : "",
+      item.province ? `Province: ${item.province}` : "",
       item.approximateLocation ? `Area: ${item.approximateLocation}` : "",
       item.brand ? `Brand: ${item.brand}` : "",
       item.color ? `Colour: ${item.color}` : "",
-      item.eventDate ? `Date: ${item.eventDate}` : ""
+      item.eventDate ? `Date: ${item.eventDate}` : "",
+      item.returnedAt ? `Returned: ${dayText(item.returnedAt)}` : "",
+      item.counterpartName ? `${item.role === "OWNER" ? "Returned by" : "Returned to"}: ${item.counterpartName}` : ""
     ].filter(Boolean);
     specsEl.replaceChildren(...specs.map(s => el("span", { class: "ws-dlg-spec", text: s })));
     specsEl.hidden = !specs.length;
   }
-  if ($("#wsItemDlgDesc")) $("#wsItemDlgDesc").textContent = item.description || "Verified community post.";
+  if ($("#wsItemDlgDesc")) {
+    $("#wsItemDlgDesc").textContent = item.description || (isPending ? "Submitted and waiting for Admin approval." : "Verified community post.");
+  }
+  const privateEl = $("#wsItemDlgPrivate");
+  if (privateEl) {
+    const privateText = isOwner ? String(item.exactLocation || item.privateClues || "").trim() : "";
+    if (privateText) {
+      privateEl.replaceChildren(
+        el("strong", { text: "Private Verification Clues (Only You & Admin)" }),
+        el("span", { text: privateText })
+      );
+      privateEl.hidden = false;
+    } else {
+      privateEl.replaceChildren();
+      privateEl.hidden = true;
+    }
+  }
+  const ownerActs = $("#wsItemDlgOwnerActs");
+  if (ownerActs) {
+    if (isOwner && statusUpper !== "REMOVED" && !isReturned && !opts.isReturned) {
+      ownerActs.replaceChildren(
+        el("button", {
+          class: "wbtn ghost small",
+          type: "button",
+          text: "Edit Post",
+          onclick: () => { dlg.close(); openEditPostDialog(item); }
+        }),
+        el("button", {
+          class: "wbtn small",
+          type: "button",
+          text: "Mark Returned",
+          onclick: async () => {
+            if (!(await wsConfirm({
+              title: "Mark Item Returned",
+              text: "Kya yeh cheez wapas mil gayi hai? Confirm karne par yeh public list se band ho jayegi.",
+              okText: "Yes, Returned"
+            }))) return;
+            try {
+              await apiJson(`/posts/${encodeURIComponent(item.id)}/close`, "POST", { reason: "RETURNED_BY_OWNER" });
+              dlg.close();
+              flash("Alhamdulillah! Post marked as returned.");
+              postsCache = null;
+              await loadDashboard();
+              renderPosts();
+            } catch (err) { flash(err.message, "error"); }
+          }
+        }),
+        el("button", {
+          class: "wbtn danger small",
+          type: "button",
+          text: "Delete",
+          onclick: async () => {
+            if (!(await wsConfirm({
+              title: "Delete Listing",
+              text: "Remove this post permanently from public listings?",
+              okText: "Delete Post",
+              danger: true
+            }))) return;
+            try {
+              await apiJson(`/posts/${encodeURIComponent(item.id)}`, "DELETE");
+              dlg.close();
+              flash("Post removed.");
+              postsCache = null;
+              await loadDashboard();
+              renderPosts();
+            } catch (err) { flash(err.message, "error"); }
+          }
+        })
+      );
+      ownerActs.hidden = false;
+    } else if (isReturned && item.certificateId) {
+      ownerActs.replaceChildren(
+        el("a", {
+          class: "wbtn small",
+          href: `certificate.html?id=${encodeURIComponent(item.certificateId)}`,
+          text: "View Certificate"
+        })
+      );
+      ownerActs.hidden = false;
+    } else {
+      ownerActs.replaceChildren();
+      ownerActs.hidden = true;
+    }
+  }
   const fullLink = $("#wsItemDlgFullLink");
   if (fullLink) {
-    if (!isPreview && item.id) {
-      fullLink.href = `post.html?id=${encodeURIComponent(item.id)}`;
+    const canOpenPostPage = !isPreview && Boolean(item.id) && (statusUpper === "APPROVED" || isOwner);
+    if (canOpenPostPage) {
+      const targetUrl = `post.html?id=${encodeURIComponent(item.id)}`;
+      fullLink.href = targetUrl;
+      fullLink.textContent = statusUpper === "APPROVED" ? "Full Page & Matches" : "Full Page";
+      fullLink.onclick = ev => {
+        ev.preventDefault();
+        dlg.close();
+        location.href = targetUrl;
+      };
+      fullLink.hidden = false;
+    } else if (isPreview) {
+      fullLink.href = "#explore";
+      fullLink.textContent = "Full Page & Matches";
+      fullLink.onclick = ev => {
+        ev.preventDefault();
+        dlg.close();
+        flash("Full post & matches page opens live when signed in with your account.");
+      };
       fullLink.hidden = false;
     } else {
+      fullLink.onclick = null;
       fullLink.hidden = true;
     }
   }
   const dlgShare = $("#wsItemDlgShare");
   if (dlgShare) {
-    dlgShare.replaceChildren(createShareBar({ ...item, status: item.status || "APPROVED" }, {
+    dlgShare.replaceChildren(createShareBar({ ...item, status: statusUpper }, {
       compact: true,
       onCopy: ok => { if (ok) flash("Ready-made message & Wapas Mila link copied!"); }
     }));
   }
   const chatBtn = $("#wsItemDlgChat");
   if (chatBtn) {
-    chatBtn.textContent = item.isOwner ? "Manage My Post" : (item.postType === "FOUND" ? "Message Finder" : "Message Owner");
-    chatBtn.onclick = () => startChatFromPost(item, chatBtn);
+    if (isOwner) {
+      const list = isPreview ? (previewData.conversations || []) : (Array.isArray(conversations) ? conversations : []);
+      const hasChat = list.some(c => c.postId === item.id);
+      chatBtn.textContent = hasChat ? "Open Messages" : (isPending ? "Message Admin" : "Messages");
+      chatBtn.onclick = () => openChatForOwnPost(item, chatBtn);
+    } else {
+      chatBtn.textContent = item.postType === "FOUND" ? "Message Finder" : item.postType === "STOLEN" ? "Report Sighting" : "Message Owner";
+      chatBtn.onclick = () => startChatFromPost(item, chatBtn);
+    }
   }
   $("#wsItemDlgClose").onclick = () => dlg.close();
   dlg.showModal();
@@ -1947,6 +2118,46 @@ async function loadWsAttachments(chatId) {
   }
 }
 
+function createReceiptTick(state, { withLabel = true } = {}) {
+  if (!state) return null;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const addPath = d => {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  };
+  let cls = "wm-tick";
+  let label = "";
+  if (state === "SENDING") {
+    cls += " is-sending";
+    label = "Sending";
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", "12"); c.setAttribute("cy", "12"); c.setAttribute("r", "9");
+    svg.append(c);
+    addPath("M12 7v5l3 2");
+  } else if (state === "READ") {
+    cls += " is-read";
+    label = "Seen";
+    addPath("M1.5 12.5l4.2 4.2L14 8.5");
+    addPath("M8.5 12.5l4.2 4.2L22 7.5");
+  } else if (state === "DELIVERED") {
+    cls += " is-delivered";
+    label = "Delivered";
+    addPath("M1.5 12.5l4.2 4.2L14 8.5");
+    addPath("M8.5 12.5l4.2 4.2L22 7.5");
+  } else {
+    cls += " is-sent";
+    label = "Sent";
+    addPath("M4.5 12.5l5 5L19.5 7.5");
+  }
+  const wrap = el("span", { class: cls, title: label, "aria-label": label }, svg);
+  if (withLabel) wrap.append(el("span", { text: label }));
+  return wrap;
+}
+
 function openChat(chat) {
   stopChat();
   activeChat = chat;
@@ -1956,7 +2167,16 @@ function openChat(chat) {
   box.hidden = false;
   box.style.display = "flex";
   $("#chatName").textContent = chat.displayName;
-  $("#chatSub").textContent = chat.postTitle;
+  const subEl = $("#chatSub");
+  if (subEl) {
+    subEl.replaceChildren(
+      el("span", { text: chat.postTitle || "Item conversation" }),
+      " ",
+      el("span", { class: "chat-direct-pill" },
+        navSvg("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"),
+        el("span", { text: "Direct to Post Creator" }))
+    );
+  }
   const cityBadge = $("#chatCityBadge");
   if (cityBadge) {
     const cityOnly = String(chat.cityName || "").trim();
@@ -1978,6 +2198,15 @@ function openChat(chat) {
       }
     }
   }
+  const fullChatLink = $("#chatFullPageLink");
+  if (fullChatLink) {
+    if (!isPreview && chat.chatId) {
+      fullChatLink.href = `chat.html?chat=${encodeURIComponent(chat.chatId)}`;
+      fullChatLink.hidden = false;
+    } else {
+      fullChatLink.hidden = true;
+    }
+  }
   const itemLink = $("#chatPostLink");
   if (itemLink) {
     if (chat.postId) {
@@ -1996,17 +2225,25 @@ function openChat(chat) {
   $("#blockBtn").textContent = chat.blockedByMe ? "Unblock" : "Block";
   drawConversationList();
   let latestMessages = [];
+  let optimisticMessages = [];
   let attachmentVersion = null;
+  let lastReadCallMs = 0;
+  let readTimer = null;
   const paint = () => {
     const holder = $("#chatMsgs");
-    holder.replaceChildren(...latestMessages.map(message => {
+    const serverTexts = new Set(latestMessages.filter(m => m.senderId === user.uid).map(m => `${m.text}`));
+    const pendingOpt = optimisticMessages.filter(m => !serverTexts.has(`${m.text}`) || (Date.now() - m.createdAt < 1800 && !latestMessages.some(s => s.senderId === user.uid && s.text === m.text && toMs(s.createdAt) >= m.createdAt - 5000)));
+    const combined = [...latestMessages, ...pendingOpt].sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
+    holder.replaceChildren(...combined.map(message => {
       const mine = message.senderId === user.uid;
-      const receipt = mine && chatDoc ? messageReceipt(message, user.uid, chatDoc) : null;
-      const label = { SENT: "✓ Sent", DELIVERED: "✓✓ Delivered", READ: "✓✓ Read" }[receipt] || "";
+      const isSending = Boolean(message._sending);
+      const receipt = mine ? (isSending ? "SENDING" : (chatDoc ? messageReceipt(message, user.uid, chatDoc) : "SENT")) : null;
       const isPending = message.status === "PENDING_REVIEW";
-      return el("div", { class: `bubble${mine ? " me" : ""}${isPending ? " bubble-pending" : ""}` },
+      const timeLabel = isSending ? "Just now" : (shortTimeText(toMs(message.createdAt)) || dateText(toMs(message.createdAt)));
+      const meta = el("small", {}, el("span", { text: timeLabel }), receipt ? createReceiptTick(receipt) : null);
+      return el("div", { class: `bubble${mine ? " me" : ""}${isPending ? " bubble-pending" : ""}${isSending ? " is-sending" : ""}` },
         isPending ? "This message is waiting for Admin review." : (message.text || ""),
-        el("small", { text: `${dateText(toMs(message.createdAt))}${label ? " · " + label : ""}` }));
+        meta);
     }));
     holder.scrollTop = holder.scrollHeight;
     const note = $("#chatNote");
@@ -2016,7 +2253,38 @@ function openChat(chat) {
     note.textContent = activeChat.blockedByMe ? "You blocked this member. Unblock to message again." : "This conversation is under review or closed.";
     $("#chatInput").disabled = $("#chatSend").disabled = Boolean(closed || activeChat.blockedByMe);
   };
-  const markRead = () => api(`/chats/${encodeURIComponent(chat.chatId)}/read`, "POST", {}).then(refreshConversations).catch(() => {});
+  activeChat._pushOptimistic = msg => {
+    optimisticMessages.push(msg);
+    paint();
+  };
+  activeChat._dropOptimistic = tempId => {
+    optimisticMessages = optimisticMessages.filter(m => m.id !== tempId);
+    paint();
+  };
+  const markRead = (force = false) => {
+    if (document.visibilityState === "hidden") return;
+    const nowMs = Date.now();
+    if (!force && nowMs - lastReadCallMs < 900) {
+      if (!readTimer) {
+        readTimer = setTimeout(() => { readTimer = null; markRead(true); }, 950);
+      }
+      return;
+    }
+    lastReadCallMs = nowMs;
+    api(`/chats/${encodeURIComponent(chat.chatId)}/read`, "POST", {}).then(refreshConversations).catch(() => {});
+  };
+  const onVisible = () => {
+    if (document.visibilityState === "visible" && activeChat?.chatId === chat.chatId) {
+      markRead(true);
+    }
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("focus", onVisible);
+  chatUnsubs.push(() => {
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("focus", onVisible);
+    if (readTimer) clearTimeout(readTimer);
+  });
   if (isPreview) {
     chatDoc = {
       status: chat.status || "OPEN",
@@ -2112,14 +2380,31 @@ $("#chatForm").addEventListener("submit", async event => {
   const input = $("#chatInput"), text = input.value.trim();
   if (!text || !activeChat) return;
   const currentThread = activeChat;
+  const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  input.value = "";
+  flash("");
+  if (!isPreview) {
+    currentThread._pushOptimistic?.({
+      id: tempId,
+      senderId: user.uid,
+      text,
+      status: "SENT",
+      createdAt: Date.now(),
+      _sending: true
+    });
+  }
   $("#chatSend").disabled = true;
   try {
     await api(`/chats/${encodeURIComponent(currentThread.chatId)}/messages`, "POST", { text });
-    input.value = "";
-    flash("");
     if (isPreview) {
       currentThread._refreshPreview?.();
       refreshConversations();
+      setTimeout(() => {
+        if (chatDoc && activeChat?.chatId === currentThread.chatId) {
+          chatDoc.lastDeliveredAt = { ...(chatDoc.lastDeliveredAt || {}), "pv-other": Date.now() };
+          currentThread._refreshPreview?.();
+        }
+      }, 450);
       const msgsEl = $("#chatMsgs");
       const typing = el("div", { class: "chat-typing", text: `${currentThread.displayName} is typing...` });
       msgsEl?.append(typing);
@@ -2127,6 +2412,7 @@ $("#chatForm").addEventListener("submit", async event => {
       setTimeout(() => {
         typing.remove();
         if (activeChat?.chatId !== currentThread.chatId) return;
+        if (chatDoc) chatDoc.lastReadAt = { ...(chatDoc.lastReadAt || {}), "pv-other": Date.now() };
         const reply = "Shukriya! Let's coordinate the handover at a safe, busy daytime spot inside Liberty/Model Town.";
         previewData.messagesByChat[currentThread.chatId]?.push({
           id: "m-reply-" + Date.now(), senderId: "pv-other-reply", text: reply, status: "SENT", createdAt: Date.now()
@@ -2136,8 +2422,14 @@ $("#chatForm").addEventListener("submit", async event => {
         currentThread._refreshPreview?.();
         refreshConversations();
       }, 900);
+    } else {
+      currentThread._dropOptimistic?.(tempId);
     }
   } catch (error) {
+    if (!isPreview) {
+      currentThread._dropOptimistic?.(tempId);
+      if (!input.value) input.value = text;
+    }
     flash(error.message, "error");
     if (error.data?.blocked) {
       setTimeout(() => location.replace("pending.html"), 1400);
@@ -2184,16 +2476,26 @@ $("#reportBtn").addEventListener("click", async () => {
 
 // ---------- my posts + edit/close/delete + returned history ----------
 let postsView = "active";
+let myPostsStatusFilter = "ALL";
+let lastMyPostsList = [];
 function setPostsView(view) {
   postsView = view;
   $("#tabActive").setAttribute("aria-pressed", String(view === "active"));
   $("#tabReturned").setAttribute("aria-pressed", String(view === "returned"));
   $("#postsGrid").hidden = view !== "active";
+  if ($("#myPostsStatusBar")) $("#myPostsStatusBar").hidden = view !== "active";
   $("#returnedGrid").hidden = view !== "returned";
   if (view === "returned") renderReturned($("#returnedGrid"));
 }
 $("#tabActive").addEventListener("click", () => setPostsView("active"));
 $("#tabReturned").addEventListener("click", () => setPostsView("returned"));
+document.querySelectorAll("[data-mp-status]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    myPostsStatusFilter = btn.dataset.mpStatus || "ALL";
+    document.querySelectorAll("[data-mp-status]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+    drawMyPostsGrid(lastMyPostsList);
+  });
+});
 
 let selectedPostPhotos = [];
 
@@ -2633,82 +2935,155 @@ function buildPostStatusTracker(post) {
     el("span", { class: `ws-st-step ${step3}` }, el("i"), el("span", { text: "Returned" })));
 }
 
+function buildMyPostBoxCard(post, { isReturnedHistory = false } = {}) {
+  const statusUpper = String(post.status || (isReturnedHistory ? "RETURNED" : "PENDING")).toUpperCase();
+  const isReturned = isReturnedHistory || statusUpper === "RETURNED" || post.closedReason === "RETURNED_BY_OWNER";
+  const isPending = !isReturned && statusUpper === "PENDING";
+  const isStolen = post.postType === "STOLEN";
+  const statusLabel = isReturned ? "RETURNED" : statusUpper === "APPROVED" ? "LIVE" : statusUpper;
+  const thumbCls = `ws-mp-thumb${isReturned ? " is-returned" : isPending ? " is-pending" : isStolen ? " is-stolen" : ""}`;
+  const thumbText = isReturned ? "Returned" : isPending ? "Pending" : isStolen ? "Stolen" : (post.postType === "FOUND" ? "Found" : "Lost");
+  const thumb = el("div", { class: thumbCls });
+  let resolvedPhotoUrl = "";
+  const canLoadPublic = (!isPending && !isReturned) || (isPreview && post.photoUrl);
+  if (canLoadPublic && (post.photoUrl || Number(post.photoCount) > 0)) {
+    const src = post.photoUrl || `${API_BASE}/api/public/posts/${encodeURIComponent(post.id)}/photos/0`;
+    resolvedPhotoUrl = src;
+    const imgEl = el("img", { src, alt: post.title || "Item photo", loading: "lazy" });
+    imgEl.onerror = () => { imgEl.remove(); if (!thumb.textContent) thumb.textContent = thumbText; };
+    thumb.append(imgEl);
+  } else if (isReturnedHistory && Number(post.photoCount) > 0 && !isPreview) {
+    thumb.textContent = thumbText;
+    authorizedImage(`/me/returned-items/${encodeURIComponent(post.id)}/photos/0`, `ret:${post.id}`)
+      .then(url => {
+        resolvedPhotoUrl = url;
+        thumb.replaceChildren(el("img", { src: url, alt: post.title || "Returned item" }));
+      }).catch(() => {});
+  } else {
+    thumb.textContent = thumbText;
+  }
+  if (Number(post.photoCount) > 0) {
+    thumb.append(el("span", { class: "ws-mp-thumb-count", text: `📷 ${Math.min(5, Number(post.photoCount))}` }));
+  }
+
+  const when = relativeTimeText(post.returnedAt || post.publishedAt || post.createdAt);
+  const metaParts = [post.category, post.cityName, post.approximateLocation].filter(Boolean);
+  const statusNote = isReturned && post.counterpartName
+    ? el("div", { class: "ws-mp-note is-returned", text: `${post.role === "OWNER" ? "Returned by" : "Returned to"} ${post.counterpartName}` })
+    : isPending
+      ? el("div", { class: "ws-mp-note", text: "Waiting for Admin approval" })
+      : null;
+
+  const list = isPreview ? (previewData.conversations || []) : (Array.isArray(conversations) ? conversations : []);
+  const unreadForPost = list.filter(c => c.postId === post.id).reduce((s, c) => s + Number(c.unread || 0), 0);
+  const hasChatForPost = list.some(c => c.postId === post.id);
+  const msgLabel = unreadForPost > 0 ? `Message (${unreadForPost})` : (hasChatForPost ? "Messages" : (isPending ? "Msg Admin" : "Message"));
+
+  const openDetails = () => openItemDetailModal({ ...post, isOwner: !isReturnedHistory, status: isReturned ? "RETURNED" : statusUpper }, {
+    isOwner: !isReturnedHistory,
+    isReturned: isReturnedHistory || isReturned,
+    resolvedPhotoUrl
+  });
+
+  const foot = el("div", { class: "ws-mp-foot" },
+    (!isPreview && !isReturned && statusUpper === "APPROVED" && post.id)
+      ? el("a", {
+        class: "wbtn ghost small",
+        href: `post.html?id=${encodeURIComponent(post.id)}#matches`,
+        onclick: ev => ev.stopPropagation()
+      }, navSvg("M12 8h.01M11 12h1v4h1M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Z"), el("span", { text: "Matches" }))
+      : el("button", {
+        class: "wbtn ghost small",
+        type: "button",
+        onclick: ev => { ev.stopPropagation(); openDetails(); }
+      }, navSvg("M12 8h.01M11 12h1v4h1M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Z"), el("span", { text: "Details" })),
+    el("button", {
+      class: "wbtn small",
+      type: "button",
+      onclick: ev => { ev.stopPropagation(); openChatForOwnPost(post, ev.currentTarget); }
+    }, navSvg("M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"), el("span", { text: msgLabel })),
+    el("button", {
+      class: "wbtn ghost small",
+      type: "button",
+      "aria-label": `Share ${post.title || "post"}`,
+      onclick: ev => { ev.stopPropagation(); openSharePostDialog({ ...post, status: isReturned ? "RETURNED" : statusUpper }); }
+    }, navSvg("M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"), el("span", { text: "Share" }))
+  );
+
+  const box = el("article", {
+    class: `ws-mypost-box${isPending ? " is-pending" : isReturned ? " is-returned" : ""}`,
+    tabindex: "0",
+    role: "button",
+    "aria-label": `${post.title || "Post"} — ${statusLabel}. Tap for full details.`
+  },
+    el("div", { class: "ws-mp-top" },
+      thumb,
+      el("div", { class: "ws-mp-info" },
+        el("div", { class: "ws-mp-badges" },
+          el("span", { class: `ws-tag ${post.postType || "LOST"}`, text: post.postType || "LOST" }),
+          el("span", { class: `ws-tag ${isReturned ? "RETURNED" : statusUpper === "APPROVED" ? "LIVE" : statusUpper}`, text: statusLabel }),
+          when ? el("span", { class: "ws-mp-time", text: when }) : null
+        ),
+        el("h3", { class: "ws-mp-title", text: post.title || "Untitled" }),
+        metaParts.length ? el("div", { class: "ws-mp-meta", text: metaParts.join(" · ") }) : null
+      )
+    ),
+    buildPostStatusTracker({ ...post, status: isReturned ? "RETURNED" : statusUpper }),
+    statusNote,
+    foot
+  );
+  box.addEventListener("click", openDetails);
+  box.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      openDetails();
+    }
+  });
+  return box;
+}
+
+function drawMyPostsGrid(posts) {
+  const grid = $("#postsGrid");
+  if (!grid) return;
+  const all = Array.isArray(posts) ? posts : [];
+  const isRet = p => String(p.status || "").toUpperCase() === "RETURNED" || p.closedReason === "RETURNED_BY_OWNER";
+  const countPending = all.filter(p => !isRet(p) && String(p.status || "").toUpperCase() === "PENDING").length;
+  const countLive = all.filter(p => !isRet(p) && String(p.status || "").toUpperCase() === "APPROVED").length;
+  const countReturned = all.filter(isRet).length;
+  if ($("#mpCountAll")) $("#mpCountAll").textContent = String(all.length);
+  if ($("#mpCountPending")) $("#mpCountPending").textContent = String(countPending);
+  if ($("#mpCountLive")) $("#mpCountLive").textContent = String(countLive);
+  if ($("#mpCountReturned")) $("#mpCountReturned").textContent = String(countReturned);
+
+  const filtered = all.filter(p => {
+    if (myPostsStatusFilter === "ALL") return true;
+    if (myPostsStatusFilter === "RETURNED") return isRet(p);
+    return !isRet(p) && String(p.status || "").toUpperCase() === myPostsStatusFilter;
+  });
+
+  if (!filtered.length) {
+    const emptyMsg = all.length
+      ? `No ${myPostsStatusFilter.toLowerCase()} posts yet. Tap "All" to see all your posts.`
+      : "You have no posts yet. Tap + Report Lost, Found or Stolen Alert above to post.";
+    grid.replaceChildren(empty(emptyMsg));
+    return;
+  }
+  grid.replaceChildren(...filtered.map(post => buildMyPostBoxCard(post)));
+}
+
 function renderPosts() {
   setPostsView(postsView);
   const grid = $("#postsGrid");
-  const draw = posts => {
-    grid.replaceChildren(...(posts.length ? posts.map(post => {
-      const actions = el("div", { class: "ws-post-actions" });
-      if (post.status === "APPROVED") {
-        if (isPreview) {
-          actions.append(el("button", { class: "wbtn ghost small", type: "button", text: "View & Matches", onclick: () => openPreviewItemModal(post) }));
-        } else {
-          actions.append(el("a", { class: "wbtn ghost small", href: `post.html?id=${encodeURIComponent(post.id)}`, text: "View & Matches" }));
-        }
-      }
-      if (post.status !== "REMOVED") {
-        actions.append(
-          el("button", { class: "wbtn ghost small", type: "button", text: "Share", onclick: () => openSharePostDialog(post) }),
-          el("button", { class: "wbtn ghost small", type: "button", text: "Edit", onclick: () => openEditPostDialog(post) }),
-          el("button", {
-            class: "wbtn small", type: "button", text: "Mark Returned",
-            onclick: async () => {
-              if (!(await wsConfirm({
-                title: "Mark Item Returned",
-                text: "Kya yeh cheez wapas mil gayi hai? Confirm karne par yeh public list se band ho jayegi.",
-                okText: "Yes, Returned"
-              }))) return;
-              try {
-                await apiJson(`/posts/${encodeURIComponent(post.id)}/close`, "POST", { reason: "RETURNED_BY_OWNER" });
-                flash("Alhamdulillah! Post marked as returned and closed.");
-                postsCache = null;
-                await loadDashboard();
-                renderPosts();
-              } catch (err) { flash(err.message, "error"); }
-            }
-          }),
-          el("button", {
-            class: "wbtn danger small", type: "button", text: "Delete",
-            onclick: async () => {
-              if (!(await wsConfirm({
-                title: "Delete Listing",
-                text: "Remove this post permanently from public listings?",
-                okText: "Delete Post",
-                danger: true
-              }))) return;
-              try {
-                await apiJson(`/posts/${encodeURIComponent(post.id)}`, "DELETE");
-                flash("Post removed.");
-                postsCache = null;
-                await loadDashboard();
-                renderPosts();
-              } catch (err) { flash(err.message, "error"); }
-            }
-          })
-        );
-      }
-      const photoNote = post.status === "PENDING" && Number(post.photoCount) > 0 && !post.photoUrl
-        ? el("small", { text: `📷 ${post.photoCount} photo${post.photoCount > 1 ? "s" : ""} attached (pending approval)`, style: "color:var(--gd);font-weight:600" })
-        : null;
-      const tracker = buildPostStatusTracker(post);
-      const footerWrap = el("div", { class: "ws-my-post-foot" }, tracker, photoNote, actions);
-      return itemCard(post, {
-        imageNode: (post.status === "APPROVED" || (isPreview && post.photoUrl)) ? publicImage(post) : null,
-        tags: [post.postType, post.status],
-        footerNode: footerWrap
-      });
-    }) : [empty("You have no posts yet. Tap + Report Lost, Found or Stolen Alert above to post.")]));
-  };
   if (isPreview) {
-    draw(previewData.myPosts.filter(post => post.status !== "RETURNED").sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)));
+    lastMyPostsList = [...previewData.myPosts].sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+    drawMyPostsGrid(lastMyPostsList);
     return;
   }
   grid.replaceChildren(empty("Loading your posts..."));
   const stop = onSnapshot(query(collection(db, "lost_found_posts"), where("ownerId", "==", user.uid)), snapshot => {
-    const posts = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
-      .filter(post => post.status !== "RETURNED")
+    lastMyPostsList = snapshot.docs.map(item => ({ id: item.id, ...item.data() }))
       .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
-    draw(posts);
+    drawMyPostsGrid(lastMyPostsList);
     stop();
   }, () => grid.replaceChildren(empty("Could not load your posts.")));
 }
@@ -2717,20 +3092,9 @@ async function renderReturned(targetGrid = $("#returnedGrid")) {
   targetGrid.replaceChildren(empty("Loading your returned items..."));
   try {
     const { items } = await apiJson("/me/returned-items");
-    targetGrid.replaceChildren(...(items.length ? items.map(item => {
-      const media = el("div", { class: "ph", text: "Returned" });
-      if (item.photoCount > 0) {
-        authorizedImage(`/me/returned-items/${encodeURIComponent(item.id)}/photos/0`, `ret:${item.id}`)
-          .then(url => media.replaceWith(el("img", { src: url, alt: "" }))).catch(() => {});
-      }
-      const card = itemCard(item, { imageNode: media, tags: ["RETURNED", item.postType] });
-      card.lastChild.append(
-        el("small", { text: `Returned ${dayText(item.returnedAt)}` }),
-        el("small", { text: `${item.role === "OWNER" ? "Returned to you by" : "You returned it to"} ${item.counterpartName}` }),
-        item.description ? el("small", { text: item.description }) : null,
-        item.certificateId ? el("a", { href: `certificate.html?id=${encodeURIComponent(item.certificateId)}`, text: "View certificate" }) : null);
-      return card;
-    }) : [empty("No returned items yet. Verified returns will appear here, privately.")]));
+    targetGrid.replaceChildren(...(items.length
+      ? items.map(item => buildMyPostBoxCard({ ...item, status: "RETURNED" }, { isReturnedHistory: true }))
+      : [empty("No returned items yet. Verified returns will appear here, privately.")]));
   } catch (error) { targetGrid.replaceChildren(empty(error.message)); }
 }
 

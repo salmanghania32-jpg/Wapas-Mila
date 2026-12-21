@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="View a public Wapas Mila lost or found item report.">
+<meta name="description" content="View a Wapas Mila lost, found, or stolen item report and matching community posts.">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
 <link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
@@ -11,22 +11,28 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
 <link rel="shortcut icon" href="/favicon.ico">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=43">
+<link rel="stylesheet" href="style.css?v=48">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
 <meta property="og:site_name" content="Wapas Mila">
-<title>Item details — Wapas Mila</title>
+<title>Item details &amp; matches — Wapas Mila</title>
 </head>
 <body data-page="post">
 <div id="configBanner" class="config-banner" hidden></div>
 <header class="nav"><a class="brand" href="index.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a><button class="btn btn-install btn-sm install-top" data-install-app type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button><button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button><nav id="navLinks" class="nav-links"></nav></header>
 <main class="page-wrap wide">
-  <a href="lost-found.html">&larr; Back to Lost &amp; Found</a>
-  <div id="postMessage" class="alert" hidden></div>
+  <div class="post-back-row">
+    <a class="post-back-link" id="postBackLink" href="workspace.html#posts">&larr; Back to Workspace</a>
+    <a class="post-back-link" href="lost-found.html">Browse Lost &amp; Found</a>
+  </div>
+  <div id="postMessage" class="alert" role="status">Loading item details...</div>
   <article id="postDetails" class="card post-detail" hidden>
     <div id="postPhotos" class="post-photos"></div>
-    <span id="postType" class="post-type"></span>
+    <div class="post-badge-row">
+      <span id="postType" class="post-type"></span>
+      <span id="postStatusBadge" class="badge badge-APPROVED">LIVE</span>
+    </div>
     <h1 id="postTitle"></h1>
     <p id="postDescription" class="post-description"></p>
     <dl class="details">
@@ -36,11 +42,12 @@
       <dt>City</dt><dd id="postCity"></dd>
       <dt>Approximate area</dt><dd id="postArea"></dd>
       <dt>Event date</dt><dd id="postDate"></dd>
-      <dt>Post status</dt><dd><span class="badge badge-APPROVED">APPROVED</span></dd>
     </dl>
-    <p class="hint">Exact location and ownership clues are private. Confirm item details through Wapas Mila chat.</p>
+    <div id="postPrivateBox" class="alert alert-info" hidden></div>
+    <p class="hint">Exact location and ownership clues are private. Confirm item details through Wapas Mila private chat.</p>
     <div class="acts">
-      <button id="startChat" class="btn" type="button" hidden>Chat with item owner</button>
+      <button id="startChat" class="btn" type="button" hidden>Message Creator</button>
+      <a id="ownerChatsLink" class="btn" href="chat.html" hidden>Open Messages</a>
       <button id="reportPost" class="btn btn-outline" type="button" hidden>Report this post</button>
     </div>
     <div id="postShareWrap" class="post-share-wrap" hidden>
@@ -48,6 +55,17 @@
       <div id="postShareBar"></div>
     </div>
   </article>
+
+  <section id="postMatchesSection" class="card post-matches-card" hidden>
+    <div class="post-matches-head">
+      <div>
+        <h2>Possible Matches</h2>
+        <p class="hint" id="postMatchesSub">Checking community reports that match this item...</p>
+      </div>
+      <a class="btn btn-outline btn-sm" href="lost-found.html">All Listings</a>
+    </div>
+    <div id="postMatchesList" class="post-matches-grid"></div>
+  </section>
 </main>
 <footer class="site-footer">
   <div class="footer-main section-shell">
@@ -71,8 +89,8 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=15"></script>
-<script type="module" src="post.js?v=4"></script>
+<script type="module" src="app.js?v=16"></script>
+<script type="module" src="post.js?v=5"></script>
 <script src="site.js?v=4" defer></script>
 <script type="module" src="pwa.js"></script>
 </body>

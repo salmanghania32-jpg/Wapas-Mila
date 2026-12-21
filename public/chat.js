@@ -259,9 +259,11 @@ async function openChat(chatId, knownChat = null) {
     latestChatDoc = chat;
     activeChatBlocked = false;
     $("#chatLayout").dataset.open = "true";
+    const emptyState = $("#chatEmptyState");
+    if (emptyState) emptyState.hidden = true;
     $("#chatThread").hidden = false;
     $("#chatTitle").textContent = chat.postTitle || "Lost & Found conversation";
-    $("#chatSubtitle").textContent = chat.status === "OPEN" ? "Private conversation" : "This conversation is under review.";
+    $("#chatSubtitle").textContent = chat.status === "OPEN" ? "Private moderated conversation" : "This conversation is under review.";
     const viewPostBtn = $("#viewPostBtn");
     if (viewPostBtn) {
       if (chat.postId) {
@@ -281,13 +283,48 @@ async function openChat(chatId, knownChat = null) {
 
     let attachmentVersion = null;
     let cachedMessages = [];
+    let optimisticMessages = [];
+    let lastReadCallMs = 0;
+    let readTimer = null;
+    const createReceiptTick = state => {
+      if (!state) return null;
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      const addPath = d => { const p = document.createElementNS(ns, "path"); p.setAttribute("d", d); svg.append(p); };
+      let cls = "wm-tick", label = "";
+      if (state === "SENDING") {
+        cls += " is-sending"; label = "Sending";
+        const c = document.createElementNS(ns, "circle");
+        c.setAttribute("cx", "12"); c.setAttribute("cy", "12"); c.setAttribute("r", "9");
+        svg.append(c); addPath("M12 7v5l3 2");
+      } else if (state === "READ") {
+        cls += " is-read"; label = "Seen";
+        addPath("M1.5 12.5l4.2 4.2L14 8.5"); addPath("M8.5 12.5l4.2 4.2L22 7.5");
+      } else if (state === "DELIVERED") {
+        cls += " is-delivered"; label = "Delivered";
+        addPath("M1.5 12.5l4.2 4.2L14 8.5"); addPath("M8.5 12.5l4.2 4.2L22 7.5");
+      } else {
+        cls += " is-sent"; label = "Sent";
+        addPath("M4.5 12.5l5 5L19.5 7.5");
+      }
+      const span = document.createElement("span");
+      span.className = cls; span.title = label; span.setAttribute("aria-label", label);
+      const txt = document.createElement("span"); txt.textContent = label;
+      span.append(svg, txt);
+      return span;
+    };
     const paintMessages = () => {
       const box = $("#messages");
+      const pendingOpt = optimisticMessages.filter(m => !cachedMessages.some(s => s.senderId === currentUser.uid && s.text === m.text && toMs(s.createdAt) >= m.createdAt - 5000));
+      const allMsgs = [...cachedMessages, ...pendingOpt].sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
       box.replaceChildren();
-      cachedMessages.forEach(message => {
+      allMsgs.forEach(message => {
         const mine = message.senderId === currentUser.uid;
+        const isSending = Boolean(message._sending);
         const item = document.createElement("div");
-        item.className = "message" + (mine ? " mine" : "");
+        item.className = "message" + (mine ? " mine" : "") + (isSending ? " is-sending" : "");
 
         const body = document.createElement("span");
         body.textContent = message.status === "PENDING_REVIEW"
@@ -296,17 +333,41 @@ async function openChat(chatId, knownChat = null) {
 
         const meta = document.createElement("small");
         meta.className = "message-meta";
-        const receipt = mine && latestChatDoc ? messageReceipt(message, currentUser.uid, latestChatDoc) : null;
-        const receiptText = { SENT: "✓ Sent", DELIVERED: "✓✓ Delivered", READ: "✓✓ Read" }[receipt] || "";
-        meta.textContent = `${fmtDateTime(toMs(message.createdAt))}${receiptText ? " · " + receiptText : ""}`;
+        const timeText = document.createElement("span");
+        timeText.textContent = isSending ? "Just now" : fmtDateTime(toMs(message.createdAt));
+        meta.append(timeText);
+        const receipt = mine ? (isSending ? "SENDING" : (latestChatDoc ? messageReceipt(message, currentUser.uid, latestChatDoc) : "SENT")) : null;
+        const tickEl = createReceiptTick(receipt);
+        if (tickEl) meta.append(tickEl);
 
         item.append(body, meta);
         box.append(item);
       });
       box.scrollTop = box.scrollHeight;
     };
+    window.__wmChatOptimistic = {
+      push: msg => { optimisticMessages.push(msg); paintMessages(); },
+      drop: tempId => { optimisticMessages = optimisticMessages.filter(m => m.id !== tempId); paintMessages(); }
+    };
 
-    const markRead = () => api("/chats/" + encodeURIComponent(chatId) + "/read", "POST", {}).catch(() => {});
+    const markRead = (force = false) => {
+      if (document.visibilityState === "hidden") return;
+      const nowMs = Date.now();
+      if (!force && nowMs - lastReadCallMs < 900) {
+        if (!readTimer) readTimer = setTimeout(() => { readTimer = null; markRead(true); }, 950);
+        return;
+      }
+      lastReadCallMs = nowMs;
+      api("/chats/" + encodeURIComponent(chatId) + "/read", "POST", {}).catch(() => {});
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && activeChat === chatId) markRead(true);
+    };
+    document.removeEventListener("visibilitychange", window.__wmChatVisibleHandler);
+    window.removeEventListener("focus", window.__wmChatVisibleHandler);
+    window.__wmChatVisibleHandler = onVisible;
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
 
     threadUnsubscribe = onSnapshot(doc(db, "chats", chatId), snapshot => {
       if (!snapshot.exists()) {
@@ -319,7 +380,7 @@ async function openChat(chatId, knownChat = null) {
         notice("Chat access denied.", "error");
         return;
       }
-      $("#chatSubtitle").textContent = current.status === "OPEN" ? "Private conversation" : "This conversation is under review.";
+      $("#chatSubtitle").textContent = current.status === "OPEN" ? "Direct private chat with post creator" : "This conversation is under review.";
       $("#confirmReturn").hidden = current.status !== "OPEN";
       paintMessages();
       const nextVersion = current.attachmentsUpdatedAt?.toMillis?.() || 0;
@@ -340,7 +401,7 @@ async function openChat(chatId, knownChat = null) {
       },
       () => notice("Could not load messages. Check that you are a participant.", "error")
     );
-    markRead();
+    markRead(true);
     history.replaceState(null, "", "chat.html?chat=" + encodeURIComponent(chatId));
   } catch (error) {
     notice(error.message || "Could not open this conversation.", "error");
@@ -425,7 +486,9 @@ async function loadApprovedAttachments(chatId) {
     const result = await api("/chats/" + encodeURIComponent(chatId) + "/attachments", "GET");
     const box = $("#attachmentList");
     box.replaceChildren();
-    result.attachments.forEach(file => {
+    const list = Array.isArray(result.attachments) ? result.attachments : [];
+    box.hidden = !list.length;
+    list.forEach(file => {
       if (!isSafeAttachmentUrl(file?.downloadUrl)) return;
       const link = document.createElement("a");
       link.href = file.downloadUrl;
@@ -458,12 +521,24 @@ $("#chatForm").addEventListener("submit", async event => {
   if (!text) return;
   const send = event.currentTarget.querySelector('button[type="submit"]');
   send.disabled = true;
+  const tempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  $("#chatText").value = "";
+  window.__wmChatOptimistic?.push({
+    id: tempId,
+    senderId: currentUser.uid,
+    text,
+    status: "SENT",
+    createdAt: Date.now(),
+    _sending: true
+  });
   try {
     const result = await api("/chats/" + encodeURIComponent(activeChat) + "/messages", "POST", { text });
-    $("#chatText").value = "";
+    window.__wmChatOptimistic?.drop(tempId);
     $("#appealRestriction").hidden = !result.restricted;
     $("#chatText").focus();
   } catch (error) {
+    window.__wmChatOptimistic?.drop(tempId);
+    if (!$("#chatText").value) $("#chatText").value = text;
     notice(error.message, "error");
     if (error.data?.blocked) {
       setTimeout(() => location.replace("pending.html"), 1400);

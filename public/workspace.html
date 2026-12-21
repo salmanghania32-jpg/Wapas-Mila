@@ -16,12 +16,12 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preload" as="image" href="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg">
-<link rel="modulepreload" href="workspace.js?v=23">
+<link rel="modulepreload" href="workspace.js?v=27">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=43">
-<link rel="stylesheet" href="workspace.css?v=22">
+<link rel="stylesheet" href="style.css?v=48">
+<link rel="stylesheet" href="workspace.css?v=29">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -447,6 +447,7 @@
                   <small id="chatSub"></small>
                 </div>
                 <div class="chat-head-actions">
+                  <a class="wbtn ghost small" id="chatFullPageLink" href="chat.html" hidden>Full Chat Page</a>
                   <a class="wbtn ghost small" id="chatPostLink" href="#" hidden>View Item</a>
                   <button class="wbtn small" id="confirmReturnBtn" type="button" hidden>Confirm Return</button>
                   <button class="wbtn ghost small" id="reportBtn" type="button">Report</button>
@@ -485,15 +486,21 @@
           </div>
         </div>
         <div class="ws-tabs" role="group" aria-label="Post views"><button type="button" id="tabActive" aria-pressed="true">My Posts</button><button type="button" id="tabReturned" aria-pressed="false">Returned Items History</button></div>
-        <div class="ws-gallery" id="postsGrid"></div>
-        <div id="returnedGrid" class="ws-gallery" hidden></div>
+        <div class="ws-mp-filters" id="myPostsStatusBar" role="group" aria-label="Filter my posts by status">
+          <button type="button" class="ws-mp-chip" data-mp-status="ALL" aria-pressed="true">All <span class="ws-mp-count" id="mpCountAll">0</span></button>
+          <button type="button" class="ws-mp-chip" data-mp-status="PENDING" aria-pressed="false">Pending <span class="ws-mp-count" id="mpCountPending">0</span></button>
+          <button type="button" class="ws-mp-chip" data-mp-status="APPROVED" aria-pressed="false">Live <span class="ws-mp-count" id="mpCountLive">0</span></button>
+          <button type="button" class="ws-mp-chip" data-mp-status="RETURNED" aria-pressed="false">Returned <span class="ws-mp-count" id="mpCountReturned">0</span></button>
+        </div>
+        <div class="ws-my-posts-grid" id="postsGrid"></div>
+        <div id="returnedGrid" class="ws-my-posts-grid" hidden></div>
       </section>
 
       <section class="ws-section" id="sec-returned" hidden>
         <div class="ws-h">
           <div><h1>Returned Items History</h1><p class="ws-sub">Verified returns you participated in, kept private between participants and Admin.</p></div>
         </div>
-        <div class="ws-gallery" id="returnedHistoryGrid"></div>
+        <div class="ws-my-posts-grid" id="returnedHistoryGrid"></div>
       </section>
 
       <section class="ws-section" id="sec-notifications" hidden>
@@ -770,20 +777,24 @@
 
 <dialog id="wsItemDetailDialog" class="ws-dialog ws-dialog-wide" aria-labelledby="wsItemDlgTitle">
   <img id="wsItemDlgImg" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px;margin-bottom:12px" hidden>
-  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">
     <span class="ws-tag" id="wsItemDlgType">LOST</span>
+    <span class="ws-tag" id="wsItemDlgStatus" hidden>LIVE</span>
     <small id="wsItemDlgMeta" style="color:var(--mute)"></small>
   </div>
   <h2 id="wsItemDlgTitle" style="margin:0 0 8px">Item Details</h2>
+  <div id="wsItemDlgTracker" style="margin-bottom:10px" hidden></div>
   <div class="ws-dlg-specs" id="wsItemDlgSpecs" hidden></div>
-  <p id="wsItemDlgDesc" style="margin:0 0 14px;color:var(--mute);line-height:1.55"></p>
+  <p id="wsItemDlgDesc" style="margin:0 0 12px;color:var(--mute);line-height:1.55;white-space:pre-line"></p>
+  <div id="wsItemDlgPrivate" class="ws-dlg-private" hidden></div>
+  <div id="wsItemDlgOwnerActs" class="ws-dlg-owner-acts" hidden></div>
   <div id="wsItemDlgShareWrap" class="ws-dlg-share-wrap">
     <span class="ws-dlg-share-title">Share with Wapas Mila Link</span>
     <div id="wsItemDlgShare"></div>
   </div>
   <div class="ws-actions" style="justify-content:flex-end">
     <button type="button" class="wbtn ghost small" id="wsItemDlgClose">Close</button>
-    <a class="wbtn ghost small" id="wsItemDlgFullLink" href="#" hidden>Full Page</a>
+    <a class="wbtn ghost small" id="wsItemDlgFullLink" href="#" hidden>Full Page &amp; Matches</a>
     <button type="button" class="wbtn small" id="wsItemDlgChat">Message Now</button>
   </div>
 </dialog>
@@ -803,6 +814,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=23"></script>
+<script type="module" src="workspace.js?v=27"></script>
 </body>
 </html>
