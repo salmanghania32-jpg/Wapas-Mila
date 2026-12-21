@@ -398,22 +398,36 @@ async function afterLogin(user, msgEl, options = {}) {
       location.replace("index.html");
       return;
     }
-    if (user.email) {
-      const avail = await A.checkRegistrationAvailability({ email: user.email }).catch(() => null);
-      if (avail && avail.emailAvailable === false) {
-        // Account already exists — retry profile lookup once (triggers server relink for verified emails).
-        profile = await A.getProfile(user.uid, { force: true }).catch(() => null);
-        if (!profile) {
-          if (user.emailVerified) {
-            location.replace(safeNextTarget(new URLSearchParams(location.search).get("next")) || "workspace.html");
-            return;
-          }
-          location.replace("verify-email.html");
+    const loginNext = safeNextTarget(new URLSearchParams(location.search).get("next"));
+    const avail = user.email
+      ? await A.checkRegistrationAvailability({ email: user.email }).catch(() => null)
+      : null;
+    if (avail && avail.emailAvailable === false) {
+      // Account already exists — retry profile lookup once (triggers server relink for verified emails).
+      profile = await A.getProfile(user.uid, { force: true }).catch(() => null);
+      if (!profile) {
+        if (user.emailVerified) {
+          location.replace(loginNext || "workspace.html");
           return;
         }
+        location.replace("verify-email.html");
+        return;
       }
     }
     if (!profile) {
+      if (!options.fromSignup) {
+        if (avail && avail.emailAvailable === true) {
+          notice(msgEl, "No Wapas Mila account was found for this email. Click 'Create an account' to sign up first.", "error");
+          await A.logout().catch(() => {});
+          return;
+        }
+        if (user.emailVerified) {
+          location.replace(loginNext || "workspace.html");
+          return;
+        }
+        notice(msgEl, "Could not verify your account right now. Please try logging in again.", "error");
+        return;
+      }
       location.replace("signup.html?complete=1");
       return;
     }

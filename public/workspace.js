@@ -3040,7 +3040,17 @@ async function start() {
       stored = await A.getProfile(user.uid, { force: true }).catch(() => null);
     }
   }
-  if (!stored) { location.href = "signup.html?complete=1"; return; }
+  if (!stored) {
+    if (prefetchError) throw prefetchError;
+    const avail = user.email
+      ? await A.checkRegistrationAvailability({ email: user.email }).catch(() => null)
+      : null;
+    if (avail && avail.emailAvailable === true) {
+      location.href = "signup.html?complete=1";
+      return;
+    }
+    throw new Error("Could not verify your account profile right now. Please refresh the page.");
+  }
   if (stored.status === "PENDING" || stored.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }
   if (!user.emailVerified) { location.replace("verify-email.html"); return; }

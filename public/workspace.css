@@ -1056,7 +1056,7 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
 .ws-dlg-share-wrap .ws-dlg-share-title{display:block;font-size:.78rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--gd);margin-bottom:8px}
 
 /* ---------- v22: Clean 3D Tactile Workspace, Stolen Alerts, My City Filter & Mobile +Post ---------- */
-.ws-card{
+.ws-card:not(.ws-welcome){
   background:linear-gradient(180deg,#FFFFFF 0%,#F9FCFA 100%);
   border:1px solid #C6DDCB;
   border-radius:18px;
@@ -1067,7 +1067,13 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
   transform:translateY(-2px);
   box-shadow:0 5px 0 #C5DACB,0 16px 30px -14px rgba(10,36,21,.2);
 }
-.ws-welcome{
+.ws-card.ws-welcome,.ws-welcome{
+  background:
+    radial-gradient(360px 180px at 94% 16%, rgba(134,239,172,.20), transparent 72%),
+    linear-gradient(128deg, #092415 0%, #124428 56%, #15803D 100%);
+  color:#fff;
+  border:1px solid rgba(167,243,208,.22);
+  border-radius:18px;
   box-shadow:0 5px 0 #0E4023,0 18px 34px -16px rgba(10,36,21,.38);
 }
 .wbtn{
