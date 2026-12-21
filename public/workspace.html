@@ -16,12 +16,12 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preload" as="image" href="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg">
-<link rel="modulepreload" href="workspace.js?v=22">
+<link rel="modulepreload" href="workspace.js?v=23">
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=43">
-<link rel="stylesheet" href="workspace.css?v=22">
+<link rel="stylesheet" href="style.css?v=47">
+<link rel="stylesheet" href="workspace.css?v=23">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -140,7 +140,7 @@
           </div>
           <label class="wbtn small" style="cursor:pointer">
             <span>Upload Profile Photo</span>
-            <input id="dashPhotoInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+            <input id="dashPhotoInput" class="signup-photo-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
           </label>
         </div>
 
@@ -580,7 +580,7 @@
               <div class="ws-actions" style="margin-top:10px">
                 <label class="wbtn ghost small" style="cursor:pointer">
                   <span id="accPhotoBtnLabel">Change Profile Photo</span>
-                  <input id="accPhotoInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                  <input id="accPhotoInput" class="signup-photo-input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
                 </label>
               </div>
             </div>
@@ -803,6 +803,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=22"></script>
+<script type="module" src="workspace.js?v=23"></script>
 </body>
 </html>

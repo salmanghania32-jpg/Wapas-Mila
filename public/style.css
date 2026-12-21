@@ -1841,18 +1841,54 @@ html.wm-loc-locked body{overflow:hidden}
 .wm-loc-gate-btn-ghost:hover{background:var(--mist)}
 
 .wm-loc-quick-btn{
-  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  white-space:normal;text-align:center;line-height:1.25;max-width:100%;
+  min-height:42px;padding:9px 14px;
   background:linear-gradient(180deg,#1A9145,#15803D);color:#fff;border:0;
   box-shadow:0 3px 0 #0F5127,0 6px 14px rgba(21,128,61,.22);
 }
+.wm-loc-quick-btn svg{flex:none}
 .wm-loc-quick-btn:hover{background:linear-gradient(180deg,#15803D,#14532D)}
 .wm-loc-oneclick-strip{
-  display:flex;align-items:center;flex-wrap:wrap;gap:10px;
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px;max-width:100%;
   margin:4px 0 14px;padding:11px 13px;border-radius:12px;
   background:#F0FDF4;border:1px solid #BBF7D0;
 }
+.wm-loc-oneclick-strip .hint{
+  flex:1 1 200px;min-width:0;line-height:1.4;
+}
 .wm-loc-inline-status{
   display:block;width:100%;font-size:.78rem;font-weight:600;color:#14532D;margin-top:4px;
+}
+@media (max-width:640px){
+  .wm-loc-oneclick-strip{
+    flex-direction:column;align-items:stretch;gap:8px;padding:11px 12px;
+  }
+  .wm-loc-quick-btn{
+    width:100%;min-height:44px;font-size:.86rem;padding:10px 12px;
+  }
+  .wm-loc-oneclick-strip .hint{
+    flex:none;width:100%;text-align:center;font-size:.8rem;
+  }
+  .signup-quick-city-head{
+    flex-direction:column;align-items:stretch;gap:6px;
+  }
+  .signup-detect-btn{
+    width:100%;justify-content:center;white-space:normal;text-align:center;min-height:42px;
+  }
+  .wm-loc-gate-actions{
+    flex-direction:column;align-items:stretch;
+  }
+  .wm-loc-gate-btn,
+  .wm-loc-gate-btn-ghost{
+    width:100%;justify-content:center;text-align:center;white-space:normal;min-height:44px;
+  }
+  .auth-dup-actions{
+    display:grid;grid-template-columns:1fr;gap:8px;
+  }
+  .auth-dup-actions .btn{
+    width:100%;justify-content:center;
+  }
 }
 .post-type.is-stolen{
   background:#FEE2E2;color:#991B1B;border:1px solid #FCA5A5;

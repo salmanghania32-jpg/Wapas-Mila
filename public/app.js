@@ -392,8 +392,25 @@ async function afterLogin(user, msgEl, options = {}) {
       location.replace("index.html");
       return;
     }
-    location.replace("signup.html?complete=1");
-    return;
+    if (user.email) {
+      const avail = await A.checkRegistrationAvailability({ email: user.email }).catch(() => null);
+      if (avail && avail.emailAvailable === false) {
+        // Account already exists — retry profile lookup once (triggers server relink for verified emails).
+        profile = await A.getProfile(user.uid, { force: true }).catch(() => null);
+        if (!profile) {
+          if (user.emailVerified) {
+            location.replace(safeNextTarget(new URLSearchParams(location.search).get("next")) || "workspace.html");
+            return;
+          }
+          location.replace("verify-email.html");
+          return;
+        }
+      }
+    }
+    if (!profile) {
+      location.replace("signup.html?complete=1");
+      return;
+    }
   }
   if (profile.status === "BLOCKED") {
     location.replace("pending.html");
@@ -1448,12 +1465,17 @@ async function initSignup() {
             await afterLogin(user, msg, { fromSignup: false });
             return;
           }
+          // Account already exists on Wapas Mila; do not trap verified existing logins on Complete Profile.
+          if (user.emailVerified) {
+            location.replace("workspace.html");
+            return;
+          }
           emailEl.setAttribute("aria-invalid", "true");
           if (emailHint) {
             emailHint.textContent = "This Gmail address is already registered to a Wapas Mila account.";
             emailHint.style.color = "#B91C1C";
           }
-          notice(msg, "This Gmail address is already registered on Wapas Mila. Log in to open your User Workspace, or use another Google account.", "error");
+          notice(msg, "This Gmail address already has a Wapas Mila account. Please log in to open your User Workspace (this page is only for creating a new account).", "error");
           let dupActions = $("#dupAccountActions");
           if (!dupActions && msg?.parentNode) {
             dupActions = document.createElement("div");

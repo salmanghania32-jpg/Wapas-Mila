@@ -454,13 +454,11 @@ function wsPrompt({ title = "Provide Details", hint = "", minLength = 5, submitT
 
 function isSafeImageUrl(url) {
   if (typeof url !== "string" || !url.trim()) return false;
-  if (url.startsWith("assets/") || url.startsWith("/api/") || url.startsWith("blob:") || url.startsWith("data:image/")) return true;
-  try {
-    const parsed = new URL(url, location.origin);
-    return parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
+  const trimmed = url.trim();
+  if (trimmed.startsWith("profile-photos/")) return false;
+  if (trimmed.startsWith("assets/") || trimmed.startsWith("/api/") || trimmed.startsWith("blob:") || trimmed.startsWith("data:image/")) return true;
+  if (/^https:\/\//i.test(trimmed)) return true;
+  return false;
 }
 
 async function startChatFromPost(post, btn = null) {
@@ -877,10 +875,13 @@ async function handleMemberPhotoUpload(file, labelNode) {
       photoUrls.set(cacheKey, localUrl);
     }
     dash.profile.photoPath = photoPath;
-    profile.profilePhotoPath = photoPath;
+    if (profile) profile.profilePhotoPath = photoPath;
     syncProfileChrome();
-    if ($("#dashAvatar")) avatar($("#dashAvatar"), dash.profile.fullName, photoPath);
-    if ($("#accAvatar")) avatar($("#accAvatar"), dash.profile.fullName, photoPath);
+    if ($("#dashAvatar")) avatar($("#dashAvatar"), dash.profile.fullName, localUrl);
+    if ($("#accAvatar")) avatar($("#accAvatar"), dash.profile.fullName, localUrl);
+    if ($("#topAvatar")) avatar($("#topAvatar"), dash.profile.fullName, localUrl);
+    if ($("#sideUserAvatar")) avatar($("#sideUserAvatar"), dash.profile.fullName, localUrl);
+    if ($("#missingPhotoAlert")) $("#missingPhotoAlert").hidden = true;
     if ($("#accPhotoNote")) $("#accPhotoNote").textContent = "Mandatory profile photo active and visible to signed-in members.";
     if (currentSection === "profile") renderProfile();
     flash("Profile photo updated successfully.");
@@ -3020,9 +3021,25 @@ async function start() {
   const dashPrefetch = canPrefetchDash
     ? loadDashboard().catch(err => { prefetchError = err; return null; })
     : null;
-  const stored = isPreview
+  let stored = isPreview
     ? { status: "APPROVED", ...previewData.profile }
-    : (A.peekProfileHint(user.uid) || await A.getProfile(user.uid));
+    : (A.peekProfileHint(user.uid) || await A.getProfile(user.uid).catch(() => null));
+  if (!stored && dashPrefetch) {
+    await dashPrefetch;
+    if (dash?.profile) {
+      stored = {
+        uid: user.uid,
+        status: dash.profile.status || "APPROVED",
+        fullName: dash.profile.fullName || user.displayName || "Member",
+        email: dash.profile.email || user.email || "",
+        cityName: dash.profile.cityName || "",
+        province: dash.profile.province || "",
+        profilePhotoPath: dash.profile.photoPath || `profile-photos/${user.uid}/avatar.jpg`
+      };
+    } else {
+      stored = await A.getProfile(user.uid, { force: true }).catch(() => null);
+    }
+  }
   if (!stored) { location.href = "signup.html?complete=1"; return; }
   if (stored.status === "PENDING" || stored.status === "BLOCKED") { location.replace("pending.html"); return; }
   if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }

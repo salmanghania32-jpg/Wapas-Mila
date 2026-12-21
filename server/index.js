@@ -279,7 +279,14 @@ async function recoverProfileByVerifiedEmail(decoded) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return null;
   try {
     const matches = await adminDb.collection("users").where("email", "==", email).limit(5).get();
-    const candidate = matches.docs.find(d => d.id !== decoded.uid && String(d.data()?.email || "").trim().toLowerCase() === email);
+    let candidate = matches.docs.find(d => d.id !== decoded.uid && String(d.data()?.email || "").trim().toLowerCase() === email);
+    if (!candidate) {
+      const authByEmail = await adminAuth.getUserByEmail(email).catch(() => null);
+      if (authByEmail?.uid && authByEmail.uid !== decoded.uid) {
+        const directSnap = await adminDb.doc("users/" + authByEmail.uid).get().catch(() => null);
+        if (directSnap?.exists) candidate = directSnap;
+      }
+    }
     if (!candidate) return null;
     const oldUid = candidate.id;
     const oldData = candidate.data() || {};
