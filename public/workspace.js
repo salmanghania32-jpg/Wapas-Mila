@@ -6,7 +6,14 @@ import {
   doc, collection, query, where, orderBy, limit, onSnapshot, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
-import * as A from "./auth.js";
+import * as A from "./auth.js?v=3";
+import {
+  COUNTRY,
+  PROVINCES,
+  cityId as makeCityId,
+  getAllPakistanCities,
+  getAllPakistanDistricts
+} from "./cities.js?v=2";
 import { readProfilePhoto, precompressProfilePhoto } from "./profile-photos.js?v=2";
 import { messageReceipt, toMs } from "./chat-receipts.js";
 import { initLocationVpnGuard, refreshLocationVerification, triggerOneClickLocation, startLocationPermissionWatcher, formatDetectedLocation, getCachedLocation } from "./location-guard.js";
@@ -2662,12 +2669,30 @@ function postTypeHeading(type) {
   return type === "FOUND" ? "Found Item" : type === "STOLEN" ? "Stolen / Theft Alert" : "Lost Item";
 }
 
+function populateWsLocationLists(province = "", districtListId = "epDistrictList", cityListId = "epCityList") {
+  const provList = $("#pkProvinceList");
+  if (provList && !provList.children.length) {
+    provList.replaceChildren(...PROVINCES.map(p => el("option", { value: p })));
+  }
+  const cleanProv = PROVINCES.find(p => p.toLowerCase() === String(province || "").trim().toLowerCase()) || "";
+  const distList = document.getElementById(districtListId);
+  if (distList) {
+    distList.replaceChildren(...getAllPakistanDistricts(cleanProv).map(d => el("option", { value: d })));
+  }
+  const cityList = document.getElementById(cityListId);
+  if (cityList) {
+    cityList.replaceChildren(...getAllPakistanCities(cleanProv).map(c => el("option", { value: c })));
+  }
+}
+
 function applyWsPostLocation(res) {
   const statusEl = $("#wsOneClickLocStatus");
   if (res?.location) {
-    if ($("#epCity") && res.location.city) $("#epCity").value = res.location.city;
     if ($("#epProvince") && res.location.province) $("#epProvince").value = res.location.province;
+    if ($("#epDistrict") && res.location.district) $("#epDistrict").value = res.location.district;
+    if ($("#epCity") && res.location.city) $("#epCity").value = res.location.city;
     if ($("#epArea") && !$("#epArea").value && res.location.area) $("#epArea").value = res.location.area;
+    populateWsLocationLists($("#epProvince")?.value || "", "epDistrictList", "epCityList");
     if (statusEl) statusEl.textContent = `Auto-filled: ${formatDetectedLocation(res.location)}`;
     if (dash?.profile) {
       dash.profile.detectedLocation = res.location;
@@ -2676,7 +2701,7 @@ function applyWsPostLocation(res) {
   } else if (res?.geoError === "denied") {
     if (statusEl) statusEl.textContent = "Browser mein Location block hai — Allow karte hi auto-fill ho jayegi.";
   } else if (res?.geoError) {
-    if (statusEl) statusEl.textContent = "Tap 'Turn ON Location & Auto-Fill' to enable GPS or type city manually.";
+    if (statusEl) statusEl.textContent = "Tap 'Turn ON Location & Auto-Fill' to enable GPS or type city & district manually.";
   }
 }
 
@@ -2723,7 +2748,9 @@ function openEditPostDialog(post) {
   $("#epBrand").value = post.brand || "";
   $("#epColor").value = post.color || "";
   $("#epCity").value = post.cityName || (isNew ? (dash?.profile?.cityName || profile?.cityName || "") : "");
+  if ($("#epDistrict")) $("#epDistrict").value = post.district || (isNew ? (dash?.profile?.district || profile?.district || "") : "");
   $("#epProvince").value = post.province || (isNew ? (dash?.profile?.province || profile?.province || "") : "");
+  populateWsLocationLists($("#epProvince").value, "epDistrictList", "epCityList");
   $("#epArea").value = post.approximateLocation || "";
   $("#epDesc").value = post.description || "";
   $("#editPostDialog").showModal();
@@ -2770,6 +2797,7 @@ $("#editPostForm")?.addEventListener("submit", async event => {
       brand: $("#epBrand").value.trim(),
       color: $("#epColor").value.trim(),
       cityName: $("#epCity").value.trim(),
+      district: ($("#epDistrict")?.value || "").trim(),
       province: $("#epProvince").value.trim(),
       approximateLocation: $("#epArea").value.trim(),
       description: $("#epDesc").value.trim()
@@ -3178,46 +3206,20 @@ async function renderAccount() {
   if ($("#accDetectedLocation")) {
     $("#accDetectedLocation").value = formatDetectedLocation(info.detectedLocation || getCachedLocation());
   }
-  const citySel = $("#accCity");
-  if (!citiesLoaded) {
-    if (isPreview) {
-      const sampleCities = [
-        { id: "pakistan-punjab-lahore", name: "Lahore", province: "Punjab" },
-        { id: "pakistan-sindh-karachi", name: "Karachi", province: "Sindh" },
-        { id: "pakistan-ict-islamabad", name: "Islamabad", province: "Islamabad Capital Territory" },
-        { id: "pakistan-punjab-shorkot", name: "Shorkot", province: "Punjab" }
-      ];
-      citySel.replaceChildren(...sampleCities.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` })));
-      citiesLoaded = true;
-    } else {
-      try {
-        const cachedCities = A.getSignupBootstrapCache()?.cities;
-        const allCities = Array.isArray(cachedCities) && cachedCities.length
-          ? cachedCities
-          : ((await A.refreshSignupBootstrap().catch(() => null))?.cities || await A.loadCities());
-        const enabled = allCities.filter(c => c.enabled);
-        const options = enabled.map(c => el("option", { value: c.id, text: `${c.name}, ${c.province}` }));
-        if (info.cityId && !enabled.some(c => c.id === info.cityId)) {
-          options.unshift(el("option", {
-            value: info.cityId,
-            text: [info.cityName || "Current location", info.province].filter(Boolean).join(", ")
-          }));
-        }
-        if (!options.length) {
-          options.push(el("option", { value: "", text: "No active cities or universities available" }));
-        }
-        citySel.replaceChildren(...options);
-        citiesLoaded = true;
-      } catch {
-        citySel.replaceChildren(el("option", {
-          value: info.cityId || "",
-          text: [info.cityName || "Current location", info.province].filter(Boolean).join(", ")
-        }));
-      }
-    }
-  }
-  if (info.cityId) citySel.value = info.cityId;
+  const accProvince = $("#accProvince"), accDistrict = $("#accDistrict"), accCity = $("#accCity");
+  if (accProvince) accProvince.value = info.province || profile?.province || "";
+  if (accDistrict) accDistrict.value = info.district || profile?.district || "";
+  if (accCity) accCity.value = info.cityName || profile?.cityName || "";
+  populateWsLocationLists(accProvince?.value || "", "accDistrictList", "accCityList");
+  citiesLoaded = true;
 }
+
+$("#epProvince")?.addEventListener("input", () => {
+  populateWsLocationLists($("#epProvince").value, "epDistrictList", "epCityList");
+});
+$("#accProvince")?.addEventListener("input", () => {
+  populateWsLocationLists($("#accProvince").value, "accDistrictList", "accCityList");
+});
 
 $("#accPhotoInput")?.addEventListener("change", async ev => {
   await handleMemberPhotoUpload(ev.target.files?.[0], $("#accPhotoBtnLabel"));
@@ -3233,10 +3235,17 @@ $("#accountForm")?.addEventListener("submit", async event => {
   const btn = $("#accSaveBtn");
   btn.disabled = true;
   try {
+    const cityName = ($("#accCity")?.value || "").trim();
+    const district = ($("#accDistrict")?.value || "").trim();
+    const province = ($("#accProvince")?.value || "").trim();
     await apiJson("/account/profile", "POST", {
       fullName: $("#accFullName").value.trim(),
       publicAlias: $("#accAlias").value.trim(),
-      cityId: $("#accCity").value || undefined
+      country: COUNTRY,
+      province,
+      district,
+      cityName,
+      ...(cityName && province ? { cityId: makeCityId(COUNTRY, province, cityName) } : {})
     });
     await loadDashboard();
     syncProfileChrome();

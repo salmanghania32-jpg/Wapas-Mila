@@ -14,7 +14,15 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp, FIREBASE_PROJECT_ID } from "./firebaseAdmin.js";
 import { verifyCode } from "./codeHash.js";
-import { cityId, PROVINCES, COUNTRY, CITY_DATA } from "../public/cities.js";
+import {
+  cityId,
+  PROVINCES,
+  COUNTRY,
+  CITY_DATA,
+  DISTRICT_DATA,
+  isAllPakistanEnabled,
+  mergeAllPakistanCities
+} from "../public/cities.js";
 import { isPubliclyVisiblePost, matchesSavedSearch, ownsNotification, resolveReturnParties, scoreMatch } from "./domain.js";
 import {
   REVIEW_LIMITS, REVIEW_OPEN_STATUSES, REVIEW_ADMIN_STATUSES, EMAIL_MAX_ATTEMPTS,
@@ -423,33 +431,38 @@ app.get("/api/public/signup-bootstrap", async (_req, res) => {
         adminDb.collection("cities").get(),
         adminDb.doc("website_settings/public").get()
       ]);
-      return res.json({
-        ok: true,
-        cities: citiesSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-        settings: settingsSnap.exists ? settingsSnap.data() : { registrationOpen: true, countries: { [COUNTRY]: true } }
-      });
+      const rawCities = citiesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const rawSettings = settingsSnap.exists ? (settingsSnap.data() || {}) : { registrationOpen: true, countries: { [COUNTRY]: true } };
+      const allPakistanEnabled = isAllPakistanEnabled(rawSettings);
+      const settings = { ...rawSettings, allPakistanEnabled };
+      const cities = mergeAllPakistanCities(rawCities, settings);
+      return res.json({ ok: true, allPakistanEnabled, provinces: PROVINCES, districts: DISTRICT_DATA, cities, settings });
     }
     const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents`;
     const [citiesRes, settingsRes] = await Promise.all([
       fetch(`${base}/cities?pageSize=500`).catch(() => null),
       fetch(`${base}/website_settings/public`).catch(() => null)
     ]);
-    let cities = [];
+    let rawCities = [];
     if (citiesRes?.ok) {
       const payload = await citiesRes.json().catch(() => ({}));
-      cities = (payload.documents || []).map(d => ({
+      rawCities = (payload.documents || []).map(d => ({
         id: String(d.name || "").split("/").pop(),
         ...decodeRestFields(d.fields || {})
       }));
     }
-    let settings = { registrationOpen: true, countries: { [COUNTRY]: true } };
+    let rawSettings = { registrationOpen: true, countries: { [COUNTRY]: true } };
     if (settingsRes?.ok) {
       const sDoc = await settingsRes.json().catch(() => null);
-      if (sDoc?.fields) settings = decodeRestFields(sDoc.fields);
+      if (sDoc?.fields) rawSettings = decodeRestFields(sDoc.fields);
     }
-    res.json({ ok: true, cities, settings });
+    const allPakistanEnabled = isAllPakistanEnabled(rawSettings);
+    const settings = { ...rawSettings, allPakistanEnabled };
+    const cities = mergeAllPakistanCities(rawCities, settings);
+    res.json({ ok: true, allPakistanEnabled, provinces: PROVINCES, districts: DISTRICT_DATA, cities, settings });
   } catch {
-    res.json({ ok: true, cities: [], settings: { registrationOpen: true, countries: { [COUNTRY]: true } } });
+    const settings = { registrationOpen: true, allPakistanEnabled: true, countries: { [COUNTRY]: true } };
+    res.json({ ok: true, allPakistanEnabled: true, provinces: PROVINCES, districts: DISTRICT_DATA, cities: mergeAllPakistanCities([], settings), settings });
   }
 });
 
@@ -877,17 +890,16 @@ app.post("/api/admin/cities/all-pakistan", requireAdmin, async (req, res) => {
       }
       await batch.commit();
     }
-    if (enabled) {
-      const settingsRef = adminDb.doc("website_settings/public");
-      const settingsSnap = await settingsRef.get();
-      const prevCountries = settingsSnap.exists && settingsSnap.data()?.countries && typeof settingsSnap.data().countries === "object"
-        ? settingsSnap.data().countries
-        : {};
-      await settingsRef.set({
-        countries: { ...prevCountries, [COUNTRY]: true },
-        updatedAt: FieldValue.serverTimestamp()
-      }, { merge: true });
-    }
+    const settingsRef = adminDb.doc("website_settings/public");
+    const settingsSnap = await settingsRef.get();
+    const prevCountries = settingsSnap.exists && settingsSnap.data()?.countries && typeof settingsSnap.data().countries === "object"
+      ? settingsSnap.data().countries
+      : {};
+    await settingsRef.set({
+      allPakistanEnabled: enabled,
+      ...(enabled ? { countries: { ...prevCountries, [COUNTRY]: true } } : {}),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
     await writeLog(
       req.admin,
       enabled ? "ALL_PAKISTAN_ENABLED" : "ALL_PAKISTAN_DISABLED",
@@ -895,7 +907,7 @@ app.post("/api/admin/cities/all-pakistan", requireAdmin, async (req, res) => {
       "all-pakistan",
       `${enabled ? "Enabled" : "Disabled"} ${entries.length} Pakistani cities across ${PROVINCES.length} provinces`
     );
-    res.json({ ok: true, enabled, count: entries.length });
+    res.json({ ok: true, enabled, allPakistanEnabled: enabled, count: entries.length });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not update All Pakistan city coverage." });
@@ -914,6 +926,7 @@ app.get("/api/admin/settings", requireAdmin, async (_req, res) => {
         maintenanceMode: s.maintenanceMode === true,
         autoApproveUsers: s.autoApproveUsers === true,
         autoApprovePosts: s.autoApprovePosts === true,
+        allPakistanEnabled: isAllPakistanEnabled(s),
         announcement: String(s.announcement || ""),
         countries: s.countries && typeof s.countries === "object" ? s.countries : { [COUNTRY]: true }
       }
@@ -932,6 +945,7 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
     if (typeof b.maintenanceMode === "boolean") update.maintenanceMode = b.maintenanceMode;
     if (typeof b.autoApproveUsers === "boolean") update.autoApproveUsers = b.autoApproveUsers;
     if (typeof b.autoApprovePosts === "boolean") update.autoApprovePosts = b.autoApprovePosts;
+    if (typeof b.allPakistanEnabled === "boolean") update.allPakistanEnabled = b.allPakistanEnabled;
     if (typeof b.announcement === "string") update.announcement = b.announcement.slice(0, 200);
     if (b.countries && typeof b.countries === "object") {
       const countries = {};
@@ -1090,6 +1104,7 @@ function publicPost(postId, data, viewerUid = "") {
     brand: data.brand || "",
     color: data.color || "",
     cityName: data.cityName,
+    district: data.district || "",
     province: data.province,
     country: data.country,
     approximateLocation: data.approximateLocation,
@@ -1489,12 +1504,13 @@ app.post("/api/posts", requireApproved, async (req, res) => {
     const description = cleanText(b.description, 10, 1500);
     const category = CATEGORIES.includes(b.category) ? b.category : null;
     const city = cleanText(b.cityName, 2, 80);
+    const district = cleanText(b.district, 0, 80) || "";
     const province = cleanText(b.province, 2, 80);
     const approximateLocation = cleanText(b.approximateLocation, 3, 160);
     const brand = cleanText(b.brand, 0, 60) || "";
     const color = cleanText(b.color, 0, 40) || "";
     const eventDate = String(b.eventDate || "").slice(0, 10);
-    const publicText = [title, description, brand, color, city, province, approximateLocation].join(" ");
+    const publicText = [title, description, brand, color, city, district, province, approximateLocation].join(" ");
     const photoCount = Math.max(0, Math.min(5, Math.floor(Number(b.photoCount) || 0)));
     let approxCoordinates = null;
     if (b.approxCoordinates != null) {
@@ -1528,7 +1544,7 @@ app.post("/api/posts", requireApproved, async (req, res) => {
       status: autoApprovePosts ? "APPROVED" : "PENDING",
       title, description, category,
       brand, color,
-      cityName: city, province, country: "Pakistan",
+      cityName: city, district, province, country: "Pakistan",
       approximateLocation,
       ...(approxCoordinates ? { approxCoordinates } : {}),
       eventDate,
@@ -2284,6 +2300,7 @@ app.post("/api/admin/posts/:id/edit", requireAdmin, async (req, res) => {
     const description = cleanText(body.description, 10, 1500);
     const category = CATEGORIES.includes(body.category) ? body.category : null;
     const cityName = cleanText(body.cityName, 2, 80);
+    const district = cleanText(body.district, 0, 80) || "";
     const province = cleanText(body.province, 2, 80);
     const approximateLocation = cleanText(body.approximateLocation, 3, 160);
     const brand = cleanText(body.brand, 0, 60) || "";
@@ -2296,8 +2313,8 @@ app.post("/api/admin/posts/:id/edit", requireAdmin, async (req, res) => {
         || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
       return res.status(400).json({ error: "Complete all required public post fields with valid values." });
     }
-    if (contactViolation([title, description, brand, color, cityName, province, approximateLocation].join(" "))
-        || suspiciousContent([title, description, brand, color, cityName, province, approximateLocation].join(" "))) {
+    if (contactViolation([title, description, brand, color, cityName, district, province, approximateLocation].join(" "))
+        || suspiciousContent([title, description, brand, color, cityName, district, province, approximateLocation].join(" "))) {
       return res.status(400).json({ error: "Private contact details or suspicious content are not allowed in public posts." });
     }
     const ref = adminDb.doc("lost_found_posts/" + req.params.id);
@@ -2308,7 +2325,7 @@ app.post("/api/admin/posts/:id/edit", requireAdmin, async (req, res) => {
     }
     await ref.update({
       postType: body.postType, title, description, category, brand, color,
-      cityName, province, approximateLocation, eventDate, updatedAt: Timestamp.now()
+      cityName, district, province, approximateLocation, eventDate, updatedAt: Timestamp.now()
     });
     await writeLog(req.admin, "POST_EDITED", "lost_found_post", req.params.id, title);
     res.json({ ok: true });
@@ -2950,9 +2967,11 @@ app.get("/api/account/status", requireAccount, async (req, res) => {
         email: req.account.email,
         mobile: req.account.profile.mobile || "",
         cityName: req.account.profile.cityName || "",
+        district: req.account.profile.district || "",
         province: req.account.profile.province || "",
         country: req.account.profile.country || "",
         provider: req.account.profile.provider || "",
+        role: req.account.profile.role || "",
         profilePhotoPath: req.account.profile.profilePhotoPath || "",
         rejectionReason: req.account.profile.rejectionReason || "",
         blockReason: req.account.profile.blockReason || "",
@@ -3071,19 +3090,66 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
     const photoPath = req.body?.photoPath === expectedPhotoPath ? expectedPhotoPath : undefined;
     if (photoPath) updates.profilePhotoPath = photoPath;
     let updatedCityName = "";
-    if (req.body?.cityId) {
-      const selectedCityId = cleanText(req.body.cityId, 2, 120);
-      if (!selectedCityId || !postIdPattern.test(selectedCityId)) {
+    const rawCityName = cleanText(req.body?.cityName, 0, 80);
+    const rawDistrict = cleanText(req.body?.district, 0, 80);
+    const rawProvince = cleanText(req.body?.province, 0, 80);
+    const rawCountry = cleanText(req.body?.country, 0, 60) || COUNTRY;
+    if (rawDistrict === null) return res.status(400).json({ error: "District must be 80 characters or fewer." });
+    if (rawCityName || rawProvince || req.body?.cityId) {
+      const settingsSnap = await adminDb.doc("website_settings/public").get().catch(() => null);
+      const publicSettings = settingsSnap?.exists ? settingsSnap.data() : null;
+      const allPakistan = isAllPakistanEnabled(publicSettings);
+      const selectedCityId = req.body?.cityId ? cleanText(req.body.cityId, 2, 120) : "";
+      if (req.body?.cityId && (!selectedCityId || !postIdPattern.test(selectedCityId))) {
         return res.status(400).json({ error: "Selected city is not valid." });
       }
-      const citySnap = await adminDb.doc(`cities/${selectedCityId}`).get();
-      if (!citySnap.exists || !citySnap.data().enabled) return res.status(400).json({ error: "Selected city is not currently available." });
-      const c = citySnap.data();
-      updates.cityId = selectedCityId;
-      updates.cityName = c.name;
-      updates.province = c.province;
-      updates.country = c.country || "Pakistan";
-      updatedCityName = c.name || "";
+      const targetId = selectedCityId || (rawCityName && rawProvince ? cityId(rawCountry, rawProvince, rawCityName) : "");
+      const citySnap = targetId ? await adminDb.doc(`cities/${targetId}`).get() : null;
+      const cityDoc = citySnap?.exists ? citySnap.data() : null;
+      if (cityDoc && cityDoc.enabled === false) {
+        return res.status(400).json({ error: "Selected city is currently disabled by Admin." });
+      }
+      if (cityDoc && cityDoc.enabled === true && !rawCityName) {
+        updates.cityId = targetId;
+        updates.cityName = cityDoc.name;
+        updates.province = cityDoc.province;
+        updates.country = cityDoc.country || COUNTRY;
+        if (req.body?.district !== undefined) updates.district = rawDistrict;
+        updatedCityName = cityDoc.name || "";
+      } else {
+        const cleanCity = cleanText(rawCityName || cityDoc?.name || "", 2, 80);
+        const cleanProv = cleanText(rawProvince || cityDoc?.province || "", 2, 80);
+        if (!cleanCity || !cleanProv) {
+          return res.status(400).json({ error: "Enter both your city and province (2-80 characters)." });
+        }
+        const locCheck = [cleanCity, rawDistrict, cleanProv].join(" ");
+        if (contactViolation(locCheck) || suspiciousContent(locCheck)) {
+          return res.status(400).json({ error: "Enter a valid city, district and province without links or contact details." });
+        }
+        const finalId = cityId(rawCountry, cleanProv, cleanCity);
+        let finalDoc = cityDoc;
+        if (finalId !== targetId) {
+          const finalSnap = await adminDb.doc(`cities/${finalId}`).get();
+          finalDoc = finalSnap.exists ? finalSnap.data() : null;
+        }
+        if (finalDoc && finalDoc.enabled === false) {
+          return res.status(400).json({ error: "Selected city is currently disabled by Admin." });
+        }
+        if ((!finalDoc || finalDoc.enabled !== true) && !(allPakistan && rawCountry === COUNTRY)) {
+          return res.status(400).json({ error: "Selected city is not currently available." });
+        }
+        updates.cityId = finalId;
+        updates.cityName = cleanCity;
+        updates.province = cleanProv;
+        updates.country = rawCountry;
+        if (req.body?.district !== undefined) updates.district = rawDistrict;
+        updatedCityName = cleanCity;
+      }
+    } else if (req.body?.district !== undefined) {
+      if (rawDistrict && (contactViolation(rawDistrict) || suspiciousContent(rawDistrict))) {
+        return res.status(400).json({ error: "Enter a valid district without links or contact details." });
+      }
+      updates.district = rawDistrict;
     }
     await adminDb.doc(`users/${req.account.uid}`).update(updates);
     const cardCity = updatedCityName || req.account.profile?.detectedLocation?.city || req.account.profile?.cityName || "";
@@ -3094,7 +3160,13 @@ app.post("/api/account/profile", requireAccount, async (req, res) => {
       ...(photoPath ? { photoPath } : {}),
       updatedAt: FieldValue.serverTimestamp()
     }, { merge: true });
-    res.json({ ok: true, fullName, ...(photoPath ? { photoPath } : {}) });
+    res.json({
+      ok: true,
+      fullName,
+      ...(updates.cityId ? { cityId: updates.cityId, cityName: updates.cityName, province: updates.province, country: updates.country } : {}),
+      ...(updates.district !== undefined ? { district: updates.district } : {}),
+      ...(photoPath ? { photoPath } : {})
+    });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Could not update your profile." });
@@ -3107,7 +3179,11 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     const email = String(req.authUser.email || "").trim().toLowerCase();
     const fullName = cleanText(req.body?.fullName, 3, 80);
     const mobile = normalizeServerPkMobile(req.body?.mobile);
-    const selectedCityId = cleanText(req.body?.cityId, 2, 120);
+    const rawCityId = cleanText(req.body?.cityId, 0, 120) || "";
+    const rawCityName = cleanText(req.body?.cityName, 0, 80) || "";
+    const rawDistrict = cleanText(req.body?.district, 0, 80);
+    const rawProvince = cleanText(req.body?.province, 0, 80) || "";
+    const rawCountry = cleanText(req.body?.country, 0, 60) || COUNTRY;
     const provider = req.body?.provider === "google" ? "google" : "password";
     const expectedPhotoPath = `profile-photos/${uid}/avatar.jpg`;
     const photoPath = req.body?.photoPath === expectedPhotoPath ? expectedPhotoPath : "";
@@ -3115,27 +3191,10 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     if (!fullName) return res.status(400).json({ error: "Full name must be 3-80 characters." });
     if (!email) return res.status(400).json({ error: "A valid email address is required." });
     if (!mobile) return res.status(400).json({ error: "Enter a valid Pakistani mobile number, e.g. 0300 1234567." });
-    if (!selectedCityId || !postIdPattern.test(selectedCityId)) return res.status(400).json({ error: "Please select an enabled city or university." });
+    if (rawDistrict === null) return res.status(400).json({ error: "District must be 80 characters or fewer." });
+    if (rawCityId && !postIdPattern.test(rawCityId)) return res.status(400).json({ error: "Selected city is not valid." });
     if (!photoPath) return res.status(400).json({ error: "A valid profile photo is required." });
 
-    let city = null;
-    const localCitySnap = await adminDb.doc(`cities/${selectedCityId}`).get();
-    if (localCitySnap.exists) {
-      city = localCitySnap.data();
-    } else if (!adminConfigured) {
-      const cityRes = await fetch(
-        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents/cities/${encodeURIComponent(selectedCityId)}`
-      ).catch(() => null);
-      if (cityRes?.ok) {
-        const cityDoc = await cityRes.json().catch(() => null);
-        if (cityDoc?.fields) city = decodeRestFields(cityDoc.fields);
-      }
-    }
-    if (!city || city.enabled !== true) {
-      return res.status(400).json({ error: "The selected city or university is not currently available." });
-    }
-
-    const countryName = String(city.country || COUNTRY).trim() || COUNTRY;
     let publicSettings = null;
     const settingsRef = adminDb.doc("website_settings/public");
     const settingsSnap = await settingsRef.get();
@@ -3155,17 +3214,77 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
       if (publicSettings.registrationOpen === false) {
         return res.status(403).json({ error: "New registrations are temporarily closed by the Admin." });
       }
-      if (publicSettings.countries && publicSettings.countries[countryName] === false) {
-        return res.status(403).json({ error: `Registration is not currently open in ${countryName}.` });
+      if (publicSettings.countries && publicSettings.countries[rawCountry] === false) {
+        return res.status(403).json({ error: `Registration is not currently open in ${rawCountry}.` });
       }
     } else if (adminConfigured) {
       await settingsRef.set({
         siteName: "Wapas Mila",
         registrationOpen: true,
+        allPakistanEnabled: true,
         countries: { [COUNTRY]: true },
         announcement: "",
         updatedAt: FieldValue.serverTimestamp()
       }, { merge: true }).catch(() => {});
+    }
+
+    const fetchCityDoc = async id => {
+      if (!id) return null;
+      const snap = await adminDb.doc(`cities/${id}`).get();
+      if (snap.exists) return snap.data();
+      if (!adminConfigured) {
+        const cityRes = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents/cities/${encodeURIComponent(id)}`
+        ).catch(() => null);
+        if (cityRes?.ok) {
+          const cityDoc = await cityRes.json().catch(() => null);
+          if (cityDoc?.fields) return decodeRestFields(cityDoc.fields);
+        }
+      }
+      return null;
+    };
+
+    const allPakistan = isAllPakistanEnabled(publicSettings);
+    const lookupId = rawCityId || (rawCityName && rawProvince ? cityId(rawCountry, rawProvince, rawCityName) : "");
+    const existingCity = await fetchCityDoc(lookupId);
+
+    let finalCityId = "";
+    let finalCityName = "";
+    let finalProvince = "";
+    let finalCountry = rawCountry;
+
+    if (existingCity && existingCity.enabled === false) {
+      return res.status(400).json({ error: "The selected city or university is currently disabled by Admin." });
+    }
+    if (existingCity && existingCity.enabled === true) {
+      finalCityId = lookupId;
+      finalCityName = String(existingCity.name || rawCityName).trim();
+      finalProvince = String(existingCity.province || rawProvince).trim();
+      finalCountry = String(existingCity.country || rawCountry).trim() || COUNTRY;
+    } else if (allPakistan && rawCountry === COUNTRY) {
+      const cleanCity = cleanText(rawCityName, 2, 80);
+      const cleanProv = cleanText(rawProvince, 2, 80);
+      if (!cleanCity || !cleanProv) {
+        return res.status(400).json({ error: "Please enter your city and select your province." });
+      }
+      const locCheck = [cleanCity, rawDistrict, cleanProv].join(" ");
+      if (contactViolation(locCheck) || suspiciousContent(locCheck)) {
+        return res.status(400).json({ error: "Please enter a valid city, district and province without links or contact details." });
+      }
+      finalCityId = cityId(COUNTRY, cleanProv, cleanCity);
+      const checkByComputed = finalCityId === lookupId ? existingCity : await fetchCityDoc(finalCityId);
+      if (checkByComputed && checkByComputed.enabled === false) {
+        return res.status(400).json({ error: "The selected city is currently disabled by Admin." });
+      }
+      finalCityName = cleanCity;
+      finalProvince = cleanProv;
+      finalCountry = COUNTRY;
+    } else {
+      return res.status(400).json({ error: "The selected city or university is not currently available." });
+    }
+
+    if (rawDistrict && (contactViolation(rawDistrict) || suspiciousContent(rawDistrict))) {
+      return res.status(400).json({ error: "Please enter a valid district without links or contact details." });
     }
 
     if (adminConfigured) {
@@ -3181,10 +3300,11 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
       fullName,
       email,
       mobile,
-      country: countryName,
-      province: String(city.province || "").trim(),
-      cityId: selectedCityId,
-      cityName: String(city.name || "").trim(),
+      country: finalCountry,
+      province: finalProvince,
+      district: rawDistrict || "",
+      cityId: finalCityId,
+      cityName: finalCityName,
       role: "user",
       status: autoApproveUsers ? "APPROVED" : "PENDING",
       provider,
@@ -3279,6 +3399,7 @@ app.post("/api/location/verify", async (req, res) => {
       const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
       const cachedGeo = geoReverseCache.get(cacheKey);
       let city = "";
+      let district = "";
       let area = "";
       let province = "";
       let country = "";
@@ -3286,7 +3407,7 @@ app.post("/api/location/verify", async (req, res) => {
       let hasExactAddrCity = false;
 
       if (cachedGeo && Date.now() - cachedGeo.at < GEO_CACHE_TTL_MS) {
-        ({ city, area, province, country, source, hasExactAddrCity } = cachedGeo);
+        ({ city, district = "", area, province, country, source, hasExactAddrCity } = cachedGeo);
       } else {
         try {
           const nomUrl = new URL("https://nominatim.openstreetmap.org/reverse");
@@ -3312,6 +3433,10 @@ app.post("/api/location/verify", async (req, res) => {
             city = cleanText(addr.city || addr.town || addr.municipality || addr.state_district || addr.county || "", 0, 80) || "";
             if (!/^[A-Za-z0-9\s.'-]+$/.test(city)) city = "";
             city = city.replace(/\s+(?:District|Tehsil)$/i, "").trim();
+            const rawGeoDistrict = cleanText(addr.state_district || addr.county || "", 0, 80) || "";
+            district = /^[A-Za-z0-9\s.'-]+$/.test(rawGeoDistrict)
+              ? rawGeoDistrict.replace(/\s+(?:District|Tehsil|Division)$/i, "").trim()
+              : "";
             area = cleanText(addr.suburb || addr.neighbourhood || addr.quarter || addr.road || "", 0, 100) || "";
             province = cleanText(addr.state || addr.region || "", 0, 80) || "";
             country = cleanText(addr.country || "", 0, 80) || "";
@@ -3321,7 +3446,7 @@ app.post("/api/location/verify", async (req, res) => {
 
         if (city || fallback) {
           if (geoReverseCache.size > 1000) geoReverseCache.clear();
-          geoReverseCache.set(cacheKey, { at: Date.now(), city, area, province, country, source, hasExactAddrCity });
+          geoReverseCache.set(cacheKey, { at: Date.now(), city, district, area, province, country, source, hasExactAddrCity });
         }
       }
 
@@ -3334,6 +3459,7 @@ app.post("/api/location/verify", async (req, res) => {
       }
       location = {
         city: city || (vpn.cfCountry === "PK" ? "Pakistan" : ""),
+        district: typeof district === "string" ? district : "",
         area,
         province,
         country: country || (vpn.cfCountry === "PK" ? "Pakistan" : ""),
@@ -3929,7 +4055,7 @@ app.get("/api/me/dashboard", requireApproved, async (req, res) => {
     res.json({
       ok: true,
       profile: {
-        fullName: profile.fullName || "", cityName: profile.cityName || "", province: profile.province || "",
+        fullName: profile.fullName || "", cityName: profile.cityName || "", district: profile.district || "", province: profile.province || "",
         country: profile.country || "Pakistan", cityId: profile.cityId || "",
         mobile: profile.mobile || "", provider: profile.provider || "",
         publicAlias: profile.publicAlias || "",
@@ -3983,45 +4109,63 @@ app.get("/api/home/showcase", async (_req, res) => {
   if (!adminConfigured) {
     try {
       const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents`;
-      const citiesRes = await fetch(`${base}/cities?pageSize=500`, {
-        signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(3000) : undefined
-      }).catch(() => null);
-      let cities = [];
+      const [citiesRes, settingsRes] = await Promise.all([
+        fetch(`${base}/cities?pageSize=500`, {
+          signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(3000) : undefined
+        }).catch(() => null),
+        fetch(`${base}/website_settings/public`, {
+          signal: typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(3000) : undefined
+        }).catch(() => null)
+      ]);
+      let rawCities = [];
       if (citiesRes?.ok) {
         const payload = await citiesRes.json().catch(() => ({}));
-        cities = (payload.documents || [])
-          .map(d => ({
-            id: String(d.name || "").split("/").pop(),
-            ...decodeRestFields(d.fields || {})
-          }))
-          .filter(c => c.enabled === true)
-          .map(c => ({ id: c.id, name: c.name || "", province: c.province || "", country: c.country || "Pakistan", kind: c.kind || "City" }));
+        rawCities = (payload.documents || []).map(d => ({
+          id: String(d.name || "").split("/").pop(),
+          ...decodeRestFields(d.fields || {})
+        }));
       }
+      let publicSettings = { allPakistanEnabled: true, countries: { [COUNTRY]: true } };
+      if (settingsRes?.ok) {
+        const sDoc = await settingsRes.json().catch(() => null);
+        if (sDoc?.fields) publicSettings = decodeRestFields(sDoc.fields);
+      }
+      const cities = mergeAllPakistanCities(rawCities, publicSettings)
+        .filter(c => c.enabled === true)
+        .map(({ id, name, province, country, kind }) => ({ id, name, province, country, kind }));
       return res.json({
         ok: true,
         recentItems: [],
         returnStories: [],
+        allPakistanEnabled: isAllPakistanEnabled(publicSettings),
         cities,
         stats: { activePosts: 0, verifiedReturns: 0, enabledCities: cities.length },
         unconfigured: true
       });
     } catch {
-      return res.json({ ok: true, recentItems: [], returnStories: [], cities: [], stats: { activePosts: 0, verifiedReturns: 0, enabledCities: 0 }, unconfigured: true });
+      const cities = mergeAllPakistanCities([], { allPakistanEnabled: true }).map(({ id, name, province, country, kind }) => ({ id, name, province, country, kind }));
+      return res.json({ ok: true, recentItems: [], returnStories: [], allPakistanEnabled: true, cities, stats: { activePosts: 0, verifiedReturns: 0, enabledCities: cities.length }, unconfigured: true });
     }
   }
   try {
     const now = Timestamp.now();
-    const [postsSnap, returnsSnap, citiesSnap] = await Promise.all([
+    const [postsSnap, returnsSnap, citiesSnap, settingsSnap] = await Promise.all([
       adminDb.collection("lost_found_posts").where("status", "==", "APPROVED").where("expiryDate", ">", now).orderBy("expiryDate", "desc").orderBy("createdAt", "desc").limit(24).get(),
       adminDb.collection("returns").where("status", "==", "VERIFIED").limit(12).get(),
-      adminDb.collection("cities").where("enabled", "==", true).limit(500).get()
+      adminDb.collection("cities").limit(500).get(),
+      adminDb.doc("website_settings/public").get().catch(() => null)
     ]);
+    const publicSettings = settingsSnap?.exists ? settingsSnap.data() : { allPakistanEnabled: true, countries: { [COUNTRY]: true } };
+    const mergedCities = mergeAllPakistanCities(
+      citiesSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+      publicSettings
+    ).filter(c => c.enabled);
     const visible = await filterPublicPosts(postsSnap.docs);
     const recentItems = visible.slice(0, 8).map(d => {
       const p = d.data();
       return {
         id: d.id, postType: p.postType || "LOST", title: p.title || "Item", category: p.category || "Other",
-        cityName: p.cityName || "", province: p.province || "", approximateLocation: p.approximateLocation || "",
+        cityName: p.cityName || "", district: p.district || "", province: p.province || "", approximateLocation: p.approximateLocation || "",
         eventDate: p.eventDate || "", publishedAt: toMs(p.publishedAt) || toMs(p.createdAt)
       };
     });
@@ -4033,8 +4177,9 @@ app.get("/api/home/showcase", async (_req, res) => {
       ok: true,
       recentItems,
       returnStories,
-      cities: citiesSnap.docs.map(d => ({ id: d.id, name: d.data().name || "", province: d.data().province || "", country: d.data().country || "Pakistan", kind: d.data().kind || "City" })),
-      stats: { activePosts: recentItems.length, verifiedReturns: returnsSnap.size, enabledCities: citiesSnap.size }
+      allPakistanEnabled: isAllPakistanEnabled(publicSettings),
+      cities: mergedCities.map(({ id, name, province, country, kind }) => ({ id, name, province, country, kind })),
+      stats: { activePosts: recentItems.length, verifiedReturns: returnsSnap.size, enabledCities: mergedCities.length }
     });
   } catch {
     res.json({ ok: true, recentItems: [], returnStories: [], cities: [], stats: { activePosts: 0, verifiedReturns: 0, enabledCities: 0 } });
@@ -4053,6 +4198,7 @@ app.put("/api/posts/:id", requireApproved, async (req, res) => {
     const description = cleanText(body.description, 10, 1500);
     const category = CATEGORIES.includes(body.category) ? body.category : null;
     const cityName = cleanText(body.cityName, 2, 80);
+    const district = cleanText(body.district, 0, 80) || "";
     const province = cleanText(body.province, 2, 80);
     const approximateLocation = cleanText(body.approximateLocation, 3, 160);
     const brand = cleanText(body.brand, 0, 60) || "";
@@ -4063,11 +4209,11 @@ app.put("/api/posts/:id", requireApproved, async (req, res) => {
         || !Number.isFinite(Date.parse(eventDate)) || new Date(eventDate).toISOString().slice(0, 10) !== eventDate) {
       return res.status(400).json({ error: "Complete all required post fields with valid values." });
     }
-    const publicText = [title, description, brand, color, cityName, province, approximateLocation].join(" ");
+    const publicText = [title, description, brand, color, cityName, district, province, approximateLocation].join(" ");
     if (contactViolation(publicText) || suspiciousContent(publicText)) {
       return res.status(400).json({ error: "Private contact details or suspicious content are not allowed in public posts." });
     }
-    await ref.update({ postType: body.postType, title, description, category, brand, color, cityName, province, approximateLocation, eventDate, updatedAt: Timestamp.now() });
+    await ref.update({ postType: body.postType, title, description, category, brand, color, cityName, district, province, approximateLocation, eventDate, updatedAt: Timestamp.now() });
     res.json({ ok: true });
   } catch (e) { console.error(e); res.status(500).json({ error: "Could not update your post." }); }
 });

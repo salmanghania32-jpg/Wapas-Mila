@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=26">
+<link rel="modulepreload" href="/admin.js?v=27">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js?v=9">
 <link rel="stylesheet" href="/style.css?v=46">
@@ -440,18 +440,18 @@
       <div class="admin-auto-approve-box" style="margin-bottom:16px">
         <div class="admin-auto-approve-head">
           <div>
-            <h3>One-Click All Pakistan Cities</h3>
-            <span class="hint" id="allPakistanSummary">Checking standard Pakistani cities...</span>
+            <h3>All Pakistan Mode (Auto ON · Manual Override)</h3>
+            <span class="hint" id="allPakistanSummary">All Pakistan AUTO ON — users can enter any City &amp; District.</span>
           </div>
         </div>
         <label class="admin-switch-row" for="allPakistanSwitch">
           <span class="admin-switch-copy">
-            <strong>Enable All Standard Pakistani Cities</strong>
-            <small>Turns ON or OFF all built-in cities across all 7 provinces &amp; territories at once without affecting custom universities or campuses.</small>
+            <strong>Allow All Pakistan Cities &amp; Districts</strong>
+            <small>ON by default so users anywhere in Pakistan can enter their own City &amp; District. Switch OFF anytime to restrict to manually enabled locations, or disable individual cities below.</small>
           </span>
           <span class="admin-switch-control">
-            <span class="admin-switch-pill" id="allPakistanBadge">OFF</span>
-            <input type="checkbox" id="allPakistanSwitch" class="admin-switch-input">
+            <span class="admin-switch-pill is-on" id="allPakistanBadge">ON</span>
+            <input type="checkbox" id="allPakistanSwitch" class="admin-switch-input" checked>
             <span class="admin-switch-track" aria-hidden="true"></span>
           </span>
         </label>
@@ -649,16 +649,16 @@
         <div class="admin-auto-approve-box" style="margin-top:16px">
           <div class="admin-auto-approve-head">
             <h3>Pakistan Nationwide Coverage</h3>
-            <span class="hint">Quickly toggle all built-in cities across Pakistan.</span>
+            <span class="hint">ON by default — switch OFF anytime for manual city control.</span>
           </div>
           <label class="admin-switch-row" for="setAllPakistanSwitch">
             <span class="admin-switch-copy">
-              <strong>All Pakistan Cities Available</strong>
-              <small>Synced with Cities &amp; Universities. Custom campuses remain independently controlled.</small>
+              <strong>All Pakistan Cities &amp; Districts Open</strong>
+              <small>Synced with Cities &amp; Universities. Turn OFF to allow only manually enabled locations.</small>
             </span>
             <span class="admin-switch-control">
-              <span class="admin-switch-pill" id="setAllPakistanBadge">OFF</span>
-              <input type="checkbox" id="setAllPakistanSwitch" class="admin-switch-input">
+              <span class="admin-switch-pill is-on" id="setAllPakistanBadge">ON</span>
+              <input type="checkbox" id="setAllPakistanSwitch" class="admin-switch-input" checked>
               <span class="admin-switch-track" aria-hidden="true"></span>
             </span>
           </label>
@@ -977,6 +977,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=26"></script>
+<script type="module" src="/admin.js?v=27"></script>
 </body>
 </html>

@@ -26,6 +26,7 @@ function saveCachedLocation(location) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({
       city: location.city || "",
+      district: location.district || "",
       area: location.area || "",
       province: location.province || "",
       country: location.country || "",
@@ -63,7 +64,10 @@ function clearSessionVerification() {
 
 export function formatDetectedLocation(loc) {
   if (!loc || typeof loc !== "object") return "Not detected yet (Tap Turn ON Location)";
-  const parts = [loc.area, loc.city, loc.province, loc.country].filter(Boolean);
+  const distPart = loc.district && String(loc.district).toLowerCase() !== String(loc.city || "").toLowerCase()
+    ? `Dist. ${loc.district}`
+    : "";
+  const parts = [loc.area, loc.city, distPart, loc.province, loc.country].filter(Boolean);
   if (!parts.length) return "Location detected";
   const badge = loc.source === "gps_geocoded" ? "Live GPS" : loc.source === "network_ip" ? "Auto City" : "Verified GPS";
   return `${parts.join(", ")} (${badge})`;

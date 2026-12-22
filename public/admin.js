@@ -10,7 +10,7 @@ import {
 import {
   collection, doc, getDoc, getDocs, getCountFromServer, query, where, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { PROVINCES, COUNTRY, CITY_DATA, cityId } from "./cities.js";
+import { PROVINCES, COUNTRY, CITY_DATA, cityId, isAllPakistanEnabled } from "./cities.js?v=2";
 import { uploadProfilePhoto, readProfilePhoto, deleteProfilePhoto } from "./profile-photos.js?v=2";
 import "./i18n.js";
 
@@ -21,6 +21,7 @@ const showView = n => {
   Object.entries(views).forEach(([k, v]) => { if (v) v.hidden = k !== n; });
 };
 let currentUser = null, lockTimer = null, cities = [], editingCityId = null;
+let allPakistanSetting = true;
 let serverAdminMode = "pair";
 let overviewExportRows = [];
 let currentUnlockUntil = 0;
@@ -1743,9 +1744,12 @@ const OFFICIAL_PAKISTAN_IDS = (() => {
 
 function syncAllPakistanUI() {
   const totalOfficial = OFFICIAL_PAKISTAN_IDS.size;
-  const enabledOfficial = cities.filter(c => OFFICIAL_PAKISTAN_IDS.has(c.id) && c.enabled).length;
+  const explicitlyDisabled = cities.filter(c => OFFICIAL_PAKISTAN_IDS.has(c.id) && c.enabled === false).length;
+  const enabledOfficial = allPakistanSetting
+    ? Math.max(0, totalOfficial - explicitlyDisabled)
+    : cities.filter(c => OFFICIAL_PAKISTAN_IDS.has(c.id) && c.enabled).length;
   const customEnabled = cities.filter(c => !OFFICIAL_PAKISTAN_IDS.has(c.id) && c.enabled).length;
-  const allOn = totalOfficial > 0 && enabledOfficial === totalOfficial;
+  const allOn = allPakistanSetting;
   for (const id of ["#allPakistanSwitch", "#setAllPakistanSwitch"]) {
     const sw = $(id);
     if (sw) sw.checked = allOn;
@@ -1759,7 +1763,9 @@ function syncAllPakistanUI() {
   }
   const summary = $("#allPakistanSummary");
   if (summary) {
-    summary.textContent = `${enabledOfficial} / ${totalOfficial} Pakistani cities ON across ${PROVINCES.length} provinces${customEnabled ? ` · ${customEnabled} custom location${customEnabled === 1 ? "" : "s"} active` : ""}`;
+    summary.textContent = allOn
+      ? `All Pakistan AUTO ON — users anywhere in Pakistan can enter any City & District${explicitlyDisabled ? ` · ${explicitlyDisabled} city override${explicitlyDisabled === 1 ? "" : "s"} disabled` : ""}${customEnabled ? ` · ${customEnabled} custom location${customEnabled === 1 ? "" : "s"} active` : ""}. Switch OFF anytime to restrict manually.`
+      : `Manual mode (${enabledOfficial} / ${totalOfficial} built-in cities ON across ${PROVINCES.length} provinces${customEnabled ? ` · ${customEnabled} custom location${customEnabled === 1 ? "" : "s"} active` : ""}). Only enabled locations can register.`;
   }
 }
 
@@ -1769,9 +1775,9 @@ function syncAllPakistanUI() {
     const nextState = el.checked;
     if (!nextState) {
       const ok = await adminConfirm({
-        title: "Disable All Pakistan Cities?",
-        text: `Turn OFF all ${OFFICIAL_PAKISTAN_IDS.size} standard Pakistani cities? Custom campuses and universities remain untouched.`,
-        okText: "Disable Cities",
+        title: "Disable All Pakistan Access?",
+        text: `Turn OFF All Pakistan auto-open mode and disable all ${OFFICIAL_PAKISTAN_IDS.size} standard Pakistani cities? Only manually enabled locations will be allowed.`,
+        okText: "Disable All Pakistan",
         danger: true
       });
       if (!ok) {
@@ -1784,13 +1790,14 @@ function syncAllPakistanUI() {
     if (other) other.disabled = true;
     try {
       const res = await api("/cities/all-pakistan", "POST", { enabled: nextState });
+      allPakistanSetting = nextState;
       cities.forEach(c => {
         if (OFFICIAL_PAKISTAN_IDS.has(c.id)) c.enabled = nextState;
       });
       renderCities();
       toast(nextState
-        ? `Location turned ON for All Pakistan (${res.count || OFFICIAL_PAKISTAN_IDS.size} cities)`
-        : "Standard Pakistani cities disabled");
+        ? `All Pakistan turned ON — users can enter any city & district (${res.count || OFFICIAL_PAKISTAN_IDS.size} built-in cities synced)`
+        : "All Pakistan turned OFF — manual city control active");
       scheduleBackgroundRefresh([() => loadCities(), () => loadSettings(), () => loadStats(), () => loadLogs()]);
     } catch (e) {
       syncAllPakistanUI();
@@ -1835,6 +1842,7 @@ function collectWebsiteSettingsPayload() {
     maintenanceMode: $("#setMaintenance").checked,
     autoApproveUsers: ($("#setAutoApproveUsers")?.checked ?? $("#ovAutoApproveUsers")?.checked) === true,
     autoApprovePosts: ($("#setAutoApprovePosts")?.checked ?? $("#ovAutoApprovePosts")?.checked) === true,
+    allPakistanEnabled: allPakistanSetting,
     countries: countryMap,
     announcement: $("#setNote").value
   };
@@ -1842,6 +1850,7 @@ function collectWebsiteSettingsPayload() {
 async function persistWebsiteSettings(successToast = "Settings saved") {
   await api("/settings", "PUT", collectWebsiteSettingsPayload());
   syncAutoApproveBadges();
+  syncAllPakistanUI();
   toast(successToast);
   scheduleBackgroundRefresh([() => loadLogs()]);
 }
@@ -1856,10 +1865,12 @@ async function loadSettings() {
   }
   $("#setReg").checked = s.registrationOpen !== false;
   $("#setMaintenance").checked = s.maintenanceMode === true;
+  allPakistanSetting = isAllPakistanEnabled(s);
   setAutoApproveUI(s.autoApproveUsers === true, s.autoApprovePosts === true);
   $("#setNote").value = s.announcement || "";
   countryMap = { ...(s.countries || { [COUNTRY]: true }) };
   renderCountries();
+  syncAllPakistanUI();
 }
 function renderCountries() {
   const box = $("#countryList"); box.innerHTML = "";

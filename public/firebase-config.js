@@ -22,8 +22,7 @@ export const auth = getAuth(app);
 export const db = (() => {
   try {
     return initializeFirestore(app, {
-      experimentalForceLongPolling: true,
-      useFetchStreams: false
+      experimentalAutoDetectLongPolling: true
     });
   } catch {
     return getFirestore(app);

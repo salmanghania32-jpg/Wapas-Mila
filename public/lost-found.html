@@ -131,10 +131,14 @@
         </button>
         <span id="oneClickPostLocStatus" class="hint">One tap turns on GPS &amp; fills City, Province &amp; approximate area.</span>
       </div>
-      <div class="grid-2">
-        <div class="field"><label for="postCity">City / University</label><input id="postCity" maxlength="80" placeholder="e.g. Shorkot, Lahore or Punjab University"></div>
-        <div class="field"><label for="postProvince">Province / Group</label><input id="postProvince" maxlength="80" placeholder="e.g. Punjab"></div>
+      <div class="grid-3">
+        <div class="field"><label for="postProvince">Province / Region</label><input id="postProvince" list="lfProvinceList" maxlength="80" placeholder="e.g. Punjab, Sindh"></div>
+        <div class="field"><label for="postDistrict">District (Zila)</label><input id="postDistrict" list="lfDistrictList" maxlength="80" placeholder="e.g. Jhang, Lahore"></div>
+        <div class="field"><label for="postCity">City / Tehsil / Area</label><input id="postCity" list="lfCityList" maxlength="80" placeholder="e.g. Shorkot, Gulberg"></div>
       </div>
+      <datalist id="lfProvinceList"></datalist>
+      <datalist id="lfDistrictList"></datalist>
+      <datalist id="lfCityList"></datalist>
       <div class="field"><label for="postApprox">Approximate location</label><input id="postApprox" maxlength="160" placeholder="Area or landmark only" required></div>
       <div class="field location-consent">
         <label><input id="postLocationConsent" type="checkbox"> I am at the item event area and agree to share only a coarse location (about 11 km precision) for nearby search.</label>
@@ -203,6 +207,6 @@
 </dialog>
 
 <script src="site.js?v=4" defer></script>
-<script type="module" src="lost-found.js?v=6"></script>
+<script type="module" src="lost-found.js?v=7"></script>
 </body>
 </html>

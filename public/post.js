@@ -202,7 +202,10 @@ async function loadPost() {
     text("postCategory", post.category);
     text("postColor", post.color);
     text("postBrand", post.brand);
-    const cityParts = [post.cityName, post.province, post.country].filter(Boolean).join(", ");
+    const distPart = post.district && String(post.district).toLowerCase() !== String(post.cityName || "").toLowerCase()
+      ? `Dist. ${post.district}`
+      : "";
+    const cityParts = [post.cityName, distPart, post.province, post.country].filter(Boolean).join(", ");
     text("postCity", cityParts || "Pakistan");
     text("postArea", post.approximateLocation);
     text("postDate", post.eventDate);

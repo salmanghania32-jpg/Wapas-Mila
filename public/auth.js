@@ -1,7 +1,14 @@
 // Shared account services: validation, signup, login, profile and status helpers.
 import { auth, db, API_BASE } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
-import { COUNTRY } from "./cities.js";
+import {
+  COUNTRY,
+  DISTRICT_DATA,
+  PROVINCES,
+  cityId,
+  isAllPakistanEnabled,
+  mergeAllPakistanCities
+} from "./cities.js?v=2";
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect,
   getRedirectResult, GoogleAuthProvider, sendEmailVerification, applyActionCode, sendPasswordResetEmail, signOut, updateProfile
@@ -145,21 +152,9 @@ export async function getProfile(uid, { force = false } = {}) {
     }
   }
   const req = (async () => {
-    let snap = null;
-    let firestoreErr = null;
-    try {
-      snap = await withTimeout(
-        getDoc(doc(db, "users", uid)),
-        9000,
-        "Could not verify your account status in time. Please check your connection and try again."
-      );
-    } catch (err) {
-      firestoreErr = err;
-    }
-
-    let data = snap?.exists() ? snap.data() : null;
+    let data = null;
     let serverOk = false;
-    if (!data && auth.currentUser?.uid === uid) {
+    if (auth.currentUser?.uid === uid) {
       try {
         const token = await auth.currentUser.getIdToken();
         if (token) {
@@ -167,7 +162,7 @@ export async function getProfile(uid, { force = false } = {}) {
             fetch(`${API_BASE}/api/account/status`, {
               headers: { Authorization: `Bearer ${token}` }
             }),
-            4500,
+            5000,
             ""
           );
           if (res.ok) {
@@ -181,23 +176,45 @@ export async function getProfile(uid, { force = false } = {}) {
                 email: acct.email || auth.currentUser.email || "",
                 mobile: acct.mobile || "",
                 cityName: acct.cityName || "",
+                district: acct.district || "",
                 province: acct.province || "",
                 country: acct.country || COUNTRY,
                 provider: acct.provider || "password",
+                role: acct.role || "",
                 profilePhotoPath: acct.profilePhotoPath || `profile-photos/${uid}/avatar.jpg`,
                 status: acct.status,
                 rejectionReason: acct.rejectionReason || "",
                 blockReason: acct.blockReason || "",
                 warningCount: Number(acct.warningCount || 0),
+                accountRestrictedUntil: acct.accountRestrictedUntil || 0,
+                detectedLocation: acct.detectedLocation || null,
+                vpnDetected: acct.vpnDetected === true,
                 infoRequested: acct.infoRequested === true,
                 infoRequestedReason: acct.infoRequestedReason || "",
+                emailVerified: acct.emailVerified === true,
                 createdAt: { toMillis: () => acct.submittedAt || Date.now() }
               };
             }
+          } else if (res.status === 403 || res.status === 404) {
+            serverOk = true;
           }
         }
       } catch {
-        // Keep null if server profile lookup is unavailable
+        // Fall back to direct Firestore read if the API request fails
+      }
+    }
+
+    let firestoreErr = null;
+    if (!data && !serverOk) {
+      try {
+        const snap = await withTimeout(
+          getDoc(doc(db, "users", uid)),
+          9000,
+          "Could not verify your account status in time. Please check your connection and try again."
+        );
+        data = snap?.exists() ? snap.data() : null;
+      } catch (err) {
+        firestoreErr = err;
       }
     }
     if (!data && firestoreErr && !serverOk) {
@@ -214,35 +231,27 @@ export async function getProfile(uid, { force = false } = {}) {
 }
 
 export async function loadCities() {
-  try {
-    const snap = await withTimeout(getDocs(collection(db, "cities")), 5000, "Could not load cities in time.");
-    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  } catch (err) {
-    const res = await withTimeout(
-      fetch(`${API_BASE}/api/public/signup-bootstrap`).then(r => (r.ok ? r.json() : null)),
-      3000,
-      ""
-    ).catch(() => null);
-    if (Array.isArray(res?.cities)) return res.cities;
-    throw err;
-  }
+  const res = await withTimeout(
+    fetch(`${API_BASE}/api/public/signup-bootstrap`).then(r => (r.ok ? r.json() : null)),
+    4000,
+    ""
+  ).catch(() => null);
+  if (Array.isArray(res?.cities)) return res.cities;
+  const snap = await withTimeout(getDocs(collection(db, "cities")), 6000, "Could not load cities in time.");
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 export async function loadPublicSettings() {
-  try {
-    const snap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 5000, "Could not load registration settings in time.");
-    return snap.exists() ? snap.data() : null;
-  } catch (err) {
-    const res = await withTimeout(
-      fetch(`${API_BASE}/api/public/signup-bootstrap`).then(r => (r.ok ? r.json() : null)),
-      3000,
-      ""
-    ).catch(() => null);
-    if (res?.settings) return res.settings;
-    throw err;
-  }
+  const res = await withTimeout(
+    fetch(`${API_BASE}/api/public/signup-bootstrap`).then(r => (r.ok ? r.json() : null)),
+    4000,
+    ""
+  ).catch(() => null);
+  if (res?.settings) return res.settings;
+  const snap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 6000, "Could not load registration settings in time.");
+  return snap.exists() ? snap.data() : null;
 }
 
-const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v2";
+const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v3";
 const SIGNUP_CACHE_TTL = 6 * 60 * 60 * 1000;
 
 export function getSignupBootstrapCache() {
@@ -250,15 +259,24 @@ export function getSignupBootstrapCache() {
     const cached = JSON.parse(localStorage.getItem(SIGNUP_CACHE_KEY) || "null");
     if (!cached || Date.now() - cached.savedAt > SIGNUP_CACHE_TTL
       || !Array.isArray(cached.cities) || !cached.settings) return null;
-    return { cities: cached.cities, settings: cached.settings };
+    const allPakistanEnabled = isAllPakistanEnabled(cached.settings);
+    return {
+      allPakistanEnabled,
+      provinces: Array.isArray(cached.provinces) && cached.provinces.length ? cached.provinces : PROVINCES,
+      districts: cached.districts && typeof cached.districts === "object" ? cached.districts : DISTRICT_DATA,
+      cities: cached.cities,
+      settings: { ...cached.settings, allPakistanEnabled }
+    };
   } catch {
     return null;
   }
 }
 
 export async function refreshSignupBootstrap() {
-  let cities = [];
+  let rawCities = [];
   let settings = null;
+  let districts = DISTRICT_DATA;
+  let provinces = PROVINCES;
   let serverReachable = false;
 
   const serverResult = await withTimeout(
@@ -271,17 +289,19 @@ export async function refreshSignupBootstrap() {
 
   if (serverResult) {
     serverReachable = true;
-    if (Array.isArray(serverResult.cities)) cities = serverResult.cities;
+    if (Array.isArray(serverResult.cities)) rawCities = serverResult.cities;
     if (serverResult.settings) settings = serverResult.settings;
+    if (serverResult.districts && typeof serverResult.districts === "object") districts = serverResult.districts;
+    if (Array.isArray(serverResult.provinces) && serverResult.provinces.length) provinces = serverResult.provinces;
   }
 
-  if (!cities.length || !settings) {
+  if (!rawCities.length || !settings) {
     const [loadedCities, loadedSettings] = await Promise.all([
-      !cities.length ? loadCities().catch(() => []) : Promise.resolve(cities),
+      !rawCities.length ? loadCities().catch(() => []) : Promise.resolve(rawCities),
       !settings ? loadPublicSettings().catch(() => null) : Promise.resolve(settings)
     ]);
-    if (!cities.length && Array.isArray(loadedCities) && loadedCities.length) {
-      cities = loadedCities;
+    if (!rawCities.length && Array.isArray(loadedCities) && loadedCities.length) {
+      rawCities = loadedCities;
     }
     if (!settings && loadedSettings) {
       settings = loadedSettings;
@@ -292,15 +312,22 @@ export async function refreshSignupBootstrap() {
     if (typeof navigator !== "undefined" && navigator.onLine === false && !serverReachable) {
       throw new Error("You appear to be offline. Connect to the internet and try again.");
     }
-    settings = { registrationOpen: true, countries: { [COUNTRY]: true } };
+    settings = { registrationOpen: true, allPakistanEnabled: true, countries: { [COUNTRY]: true } };
   }
 
+  const allPakistanEnabled = isAllPakistanEnabled(settings);
+  const normalizedSettings = { ...settings, allPakistanEnabled };
+  const cities = mergeAllPakistanCities(rawCities, normalizedSettings);
+
   try {
-    localStorage.setItem(SIGNUP_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), cities, settings }));
+    localStorage.setItem(
+      SIGNUP_CACHE_KEY,
+      JSON.stringify({ savedAt: Date.now(), allPakistanEnabled, provinces, districts, cities, settings: normalizedSettings })
+    );
   } catch {
     // Ignore storage unavailability
   }
-  return { cities, settings };
+  return { allPakistanEnabled, provinces, districts, cities, settings: normalizedSettings };
 }
 
 export async function checkRegistrationAvailability({ email = "", mobile = "" } = {}) {
@@ -371,14 +398,16 @@ export async function createProfile(user, data, provider, photoPath) {
   }
   const tokenResult = await user.getIdTokenResult().catch(() => null);
   const authEmail = String(tokenResult?.claims?.email || user.email || "").trim();
+  const computedCityId = data.cityId || cityId(data.country || COUNTRY, data.province || "", data.cityName || "");
   const baseUserDoc = {
     uid: user.uid,
     fullName: data.fullName,
     email: authEmail,
     mobile: data.mobile,
-    country: data.country,
+    country: data.country || COUNTRY,
     province: data.province,
-    cityId: data.cityId,
+    district: data.district || "",
+    cityId: computedCityId,
     cityName: data.cityName,
     role: "user",
     status: "PENDING",
@@ -400,7 +429,11 @@ export async function createProfile(user, data, provider, photoPath) {
         body: JSON.stringify({
           fullName: data.fullName,
           mobile: data.mobile,
-          cityId: data.cityId,
+          country: data.country || COUNTRY,
+          province: data.province || "",
+          district: data.district || "",
+          cityId: computedCityId,
+          cityName: data.cityName || "",
           provider,
           photoPath
         })

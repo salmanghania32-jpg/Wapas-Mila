@@ -1,7 +1,8 @@
 import { auth, API_BASE, configured, getFirebaseStorage } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { ref, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
-import { getProfile, canAccess, withTimeout, logout } from "./auth.js";
+import { getProfile, canAccess, withTimeout, logout } from "./auth.js?v=3";
+import { PROVINCES, getAllPakistanCities, getAllPakistanDistricts } from "./cities.js?v=2";
 import { initLocationVpnGuard, triggerOneClickLocation, startLocationPermissionWatcher, formatDetectedLocation } from "./location-guard.js";
 import "./pwa.js";
 import "./i18n.js";
@@ -257,26 +258,44 @@ onAuthStateChanged(auth, async user => {
       if ($("#postLocationStatus")) $("#postLocationStatus").textContent = "Live GPS active — coarse area added (about 11 km precision).";
     }
     if (res?.location) {
-      if ($("#postCity") && res.location.city) $("#postCity").value = res.location.city;
       if ($("#postProvince") && res.location.province) $("#postProvince").value = res.location.province;
+      if ($("#postDistrict") && res.location.district) $("#postDistrict").value = res.location.district;
+      if ($("#postCity") && res.location.city) $("#postCity").value = res.location.city;
       if ($("#postApprox") && !$("#postApprox").value && res.location.area) $("#postApprox").value = res.location.area;
+      populateLfLocationLists($("#postProvince")?.value || "");
       if (statusEl) statusEl.textContent = `Auto-filled: ${formatDetectedLocation(res.location)}`;
     } else if (res?.geoError === "denied") {
       if (statusEl) statusEl.textContent = "Browser mein Location block hai — Allow karte hi auto-fill ho jayegi (refresh nahi karna parega).";
     } else if (res?.geoError) {
-      if (statusEl) statusEl.textContent = "Tap 'Turn ON Location & Auto-Fill' to enable GPS or type your city manually.";
+      if (statusEl) statusEl.textContent = "Tap 'Turn ON Location & Auto-Fill' to enable GPS or type your city & district manually.";
     }
   };
+  const populateLfLocationLists = (province = "") => {
+    const provList = $("#lfProvinceList");
+    if (provList && !provList.children.length) {
+      provList.replaceChildren(...PROVINCES.map(p => new Option(p, p)));
+    }
+    const cleanProv = PROVINCES.find(p => p.toLowerCase() === String(province || "").trim().toLowerCase()) || "";
+    const distList = $("#lfDistrictList");
+    if (distList) distList.replaceChildren(...getAllPakistanDistricts(cleanProv).map(d => new Option(d, d)));
+    const cityList = $("#lfCityList");
+    if (cityList) cityList.replaceChildren(...getAllPakistanCities(cleanProv).map(c => new Option(c, c)));
+  };
+  $("#postProvince")?.addEventListener("input", () => populateLfLocationLists($("#postProvince").value));
   if (allowed) {
     if ($("#postDate") && !$("#postDate").value) {
       $("#postDate").value = new Date().toISOString().slice(0, 10);
     }
-    if ($("#postCity") && !$("#postCity").value && profile?.cityName) {
-      $("#postCity").value = profile.cityName;
-    }
     if ($("#postProvince") && !$("#postProvince").value && profile?.province) {
       $("#postProvince").value = profile.province;
     }
+    if ($("#postDistrict") && !$("#postDistrict").value && profile?.district) {
+      $("#postDistrict").value = profile.district;
+    }
+    if ($("#postCity") && !$("#postCity").value && profile?.cityName) {
+      $("#postCity").value = profile.cityName;
+    }
+    populateLfLocationLists($("#postProvince")?.value || "");
     const requestedCategory = params.get("category");
     if (requestedCategory && $("#postCategory")?.querySelector(`option[value="${CSS.escape(requestedCategory)}"]`)) {
       $("#postCategory").value = requestedCategory;
@@ -440,8 +459,12 @@ function renderPosts() {
 
     const matchedScore = photoResults?.find(result => result.post.id === p.id)?.score;
     const meta = document.createElement("small");
+    const distPart = p.district && String(p.district).toLowerCase() !== String(p.cityName || "").toLowerCase()
+      ? `Dist. ${p.district}`
+      : "";
+    const locLine = [p.cityName, distPart, p.province].filter(Boolean).join(", ");
     meta.textContent = [
-      `${p.category} · ${p.cityName}, ${p.province} · ${p.approximateLocation}`,
+      `${p.category} · ${locLine} · ${p.approximateLocation}`,
       distance !== null ? `~${Math.round(distance)} km away` : "",
       matchedScore !== undefined ? `${Math.round(matchedScore * 100)}% visual colour similarity` : ""
     ].filter(Boolean).join(" · ");
@@ -762,8 +785,9 @@ $("#oneClickPostLocBtn")?.addEventListener("click", () => {
         if ($("#postLocationStatus")) $("#postLocationStatus").textContent = "Coarse event area added (about 11 km precision).";
       }
       if (res?.location) {
-        if ($("#postCity") && res.location.city) $("#postCity").value = res.location.city;
         if ($("#postProvince") && res.location.province) $("#postProvince").value = res.location.province;
+        if ($("#postDistrict") && res.location.district) $("#postDistrict").value = res.location.district;
+        if ($("#postCity") && res.location.city) $("#postCity").value = res.location.city;
         if ($("#postApprox") && !$("#postApprox").value && res.location.area) $("#postApprox").value = res.location.area;
         if (statusEl) statusEl.textContent = `Detected: ${formatDetectedLocation(res.location)}`;
       } else if (res?.geoError === "denied") {
@@ -889,7 +913,7 @@ $("#submitPostForm").addEventListener("submit", async e => {
       postType: $("#postType").value, category: $("#postCategory").value,
       title: $("#postTitle").value, description: $("#postDescription").value,
       brand: $("#postBrand").value, color: $("#postColor").value,
-      cityName: $("#postCity").value, province: $("#postProvince").value,
+      cityName: $("#postCity").value, district: $("#postDistrict")?.value || "", province: $("#postProvince").value,
       approximateLocation: $("#postApprox").value, exactLocation: $("#postExact").value,
       privateClues: $("#postExact").value, eventDate: $("#postDate").value,
       photoCount: files.length, approxCoordinates: postCoordinates
@@ -947,6 +971,7 @@ $("#submitPostForm").addEventListener("submit", async e => {
     postCoordinates = null;
     if ($("#postDate")) $("#postDate").value = new Date().toISOString().slice(0, 10);
     if ($("#postCity") && profile?.cityName) $("#postCity").value = profile.cityName;
+    if ($("#postDistrict") && profile?.district) $("#postDistrict").value = profile.district;
     if ($("#postProvince") && profile?.province) $("#postProvince").value = profile.province;
     $("#tagPostLocation").disabled = true;
     $("#postLocationStatus").textContent = "Optional. GPS is not used unless you opt in.";

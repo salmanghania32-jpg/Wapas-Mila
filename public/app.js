@@ -2,8 +2,15 @@
 import { auth, configured } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import * as A from "./auth.js?v=2";
-import { COUNTRY } from "./cities.js";
+import * as A from "./auth.js?v=3";
+import {
+  COUNTRY,
+  DISTRICT_DATA,
+  PROVINCES,
+  cityId as makeCityId,
+  isAllPakistanEnabled,
+  mergeAllPakistanCities
+} from "./cities.js?v=2";
 import {
   WELCOME_PHOTOS,
   fallbackWelcomeScene,
@@ -1411,14 +1418,18 @@ async function initSignup() {
   setTimeout(() => initLocationVpnGuard({ requireLocation: false }).catch(() => {}), 900);
   const form = $("#signupForm"), msg = $("#msg"), submit = $("#submitBtn");
   const completing = new URLSearchParams(location.search).get("complete") === "1";
-  const countrySel = $("#country"), provSel = $("#province"), citySel = $("#city");
-  let cities = [], settings = null, user = null;
+  const countrySel = $("#country"), provSel = $("#province"), cityInput = $("#city"), districtInput = $("#district");
+  const cityListEl = $("#signupCityList"), districtListEl = $("#signupDistrictList");
+  let cities = [], districts = DISTRICT_DATA, settings = null, user = null;
+  let allPakistanEnabled = true;
   let bootstrapVerified = false, bootstrapError = null;
   let signupInFlight = false;
   const cachedBootstrap = A.getSignupBootstrapCache();
   if (cachedBootstrap) {
     cities = cachedBootstrap.cities;
+    districts = cachedBootstrap.districts || DISTRICT_DATA;
     settings = cachedBootstrap.settings;
+    allPakistanEnabled = isAllPakistanEnabled(settings);
   }
 
   const redirectPromise = A.consumeGoogleRedirect().catch(() => null);
@@ -1549,19 +1560,41 @@ async function initSignup() {
       || null;
   }
 
+  function fillSuggestionLists() {
+    const prov = provSel.value;
+    if (districtListEl) {
+      const distOpts = prov && Array.isArray(districts[prov])
+        ? districts[prov]
+        : [...new Set(Object.values(districts).flat())].sort((a, b) => a.localeCompare(b));
+      districtListEl.replaceChildren(...distOpts.map(d => option(d, d)));
+    }
+    if (cityListEl) {
+      const available = cities
+        .filter(c => c.country === countrySel.value && (!prov || c.province === prov) && c.enabled)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const names = [...new Set(available.map(c => c.name))];
+      cityListEl.replaceChildren(...names.map(n => option(n, n)));
+    }
+  }
+
   function selectCityRecord(cityRecord, markManual = true) {
     if (!cityRecord) return;
     if (markManual) userManuallyPickedCity = true;
     if (cityRecord.country) countrySel.value = cityRecord.country;
-    fillProvinces(cityRecord.province, cityRecord.id);
-    if (citySel.value !== cityRecord.id) citySel.value = cityRecord.id;
+    fillProvinces(cityRecord.province);
+    if (cityInput) cityInput.value = cityRecord.name || "";
+    if (districtInput && !districtInput.value.trim()) {
+      const provDistricts = districts[cityRecord.province] || [];
+      const exactDist = provDistricts.find(d => d.toLowerCase() === String(cityRecord.name || "").toLowerCase());
+      if (exactDist) districtInput.value = exactDist;
+    }
   }
 
   function renderQuickCityMatches(showDefault = false) {
     if (!quickResultsEl || !quickSearchEl) return;
     const term = quickSearchEl.value.trim().toLowerCase();
     const enabled = cities.filter(c => c.enabled);
-    if (!enabled.length || (!term && !showDefault)) {
+    if ((!enabled.length && !allPakistanEnabled) || (!term && !showDefault)) {
       quickResultsEl.hidden = true;
       quickResultsEl.replaceChildren();
       return;
@@ -1574,7 +1607,9 @@ async function initSignup() {
       quickResultsEl.hidden = false;
       const none = document.createElement("span");
       none.className = "signup-city-empty";
-      none.textContent = "No enabled city matched your search.";
+      none.textContent = allPakistanEnabled
+        ? "Not in quick list — type your City & District directly below!"
+        : "No enabled city matched your search.";
       quickResultsEl.replaceChildren(none);
       return;
     }
@@ -1582,7 +1617,8 @@ async function initSignup() {
     quickResultsEl.replaceChildren(...matches.map(c => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `signup-city-chip${citySel.value === c.id ? " is-selected" : ""}`;
+      const isSelected = cityInput && cityInput.value.trim().toLowerCase() === c.name.toLowerCase() && provSel.value === c.province;
+      btn.className = `signup-city-chip${isSelected ? " is-selected" : ""}`;
       btn.textContent = `${c.name} · ${c.province}`;
       btn.addEventListener("click", () => {
         selectCityRecord(c, true);
@@ -1604,32 +1640,39 @@ async function initSignup() {
   }
 
   function syncDetectedCityOption(loc, { forceSelect = false } = {}) {
-    if (!loc?.city) return null;
-    if (!cities.length) {
-      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)}`, "#15803D");
-      return null;
-    }
+    if (!loc?.city && !loc?.district) return null;
     const match = findMatchingEnabledCity(loc.city);
-    detectedCityMatch = match;
+    detectedCityMatch = match || (allPakistanEnabled && loc.city ? {
+      id: makeCityId(COUNTRY, loc.province || provSel.value || "Punjab", loc.city),
+      name: loc.city,
+      district: loc.district || "",
+      province: loc.province || provSel.value || "Punjab",
+      country: COUNTRY,
+      enabled: true
+    } : null);
     if (useDetectedBtn) {
-      if (match) {
-        useDetectedBtn.textContent = `Use Detected: ${match.name}`;
+      if (detectedCityMatch) {
+        useDetectedBtn.textContent = `Use Detected: ${detectedCityMatch.name}`;
         useDetectedBtn.hidden = false;
       } else {
         useDetectedBtn.hidden = true;
       }
     }
-    if (match && (forceSelect || (!userManuallyPickedCity && !citySel.value))) {
-      selectCityRecord(match, forceSelect);
-      if (quickSearchEl && forceSelect) quickSearchEl.value = match.name;
+    if (detectedCityMatch && (forceSelect || (!userManuallyPickedCity && !cityInput?.value.trim()))) {
+      if (detectedCityMatch.province) fillProvinces(detectedCityMatch.province);
+      if (cityInput && loc.city) cityInput.value = detectedCityMatch.name;
+      if (districtInput && (loc.district || detectedCityMatch.district)) {
+        districtInput.value = loc.district || detectedCityMatch.district;
+      }
+      if (quickSearchEl && forceSelect) quickSearchEl.value = detectedCityMatch.name;
       if (quickResultsEl && forceSelect) quickResultsEl.hidden = true;
-      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — selected ${match.name}.`, "#15803D");
-    } else if (match) {
-      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — tap "Use Detected: ${match.name}" to switch.`, "#15803D");
+      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — auto-filled.`, "#15803D");
+    } else if (detectedCityMatch) {
+      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — tap "Use Detected: ${detectedCityMatch.name}" to switch.`, "#15803D");
     } else {
-      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — please select an enabled city below.`, "#92400E");
+      setSignupLocStatus(`Location ON: ${formatDetectedLocation(loc)} — please enter an enabled city below.`, "#92400E");
     }
-    return match;
+    return detectedCityMatch;
   }
 
   async function runSignupOneClickLocation({ fromWatcher = false } = {}) {
@@ -1661,7 +1704,7 @@ async function initSignup() {
         syncDetectedCityOption(res.location, { forceSelect: !fromWatcher });
       }
     } catch {
-      if (!fromWatcher) setSignupLocStatus("Could not detect location right now. You can pick your city manually below.", "#B91C1C");
+      if (!fromWatcher) setSignupLocStatus("Could not detect location right now. You can type your city & district below.", "#B91C1C");
     } finally {
       signupLocBusy = false;
       if (signupLocBtn) signupLocBtn.disabled = false;
@@ -1671,32 +1714,21 @@ async function initSignup() {
 
   signupLocBtn?.addEventListener("click", () => { runSignupOneClickLocation({ fromWatcher: false }); });
   startLocationPermissionWatcher(() => {
-    if (!getCachedLocation()?.city && !citySel.value) {
+    if (!getCachedLocation()?.city && !cityInput?.value.trim()) {
       runSignupOneClickLocation({ fromWatcher: true });
     }
   });
 
-  function fillCities(preferredCity = citySel.value) {
-    const available = cities.filter(c => c.country === countrySel.value && c.province === provSel.value)
-      .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
-    if (!available.length) {
-      citySel.replaceChildren(option("", "No cities or universities added yet", true));
-      return;
-    }
-    citySel.replaceChildren(option("", "Select city or university"));
-    available.forEach(c => {
-      const kindSuffix = c.kind && c.kind !== "City" ? ` (${c.kind})` : "";
-      const label = c.enabled ? `${c.name}${kindSuffix}` : `${c.name}${kindSuffix} (not available yet)`;
-      citySel.appendChild(option(c.id, label, !c.enabled));
-    });
-    if (available.some(c => c.enabled && c.id === preferredCity)) citySel.value = preferredCity;
-  }
-  function fillProvinces(preferredProvince = provSel.value, preferredCity = citySel.value) {
+  function fillProvinces(preferredProvince = provSel.value) {
     const inCountry = cities.filter(c => c.country === countrySel.value);
-    const provinces = [...new Set(inCountry.map(c => c.province))].sort((a, b) => a.localeCompare(b));
+    const provSet = new Set([
+      ...(countrySel.value === COUNTRY && allPakistanEnabled ? PROVINCES : []),
+      ...inCountry.map(c => c.province)
+    ].filter(Boolean));
+    const provinces = [...provSet].sort((a, b) => a.localeCompare(b));
     if (!provinces.length) {
       provSel.replaceChildren(option("", "No locations opened by Admin yet", true));
-      fillCities("");
+      fillSuggestionLists();
       return;
     }
     provSel.replaceChildren(option("", "Select province / region"));
@@ -1705,40 +1737,49 @@ async function initSignup() {
     else {
       const firstEnabled = inCountry.find(c => c.enabled);
       if (firstEnabled) provSel.value = firstEnabled.province;
+      else if (provinces.includes("Punjab")) provSel.value = "Punjab";
     }
-    fillCities(preferredCity);
+    fillSuggestionLists();
   }
   function applyBootstrap(data) {
-    const selection = { country: countrySel.value, province: provSel.value, city: citySel.value };
-    cities = Array.isArray(data.cities) ? data.cities : [];
+    const selection = { country: countrySel.value, province: provSel.value };
     settings = data.settings;
+    allPakistanEnabled = isAllPakistanEnabled(settings);
+    districts = data.districts && typeof data.districts === "object" ? data.districts : DISTRICT_DATA;
+    cities = mergeAllPakistanCities(Array.isArray(data.cities) ? data.cities : [], { ...settings, allPakistanEnabled });
     const openCountries = Object.entries(settings?.countries || { [COUNTRY]: true })
       .filter(([, enabled]) => enabled).map(([name]) => name);
     const countries = openCountries.length ? openCountries : [COUNTRY];
     countrySel.replaceChildren(...countries.map(country => option(country, country)));
     countrySel.value = countries.includes(selection.country) ? selection.country : countries[0];
-    fillProvinces(selection.province, selection.city);
+    fillProvinces(selection.province);
     syncDetectedCityOption(getCachedLocation());
     if (quickSearchEl?.value.trim()) renderQuickCityMatches(false);
     const hint = $("#signupCityHint");
     const hasEnabled = cities.some(c => c.enabled);
     if (hint) {
-      hint.textContent = hasEnabled
-        ? "Only currently enabled cities & universities can be selected."
-        : "No cities or universities have been enabled yet. Please check back once locations are opened.";
+      if (allPakistanEnabled) {
+        hint.textContent = "All Pakistan is open — pick from suggestions or type your own City & District.";
+      } else {
+        hint.textContent = hasEnabled
+          ? "Only currently enabled cities & universities can be selected."
+          : "No cities or universities have been enabled yet. Please check back once locations are opened.";
+      }
     }
     submit.disabled = settings?.registrationOpen === false;
     if (submit.disabled) notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
   }
 
   countrySel.addEventListener("change", () => { userManuallyPickedCity = true; fillProvinces(); });
-  provSel.addEventListener("change", () => { userManuallyPickedCity = true; fillCities(); });
-  citySel.addEventListener("change", () => { userManuallyPickedCity = true; });
+  provSel.addEventListener("change", () => { userManuallyPickedCity = true; fillSuggestionLists(); });
+  cityInput?.addEventListener("input", () => { userManuallyPickedCity = true; });
+  districtInput?.addEventListener("input", () => { userManuallyPickedCity = true; });
   quickSearchEl?.addEventListener("focus", () => renderQuickCityMatches(true));
   quickSearchEl?.addEventListener("input", () => renderQuickCityMatches(true));
   useDetectedBtn?.addEventListener("click", () => {
     if (detectedCityMatch) {
       selectCityRecord(detectedCityMatch, true);
+      if (detectedCityMatch.district && districtInput) districtInput.value = detectedCityMatch.district;
       if (quickSearchEl) quickSearchEl.value = detectedCityMatch.name;
       if (quickResultsEl) quickResultsEl.hidden = true;
     }
@@ -1747,7 +1788,8 @@ async function initSignup() {
   if (cachedBootstrap) applyBootstrap(cachedBootstrap);
   else {
     countrySel.replaceChildren(option(COUNTRY, COUNTRY));
-    fillProvinces();
+    cities = mergeAllPakistanCities([], { allPakistanEnabled: true });
+    fillProvinces("Punjab");
   }
   const bootstrapPromise = A.refreshSignupBootstrap().then(data => {
     applyBootstrap(data);
@@ -1755,9 +1797,6 @@ async function initSignup() {
     bootstrapError = null;
   }).catch(error => {
     bootstrapError = error;
-    if (!cachedBootstrap) {
-      notice(msg, A.friendlyError(error), "error");
-    }
   });
 
   const photoInput = $("#profilePhoto"), photoPreview = $("#profilePhotoPreview"), photoPlaceholder = $("#signupAvatarPlaceholder");
@@ -1972,15 +2011,19 @@ async function initSignup() {
     const fullName = $("#fullName").value.replace(/\s+/g, " ").trim();
     const email = (completing ? (user?.email || emailEl.value) : emailEl.value).trim();
     const mobile = A.normalizePkMobile(mobileEl.value);
-    const cityId = citySel.value;
+    const cityName = (cityInput?.value || "").replace(/\s+/g, " ").trim();
+    const district = (districtInput?.value || "").replace(/\s+/g, " ").trim();
+    const province = provSel.value;
+    const country = countrySel.value || COUNTRY;
     const photoFile = photoInput.files[0];
 
     const earlyErrors = [];
     if (fullName.length < 3) earlyErrors.push("Enter your full name.");
     if (!A.isEmail(email)) earlyErrors.push("Enter a valid email address.");
     if (!mobile) earlyErrors.push("Enter a valid Pakistani mobile number, e.g. 0300 1234567.");
-    if (!provSel.value) earlyErrors.push("Select your province.");
-    if (!cityId) earlyErrors.push("Select your city.");
+    if (!province) earlyErrors.push("Select your province.");
+    if (district.length < 2) earlyErrors.push("Enter your district.");
+    if (cityName.length < 2) earlyErrors.push("Enter your city / area.");
     if (!photoFile) earlyErrors.push("Choose a profile photo.");
     else {
       const mime = String(photoFile.type || "").toLowerCase();
@@ -2044,8 +2087,16 @@ async function initSignup() {
         busy(submit, false);
         return notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
       }
-      const city = cities.find(c => c.id === citySel.value);
-      if (!city || !city.enabled) {
+      const computedId = makeCityId(country, province, cityName);
+      const matchedRecord = cities.find(c =>
+        c.id === computedId
+        || (c.country === country && c.province === province && c.name.toLowerCase() === cityName.toLowerCase())
+      );
+      if (matchedRecord && matchedRecord.enabled === false) {
+        busy(submit, false);
+        return notice(msg, "This city is currently disabled by Admin. Please choose another city.", "error");
+      }
+      if (!matchedRecord && !(allPakistanEnabled && country === COUNTRY)) {
         busy(submit, false);
         return notice(msg, "This city is not available yet. Please choose an enabled city.", "error");
       }
@@ -2053,10 +2104,11 @@ async function initSignup() {
       const data = {
         fullName,
         mobile,
-        country: city.country || countrySel.value,
-        province: city.province || provSel.value,
-        cityId: city.id,
-        cityName: city.name
+        country: matchedRecord?.country || country,
+        province: matchedRecord?.province || province,
+        district,
+        cityId: matchedRecord?.id || computedId,
+        cityName: matchedRecord?.name || cityName
       };
       busy(submit, true, "Creating your account...");
       let signedUser = user || null;
@@ -2346,9 +2398,12 @@ async function initProfile() {
     }
   });
 
+  const profileDistPart = profile.district && String(profile.district).toLowerCase() !== String(profile.cityName || "").toLowerCase()
+    ? `Dist. ${profile.district}`
+    : "";
   const fields = {
     dEmail: user.email, dMobile: A.formatMobile(profile.mobile) || "-",
-    dCity: `${profile.cityName}, ${profile.province}, ${profile.country}`,
+    dCity: [profile.cityName, profileDistPart, profile.province, profile.country].filter(Boolean).join(", "),
     dDetectedLocation: formatDetectedLocation(profile.detectedLocation || getCachedLocation()),
     dEmailVerified: user.emailVerified ? "Verified" : "Not verified yet",
     dJoined: profile.createdAt?.toDate ? profile.createdAt.toDate().toLocaleDateString() : "-"

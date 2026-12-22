@@ -16,12 +16,12 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preload" as="image" href="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg">
-<link rel="modulepreload" href="workspace.js?v=27">
+<link rel="modulepreload" href="workspace.js?v=28">
 <link rel="modulepreload" href="firebase-config.js">
-<link rel="modulepreload" href="auth.js">
+<link rel="modulepreload" href="auth.js?v=3">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=48">
-<link rel="stylesheet" href="workspace.css?v=29">
+<link rel="stylesheet" href="workspace.css?v=31">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -598,10 +598,15 @@
               <div class="ws-field"><label for="accAlias">Public Display Alias (optional)</label><input id="accAlias" maxlength="50" placeholder="Optional nickname shown on chat/hero"></div>
               <div class="ws-field"><label for="accEmail">Registered Email</label><input id="accEmail" readonly></div>
               <div class="ws-field"><label for="accMobile">Mobile Number</label><input id="accMobile" readonly></div>
-              <div class="ws-field"><label for="accCity">Registered City</label><select id="accCity"></select></div>
+              <div class="ws-field"><label for="accProvince">Province / Region</label><input id="accProvince" list="pkProvinceList" maxlength="80" placeholder="e.g. Punjab, Sindh"></div>
+              <div class="ws-field"><label for="accDistrict">District (Zila)</label><input id="accDistrict" list="accDistrictList" maxlength="80" placeholder="e.g. Jhang, Lahore"></div>
+              <div class="ws-field"><label for="accCity">City / Tehsil / Area</label><input id="accCity" list="accCityList" maxlength="80" placeholder="e.g. Shorkot, Gulberg"></div>
               <div class="ws-field"><label for="accStatus">Verification Status</label><input id="accStatus" readonly></div>
               <div class="ws-field"><label for="accProvider">Sign-In Method</label><input id="accProvider" readonly></div>
               <div class="ws-field"><label for="accJoined">Member Since</label><input id="accJoined" readonly></div>
+              <datalist id="pkProvinceList"></datalist>
+              <datalist id="accDistrictList"></datalist>
+              <datalist id="accCityList"></datalist>
               <div class="ws-field" style="grid-column:1 / -1">
                 <label for="accDetectedLocation">Live Detected Location</label>
                 <div class="ws-loc-refresh-wrap">
@@ -721,10 +726,13 @@
       </button>
       <span id="wsOneClickLocStatus" class="hint">Post banate waqt location auto-detect hoti hai — ek tap se GPS ON karein.</span>
     </div>
-    <div class="ws-form-grid" style="margin-top:8px">
-      <div class="ws-field"><label for="epCity">City</label><input id="epCity" minlength="2" maxlength="80" required></div>
-      <div class="ws-field"><label for="epProvince">Province</label><input id="epProvince" minlength="2" maxlength="80" required></div>
+    <div class="ws-form-grid ws-form-grid-3" style="margin-top:8px">
+      <div class="ws-field"><label for="epProvince">Province / Region</label><input id="epProvince" list="pkProvinceList" minlength="2" maxlength="80" required placeholder="e.g. Punjab"></div>
+      <div class="ws-field"><label for="epDistrict">District (Zila)</label><input id="epDistrict" list="epDistrictList" maxlength="80" placeholder="e.g. Jhang, Lahore"></div>
+      <div class="ws-field"><label for="epCity">City / Tehsil / Area</label><input id="epCity" list="epCityList" minlength="2" maxlength="80" required placeholder="e.g. Shorkot, Lahore"></div>
     </div>
+    <datalist id="epDistrictList"></datalist>
+    <datalist id="epCityList"></datalist>
     <div class="ws-field" style="margin-top:10px"><label for="epArea">Approximate Area / Landmark</label><input id="epArea" minlength="3" maxlength="160" required placeholder="Public landmark or sector only"></div>
     <div class="ws-field" style="margin-top:10px"><label for="epDesc">Description (no phone numbers or links)</label><textarea id="epDesc" rows="3" minlength="10" maxlength="1500" required placeholder="Describe key details without sharing personal contact info"></textarea></div>
     <div id="epNewExtras">
@@ -814,6 +822,6 @@
 </dialog>
 
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="workspace.js?v=27"></script>
+<script type="module" src="workspace.js?v=28"></script>
 </body>
 </html>

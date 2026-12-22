@@ -404,10 +404,12 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
 .ws-progress-fill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--g),#22C55E);transition:width .35s ease}
 
 .ws-post-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.ws-form-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.ws-field{display:grid;gap:6px}
+.ws-form-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+.ws-form-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:640px){.ws-form-grid-3{grid-template-columns:minmax(0,1fr)}}
+.ws-field{display:grid;gap:6px;min-width:0}
 .ws-field label{font-weight:700;font-size:.86rem;color:var(--deep)}
-.ws-field input,.ws-field select,.ws-field textarea{padding:10px 13px;border:1px solid var(--line);border-radius:11px;font:inherit;background:#fff;color:var(--ink)}
+.ws-field input,.ws-field select,.ws-field textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:10px 13px;border:1px solid var(--line);border-radius:11px;font:inherit;background:#fff;color:var(--ink)}
 .ws-field input:focus,.ws-field select:focus,.ws-field textarea:focus{outline:none;border-color:var(--g);box-shadow:0 0 0 3px rgba(21,128,61,.12)}
 .ws-field input[readonly]{background:#F1F5F2;color:var(--mute)}
 
