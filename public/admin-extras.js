@@ -1443,32 +1443,120 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     renderAdminShops();
   }
 
-  // ---------- Resellers, Partners & Payouts Management ----------
+  // ---------- Resellers, Partners, Withdrawals & Payouts Management ----------
   let partnersWired = false;
   async function loadPartners() {
     if (!partnersWired) {
       partnersWired = true;
       $("#partnersReloadBtn")?.addEventListener("click", async () => {
-        try { await loadPartners(); toast("Partners refreshed."); } catch (e) { toast(e.message, true); }
+        try { await loadPartners(); toast("Resellers & Partners refreshed."); } catch (e) { toast(e.message, true); }
       });
     }
     const data = await api("/partners");
     const partners = Array.isArray(data.partners) ? data.partners : [];
     const resellers = Array.isArray(data.resellers) ? data.resellers : [];
     const commissions = Array.isArray(data.commissions) ? data.commissions : [];
+    const withdrawals = Array.isArray(data.withdrawals) ? data.withdrawals : [];
     const pendingApps = partners.filter(p => p.status === "PENDING_ADMIN").length;
-    const unpaidComms = commissions.filter(c => c.status !== "PAID").length;
+    const pendingResellers = resellers.filter(r => (r.status || "PENDING_ADMIN") === "PENDING_ADMIN").length;
+    const pendingWithdrawals = withdrawals.filter(w => w.status === "PENDING_ADMIN").length;
+    const unpaidComms = commissions.filter(c => c.status === "APPROVED").length;
 
     const badge = $("#partnersTabBadge");
-    if (badge) { const total = pendingApps + unpaidComms; badge.hidden = !total; badge.textContent = String(total); }
+    if (badge) {
+      const total = pendingApps + pendingResellers + pendingWithdrawals;
+      badge.hidden = !total;
+      badge.textContent = String(total);
+    }
     const stats = $("#adminPartnersStats");
     if (stats) {
       stats.replaceChildren(
-        h("div", { class: "admin-contact-stat" }, h("b", {}, String(partners.length)), h("span", {}, "Partner Apps")),
-        h("div", { class: "admin-contact-stat" }, h("b", {}, String(pendingApps)), h("span", {}, "Pending Apps")),
-        h("div", { class: "admin-contact-stat" }, h("b", {}, String(resellers.length)), h("span", {}, "Resellers")),
-        h("div", { class: "admin-contact-stat" }, h("b", {}, String(unpaidComms)), h("span", {}, "Unpaid Bonuses"))
+        h("div", { class: `admin-contact-stat${pendingResellers > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingResellers)), h("span", {}, "Pending Resellers")),
+        h("div", { class: `admin-contact-stat${pendingWithdrawals > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingWithdrawals)), h("span", {}, "Pending Withdrawals")),
+        h("div", { class: `admin-contact-stat${pendingApps > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingApps)), h("span", {}, "Pending Partners")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(unpaidComms)), h("span", {}, "Approved Unpaid"))
       );
+    }
+
+    const wList = $("#adminWithdrawalsList");
+    if (wList) {
+      wList.replaceChildren(...(withdrawals.length ? withdrawals.map(w => {
+        const txInput = h("input", {
+          type: "text",
+          class: "wm-pay-admin-note",
+          placeholder: "TX Ref / TID (or rejection reason)",
+          value: w.txRef || w.adminNote || ""
+        });
+        const act = async (action, label) => {
+          try {
+            const val = txInput.value.trim();
+            await api(`/withdrawals/${encodeURIComponent(w.id)}/${action}`, "POST", { txRef: val, note: val });
+            toast(label);
+            await loadPartners();
+          } catch (e) { toast(e.message, true); }
+        };
+        const cls = w.status === "PAID" ? "badge-approved" : w.status === "REJECTED" ? "badge-rejected" : "badge-pending";
+        return h("article", { class: "card admin-contact-card" },
+          h("div", { class: "admin-contact-top" },
+            h("div", {},
+              h("strong", {}, `Rs. ${Number(w.amount || 0).toLocaleString()} — ${w.resellerName || "Reseller"} (${w.resellerCode || ""})`),
+              h("p", { class: "hint" }, `${w.payoutMethod || "EASYPAISA"} · ${w.payoutTitle || ""} · ${w.payoutNumber || "—"} · ${when(w.createdAt)}`)
+            ),
+            h("span", { class: `badge ${cls}` }, w.status)
+          ),
+          w.status === "PENDING_ADMIN" ? h("div", { style: "margin-top:8px" },
+            txInput,
+            h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
+              h("button", { class: "btn btn-sm", type: "button", onclick: () => act("mark-paid", "Withdrawal marked PAID!") }, "Mark Paid (Sent)"),
+              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Withdrawal rejected & balance refunded.") }, "Reject & Refund")
+            )
+          ) : (w.txRef || w.adminNote ? h("p", { class: "hint", style: "margin-top:6px" }, `Ref/Note: ${w.txRef || w.adminNote}`) : null)
+        );
+      }) : [h("p", { class: "empty" }, "No reseller withdrawal requests yet.")]));
+    }
+
+    const rList = $("#adminResellersList");
+    if (rList) {
+      rList.replaceChildren(...(resellers.length ? resellers.map(r => {
+        const uid = r.uid || r.id;
+        const st = r.status === "ACTIVE" ? "APPROVED" : (r.status || "PENDING_ADMIN");
+        const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note / reason", value: r.adminNote || "" });
+        const act = async (action, label) => {
+          try {
+            await api(`/resellers/${encodeURIComponent(uid)}/${action}`, "POST", { note: noteInput.value.trim() });
+            toast(`${label}: ${r.displayName || r.name || r.code}`);
+            await loadPartners();
+          } catch (e) { toast(e.message, true); }
+        };
+        const cls = st === "APPROVED" ? "badge-approved" : (st === "REJECTED" || st === "SUSPENDED") ? "badge-rejected" : "badge-pending";
+        return h("article", { class: "card admin-contact-card" },
+          h("div", { class: "admin-contact-top" },
+            h("div", {},
+              h("strong", {}, `${r.displayName || r.name || "Member"} · ${r.code || "—"}`),
+              h("p", { class: "hint" }, `${r.city || ""}${r.area ? `, ${r.area}` : ""} · Phone: ${r.phone || "—"} · ${r.email || ""}`),
+              h("p", { class: "hint" }, `Payout: ${r.payoutMethod || "EASYPAISA"} · ${r.payoutTitle || ""} · ${r.payoutNumber || "—"} · Channel: ${r.promotionChannel || "—"}`)
+            ),
+            h("span", { class: `badge ${cls}` }, st)
+          ),
+          r.note ? h("p", { style: "margin:6px 0;font-size:.9rem" }, r.note) : null,
+          noteInput,
+          h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
+            st !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve", "Reseller approved") }, "Approve Workspace") : null,
+            st !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Reseller rejected") }, "Reject") : null,
+            st === "APPROVED" ? h("button", { class: "btn btn-warn btn-sm", type: "button", onclick: () => act("suspend", "Reseller suspended") }, "Suspend") : null,
+            h("button", {
+              class: "btn btn-danger btn-sm",
+              type: "button",
+              onclick: async () => {
+                const ok = confirmAction
+                  ? await confirmAction({ title: "Delete Reseller", text: `Delete reseller "${r.displayName || r.code}" permanently?`, okText: "Delete", danger: true })
+                  : false;
+                if (ok) act("delete", "Deleted");
+              }
+            }, "Delete")
+          )
+        );
+      }) : [h("p", { class: "empty" }, "No reseller applications yet.")]));
     }
 
     const pList = $("#adminPartnersList");
@@ -1487,14 +1575,15 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           h("div", { class: "admin-contact-top" },
             h("div", {},
               h("strong", {}, `${p.shopName || p.name} (${p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover"})`),
-              h("p", { class: "hint" }, `${p.name} · ${p.area ? `${p.area}, ` : ""}${p.city} · WhatsApp: ${p.whatsapp}`)
+              h("p", { class: "hint" }, `${p.name} · ${p.area ? `${p.area}, ` : ""}${p.city} · WhatsApp: ${p.whatsapp}${p.operatingHours ? ` · ${p.operatingHours}` : ""}`)
             ),
             h("span", { class: `badge ${cls}` }, p.status)
           ),
+          p.address ? h("p", { class: "hint" }, `Address: ${p.address}`) : null,
           p.message ? h("p", { style: "margin:6px 0;font-size:.9rem" }, p.message) : null,
           noteInput,
           h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
-            p.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve") : null,
+            p.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve Workspace") : null,
             p.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject") }, "Reject") : null,
             h("button", { class: "btn btn-danger btn-sm", type: "button", onclick: () => act("delete") }, "Delete")
           )
@@ -1512,34 +1601,20 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
             await loadPartners();
           } catch (e) { toast(e.message, true); }
         };
+        const cls = c.status === "PAID" || c.status === "APPROVED" ? "badge-approved" : c.status === "CANCELLED" ? "badge-rejected" : "badge-pending";
         return h("article", { class: "card admin-contact-card" },
           h("div", { class: "admin-contact-top" },
             h("div", {},
-              h("strong", {}, `Rs. ${c.amount} — ${c.description || c.kind}`),
-              h("p", { class: "hint" }, `Code: ${c.resellerCode} · Reseller: ${c.resellerName || c.resellerUid} · Payout: ${c.payoutNumber || "—"}`)
+              h("strong", {}, `Rs. ${Number(c.amount || 0).toLocaleString()} — ${c.description || c.kind}`),
+              h("p", { class: "hint" }, `Code: ${c.resellerCode || "—"} · Reseller: ${c.resellerName || c.resellerUid} · Payout: ${c.payoutNumber || "—"} · ${when(c.createdAt)}`)
             ),
-            h("span", { class: `badge ${c.status === "PAID" ? "badge-approved" : "badge-pending"}` }, c.status)
+            h("span", { class: `badge ${cls}` }, c.status)
           ),
-          c.status !== "PAID" ? h("div", { style: "margin-top:8px" },
-            h("button", { class: "btn btn-sm", type: "button", onclick: markPaid }, "Mark Paid (SadaPay Sent)")
+          c.status === "APPROVED" ? h("div", { style: "margin-top:8px" },
+            h("button", { class: "btn btn-sm", type: "button", onclick: markPaid }, "Mark Paid Directly")
           ) : null
         );
       }) : [h("p", { class: "empty" }, "No referral commissions yet.")]));
-    }
-
-    const rList = $("#adminResellersList");
-    if (rList) {
-      rList.replaceChildren(...(resellers.length ? resellers.map(r =>
-        h("article", { class: "card admin-contact-card" },
-          h("div", { class: "admin-contact-top" },
-            h("div", {},
-              h("strong", {}, `${r.name || "Member"} · ${r.code}`),
-              h("p", { class: "hint" }, `${r.city} · Payout: ${r.payoutNumber} · ${r.email || ""}`)
-            ),
-            h("span", { class: "badge badge-approved" }, "ACTIVE")
-          )
-        )
-      ) : [h("p", { class: "empty" }, "No registered resellers yet.")]));
     }
   }
 

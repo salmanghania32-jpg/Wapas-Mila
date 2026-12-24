@@ -2,25 +2,25 @@
   "id": "/",
   "name": "Wapas Mila",
   "short_name": "Wapas Mila",
-  "description": "Jo kho jaye safar mein, usey raah dikhayein — har amanat ghar laute, har chehra muskuraye.",
+  "description": "Pakistan's Marketplace & Recovery Hub — Lost & Found, Buy & Shop with Today's Deals & COD, and Shops & Partners.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#071A10",
+  "background_color": "#0B351E",
   "theme_color": "#15803D",
-  "categories": ["social", "utilities", "lifestyle"],
+  "categories": ["shopping", "business", "utilities", "lifestyle"],
   "icons": [
-    { "src": "/assets/icon-48.png", "sizes": "48x48", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/icon-96.png", "sizes": "96x96", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/icon-144.png", "sizes": "144x144", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/assets/icon-48.png?v=2028", "sizes": "48x48", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icon-96.png?v=2028", "sizes": "96x96", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icon-144.png?v=2028", "sizes": "144x144", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icon-192.png?v=2028", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icon-512.png?v=2028", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/icon-maskable-512.png?v=2028", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Lost & Found", "short_name": "Lost & Found", "url": "/lost-found.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "User Workspace", "short_name": "Workspace", "url": "/workspace.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "Private Chat", "short_name": "Chat", "url": "/chat.html", "icons": [{ "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+    { "name": "Lost & Found", "short_name": "Lost & Found", "url": "/lost-found.html", "icons": [{ "src": "/assets/icon-192.png?v=2028", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Buy & Shop", "short_name": "Buy & Shop", "url": "/shops.html", "icons": [{ "src": "/assets/icon-192.png?v=2028", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Shops & Partners", "short_name": "Partners", "url": "/partners.html", "icons": [{ "src": "/assets/icon-192.png?v=2028", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

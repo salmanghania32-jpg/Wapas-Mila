@@ -1,25 +1,22 @@
 # Wapas Mila
 
-> Pakistan's trusted Lost & Found community platform for reporting lost belongings, returning found items safely, and reconnecting owners through verified members and private moderated chat.
+> Pakistan's trusted Marketplace & Recovery Hub combining Lost & Found recovery, Buy & Shop verified local stores with Today's Deals & Cash on Delivery, and Shops & Partners (Rs. 0 commission online shops & resellers).
 
-Wapas Mila ("returned" in Urdu) helps people across Pakistan recover lost wallets, mobile phones, CNICs, keys, bags, laptops, watches, and documents without exposing personal phone numbers or home addresses publicly.
+Wapas Mila ("returned" in Urdu) operates three dedicated portals across Pakistan:
 
-## Key Pages
+## Main Indexed Portals
 
-- [Home](https://wapasmila.store/): Overview, live search, safety guidelines, active cities across Pakistan, and support center.
-- [About Wapas Mila](https://wapasmila.store/about.html): Mission, how Wapas Mila works in 4 safe steps, and community safety rules.
-- [Lost & Found Board](https://wapasmila.store/lost-found.html): Browse and filter approved lost and found item reports by city, category, and keywords.
-- [Hero Wall](https://wapasmila.store/heroes.html): Community recognition wall honoring verified helpers who returned lost items.
-- [Create Account](https://wapasmila.store/signup.html): Free member registration across supported cities, universities, and campuses in Pakistan.
-- [Login](https://wapasmila.store/login.html): Member sign-in for reporting items, chatting privately, and tracking verified returns.
+- [Wapas Mila Home](https://wapasmila.store/): All-in-one gateway to Lost & Found, Buy & Shop, and Shops & Partners.
+- [Lost & Found](https://wapasmila.store/lost-found.html): Report and recover lost wallets, CNICs, phones, bikes, livestock, machinery, or stolen alerts safely via verified accounts and private moderated chat.
+- [Buy & Shop](https://wapasmila.store/shops.html): Shop verified local stores across Pakistan with Today's Deals (24h), Weekly Flash Sales (7d), Cash on Delivery, Easypaisa, JazzCash, and Bank payments.
+- [Shops & Partners](https://wapasmila.store/partners.html): Launch your free Rs. 0 commission online shop, promote featured deals, earn verified reseller bonuses, or register as a Safe Handover Point or City Partner.
 
-## How Wapas Mila Keeps Users Safe
+## Trust & Safety
 
-- Email-verified and admin-approved members.
-- Moderated public listings before publication.
-- Private in-app chat that blocks phone numbers, external links, and extortion attempts.
-- Guidance to verify exact ownership clues privately and meet in busy, well-lit public places during daylight.
-- Free community service (`PKR 0`) — never pay advance delivery or finder fees.
+- Email-verified and admin-approved accounts.
+- Anti-fraud duplicate Transaction ID (TID) blocking and private screenshot review.
+- One payout wallet per reseller account and automatic self-referral blocking.
+- Private in-app chat that protects personal contact details during handovers.
 
 ## Contact
 

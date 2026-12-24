@@ -5,20 +5,47 @@ const $ = s => document.querySelector(s);
 let currentUser = null;
 let shopsCache = [];
 let selectedShopId = "";
+let activeDashTab = "overview";
 let productsCache = [];
 let ordersCache = [];
+let orderStatusFilter = "ALL";
+let analyticsCache = null;
+let chartMode = "orders";
 let dealsCache = [];
 let dealProofDataUrl = "";
 let sadaPayCopyNumber = "03017088369";
+
 let shopCoverDataUrl = "";
 let shopRemoveCover = false;
+
 let prodImgDataUrl = "";
 let prodRemoveImg = false;
+
+// Interactive Logo Fit & Crop Studio state
+const logoState = {
+  img: null,
+  fit: "contain",
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+  bg: "#FFFFFF",
+  dirty: false,
+  remove: false
+};
+let logoDragging = false;
+let logoDragStart = { x: 0, y: 0, panX: 0, panY: 0 };
 
 const ORDER_STATUSES = ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"];
 
 function fmtPkr(n) {
   return `Rs. ${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
+}
+
+function fmtShortRs(n) {
+  const v = Math.max(0, Math.round(Number(n) || 0));
+  if (v >= 100000) return `${(v / 100000).toFixed(1)}L`;
+  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k`;
+  return String(v);
 }
 
 function payLabel(method) {
@@ -28,9 +55,15 @@ function payLabel(method) {
   return "Cash on Delivery";
 }
 
+function starString(avg) {
+  const filled = Math.round(Math.max(0, Math.min(5, Number(avg) || 0)));
+  return "★".repeat(filled) + "☆".repeat(5 - filled);
+}
+
 function waBuyerHref(phone, text) {
   let digits = String(phone || "").replace(/\D/g, "");
   if (!digits) return "";
+  if (digits.startsWith("0092")) digits = digits.slice(2);
   if (digits.startsWith("0")) digits = `92${digits.slice(1)}`;
   else if (!digits.startsWith("92") && digits.length === 10) digits = `92${digits}`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text || "")}`;
@@ -58,12 +91,25 @@ function h(tag, attrs = {}, ...kids) {
   return node;
 }
 
-function showMsg(text, kind = "success") {
+function showMsg(text, kind = "success", scroll = false) {
   const el = $("#smMsg");
+  if (!el) return;
+  if (!text) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.className = `alert ${kind === "error" ? "alert-error" : kind === "info" ? "alert-info" : "alert-success"}`;
+  el.textContent = text;
+  if (scroll) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function showFormMsg(text, kind = "error") {
+  const el = $("#smShopFormMsg");
   if (!el) return;
   if (!text) { el.hidden = true; return; }
   el.hidden = false;
-  el.className = `alert ${kind === "error" ? "alert-error" : kind === "info" ? "alert-info" : "alert-success"}`;
+  el.className = `alert wm-sm-inline-msg ${kind === "error" ? "alert-error" : kind === "info" ? "alert-info" : "alert-success"}`;
   el.textContent = text;
 }
 
@@ -97,8 +143,16 @@ async function apiAuth(path, method = "GET", body) {
     },
     body: body ? JSON.stringify(body) : undefined
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Request failed.");
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = {};
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status}). Please try again.`);
+  }
   return data;
 }
 
@@ -129,24 +183,454 @@ function compressImage(file, maxSide = 1200, quality = 0.82) {
 
 function safeSrc(url) {
   const s = String(url || "").trim();
-  return (/^https?:\/\//i.test(s) || s.startsWith("/")) ? s : "";
+  return (/^https?:\/\//i.test(s) || s.startsWith("/") || s.startsWith("data:image/")) ? s : "";
 }
 
+// ---------- Logo Fit & Crop Studio ----------
+function drawLogoCanvas() {
+  const canvas = $("#smLogoCanvas");
+  if (!canvas || !logoState.img) return;
+  const ctx = canvas.getContext("2d");
+  const size = 512;
+  ctx.save();
+  ctx.fillStyle = logoState.bg || "#FFFFFF";
+  ctx.fillRect(0, 0, size, size);
+
+  const iw = logoState.img.naturalWidth || logoState.img.width || 1;
+  const ih = logoState.img.naturalHeight || logoState.img.height || 1;
+  const baseScale = logoState.fit === "cover"
+    ? Math.max(size / iw, size / ih)
+    : Math.min((size * 0.9) / iw, (size * 0.9) / ih);
+  const drawW = iw * baseScale * logoState.zoom;
+  const drawH = ih * baseScale * logoState.zoom;
+  const dx = (size - drawW) / 2 + (logoState.panX / 100) * (size * 0.45);
+  const dy = (size - drawH) / 2 + (logoState.panY / 100) * (size * 0.45);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(logoState.img, dx, dy, drawW, drawH);
+  ctx.restore();
+
+  const roundPrev = $("#smLogoRoundPreview");
+  if (roundPrev) {
+    roundPrev.src = canvas.toDataURL("image/jpeg", 0.72);
+  }
+}
+
+function exportLogoDataUrl() {
+  const canvas = $("#smLogoCanvas");
+  if (!canvas || !logoState.img || !logoState.dirty) return "";
+  drawLogoCanvas();
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+function syncLogoControlsUI() {
+  const z = $("#smLogoZoom"), px = $("#smLogoPanX"), py = $("#smLogoPanY");
+  if (z) z.value = String(logoState.zoom);
+  if (px) px.value = String(Math.round(logoState.panX));
+  if (py) py.value = String(Math.round(logoState.panY));
+  if ($("#smLogoZoomVal")) $("#smLogoZoomVal").textContent = `${Math.round(logoState.zoom * 100)}%`;
+  if ($("#smLogoPanXVal")) $("#smLogoPanXVal").textContent = String(Math.round(logoState.panX));
+  if ($("#smLogoPanYVal")) $("#smLogoPanYVal").textContent = String(Math.round(logoState.panY));
+  document.querySelectorAll("[data-logo-fit]").forEach(btn => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-logo-fit") === logoState.fit);
+  });
+  document.querySelectorAll("[data-logo-bg]").forEach(btn => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-logo-bg") === logoState.bg);
+  });
+}
+
+function resetLogoStudio(existingUrl = "") {
+  logoState.img = null;
+  logoState.fit = "contain";
+  logoState.zoom = 1;
+  logoState.panX = 0;
+  logoState.panY = 0;
+  logoState.bg = "#FFFFFF";
+  logoState.dirty = false;
+  logoState.remove = false;
+  if ($("#smShopLogoInput")) $("#smShopLogoInput").value = "";
+  if ($("#smLogoEditorBody")) $("#smLogoEditorBody").hidden = true;
+  if ($("#smLogoResetBtn")) $("#smLogoResetBtn").hidden = true;
+
+  const existingWrap = $("#smExistingLogoWrap");
+  const existingImg = $("#smExistingLogoImg");
+  const removeBtn = $("#smLogoRemoveBtn");
+  const src = safeSrc(existingUrl);
+  if (src) {
+    if (existingImg) existingImg.src = src;
+    if (existingWrap) existingWrap.hidden = false;
+    if (removeBtn) removeBtn.hidden = false;
+    if ($("#smLogoStatus")) $("#smLogoStatus").textContent = "Logo saved. Upload a new file anytime to replace or re-fit.";
+  } else {
+    if (existingImg) existingImg.removeAttribute("src");
+    if (existingWrap) existingWrap.hidden = true;
+    if (removeBtn) removeBtn.hidden = true;
+    if ($("#smLogoStatus")) $("#smLogoStatus").textContent = "Upload any logo and zoom, drag, or choose Full Fit so nothing gets cut off.";
+  }
+  syncLogoControlsUI();
+}
+
+function bindLogoStudioEvents() {
+  $("#smShopLogoInput")?.addEventListener("change", e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      showFormMsg("Only JPG, PNG, or WebP logo files are allowed.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        logoState.img = img;
+        logoState.fit = "contain";
+        logoState.zoom = 1;
+        logoState.panX = 0;
+        logoState.panY = 0;
+        logoState.dirty = true;
+        logoState.remove = false;
+        if ($("#smExistingLogoWrap")) $("#smExistingLogoWrap").hidden = true;
+        if ($("#smLogoEditorBody")) $("#smLogoEditorBody").hidden = false;
+        if ($("#smLogoResetBtn")) $("#smLogoResetBtn").hidden = false;
+        if ($("#smLogoRemoveBtn")) $("#smLogoRemoveBtn").hidden = false;
+        if ($("#smLogoStatus")) $("#smLogoStatus").textContent = "Drag logo or adjust Zoom / Full Fit. Ready to save!";
+        syncLogoControlsUI();
+        drawLogoCanvas();
+      };
+      img.onerror = () => showFormMsg("Could not load that logo image. Please try another file.");
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.querySelectorAll("[data-logo-fit]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      logoState.fit = btn.getAttribute("data-logo-fit") || "contain";
+      logoState.zoom = 1;
+      logoState.panX = 0;
+      logoState.panY = 0;
+      if (logoState.img) logoState.dirty = true;
+      syncLogoControlsUI();
+      drawLogoCanvas();
+    });
+  });
+
+  document.querySelectorAll("[data-logo-bg]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      logoState.bg = btn.getAttribute("data-logo-bg") || "#FFFFFF";
+      if (logoState.img) logoState.dirty = true;
+      syncLogoControlsUI();
+      drawLogoCanvas();
+    });
+  });
+
+  $("#smLogoZoom")?.addEventListener("input", e => {
+    logoState.zoom = Number(e.target.value) || 1;
+    if (logoState.img) logoState.dirty = true;
+    syncLogoControlsUI();
+    drawLogoCanvas();
+  });
+  $("#smLogoPanX")?.addEventListener("input", e => {
+    logoState.panX = Number(e.target.value) || 0;
+    if (logoState.img) logoState.dirty = true;
+    syncLogoControlsUI();
+    drawLogoCanvas();
+  });
+  $("#smLogoPanY")?.addEventListener("input", e => {
+    logoState.panY = Number(e.target.value) || 0;
+    if (logoState.img) logoState.dirty = true;
+    syncLogoControlsUI();
+    drawLogoCanvas();
+  });
+
+  $("#smLogoResetBtn")?.addEventListener("click", () => {
+    logoState.fit = "contain";
+    logoState.zoom = 1;
+    logoState.panX = 0;
+    logoState.panY = 0;
+    if (logoState.img) logoState.dirty = true;
+    syncLogoControlsUI();
+    drawLogoCanvas();
+  });
+
+  $("#smLogoRemoveBtn")?.addEventListener("click", () => {
+    resetLogoStudio("");
+    logoState.remove = true;
+    if ($("#smLogoStatus")) $("#smLogoStatus").textContent = "Logo will be removed when you save.";
+  });
+
+  const canvas = $("#smLogoCanvas");
+  if (canvas) {
+    canvas.addEventListener("pointerdown", e => {
+      if (!logoState.img) return;
+      logoDragging = true;
+      logoDragStart = { x: e.clientX, y: e.clientY, panX: logoState.panX, panY: logoState.panY };
+      canvas.setPointerCapture?.(e.pointerId);
+    });
+    canvas.addEventListener("pointermove", e => {
+      if (!logoDragging || !logoState.img) return;
+      const dx = (e.clientX - logoDragStart.x) * 1.1;
+      const dy = (e.clientY - logoDragStart.y) * 1.1;
+      logoState.panX = Math.max(-100, Math.min(100, logoDragStart.panX + dx));
+      logoState.panY = Math.max(-100, Math.min(100, logoDragStart.panY + dy));
+      logoState.dirty = true;
+      syncLogoControlsUI();
+      drawLogoCanvas();
+    });
+    const stopDrag = () => { logoDragging = false; };
+    canvas.addEventListener("pointerup", stopDrag);
+    canvas.addEventListener("pointercancel", stopDrag);
+  }
+}
+
+// ---------- Optional Payment Account Chips ----------
+function syncPaymentChipDots() {
+  const filled = {
+    easypaisa: Boolean($("#smShopEasypaisaNum")?.value.trim()),
+    jazzcash: Boolean($("#smShopJazzcashNum")?.value.trim()),
+    bank: Boolean($("#smShopBankNumber")?.value.trim() || $("#smShopBankName")?.value.trim())
+  };
+  document.querySelectorAll("[data-pay-toggle]").forEach(btn => {
+    const key = btn.getAttribute("data-pay-toggle");
+    btn.classList.toggle("is-filled", Boolean(filled[key]));
+  });
+}
+
+function setPaymentPanelOpen(key, open) {
+  const panel = document.querySelector(`[data-pay-panel="${key}"]`);
+  const chip = document.querySelector(`[data-pay-toggle="${key}"]`);
+  if (panel) panel.hidden = !open;
+  if (chip) chip.classList.toggle("is-open", open);
+}
+
+function bindPaymentAccountChips() {
+  document.querySelectorAll("[data-pay-toggle]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const key = btn.getAttribute("data-pay-toggle");
+      const panel = document.querySelector(`[data-pay-panel="${key}"]`);
+      if (!panel) return;
+      setPaymentPanelOpen(key, panel.hidden);
+    });
+  });
+  ["#smShopEasypaisaNum", "#smShopJazzcashNum", "#smShopBankNumber", "#smShopBankName"].forEach(sel => {
+    $(sel)?.addEventListener("input", syncPaymentChipDots);
+  });
+}
+
+// ---------- Dashboard Tab Navigation ----------
+function setDashTab(tab) {
+  const hasShop = Boolean(selectedShopId);
+  activeDashTab = hasShop ? tab : "settings";
+  document.querySelectorAll("[data-sm-tab]").forEach(btn => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-sm-tab") === activeDashTab);
+  });
+  if ($("#smOverviewSection")) $("#smOverviewSection").hidden = !(hasShop && activeDashTab === "overview");
+  if ($("#smProductsCard")) $("#smProductsCard").hidden = !(hasShop && activeDashTab === "products");
+  if ($("#smOrdersSection")) $("#smOrdersSection").hidden = !(hasShop && activeDashTab === "orders");
+  if ($("#smRatingsSection")) $("#smRatingsSection").hidden = !(hasShop && activeDashTab === "ratings");
+  if ($("#smDealsSection")) $("#smDealsSection").hidden = !(hasShop && activeDashTab === "deals");
+  if ($("#smSettingsSection")) $("#smSettingsSection").hidden = !(activeDashTab === "settings" || !hasShop);
+}
+
+function renderStoreHeader(shop) {
+  const head = $("#smStoreHeader");
+  const nav = $("#smSubNav");
+  if (!shop) {
+    if (head) head.hidden = true;
+    if (nav) nav.hidden = true;
+    return;
+  }
+  if (head) head.hidden = false;
+  if (nav) nav.hidden = false;
+
+  const avatar = $("#smHeaderAvatar");
+  if (avatar) {
+    const logoSrc = safeSrc(shop.logoUrl);
+    avatar.replaceChildren(
+      logoSrc
+        ? h("img", { src: logoSrc, alt: `${shop.name} logo` })
+        : document.createTextNode(String(shop.name || "S").slice(0, 1).toUpperCase())
+    );
+  }
+  if ($("#smHeaderShopName")) $("#smHeaderShopName").textContent = shop.name;
+  const chip = $("#smHeaderStatusChip");
+  if (chip) {
+    const st = String(shop.status || "PENDING_ADMIN").toUpperCase();
+    chip.textContent = st === "APPROVED" ? "LIVE & VERIFIED" : st === "REJECTED" ? "NEEDS UPDATE" : "PENDING APPROVAL";
+    chip.className = `wm-sm-status-chip${st === "APPROVED" ? "" : st === "REJECTED" ? " is-rejected" : " is-pending"}`;
+  }
+  const avg = analyticsCache?.ratings?.avgRating ?? shop.ratingAvg ?? 0;
+  const revCount = analyticsCache?.ratings?.totalReviews ?? shop.ratingCount ?? 0;
+  if ($("#smHeaderRating")) $("#smHeaderRating").textContent = `★ ${Number(avg).toFixed(1)} (${revCount})`;
+  if ($("#smNavRatingCount")) $("#smNavRatingCount").textContent = Number(avg).toFixed(1);
+  if ($("#smNavProdCount")) $("#smNavProdCount").textContent = String(productsCache.length || shop.productCount || 0);
+  if ($("#smNavOrderCount")) $("#smNavOrderCount").textContent = String(ordersCache.length || analyticsCache?.summary?.totalOrders || 0);
+  if ($("#smHeaderShopMeta")) {
+    $("#smHeaderShopMeta").textContent = `${shop.city}${shop.area ? ` (${shop.area})` : ""} · ${shop.category} · ${shop.planTier || "FREE"} plan`;
+  }
+  if ($("#smViewLiveBtn")) $("#smViewLiveBtn").href = `shops.html?shop=${encodeURIComponent(shop.id)}`;
+}
+
+// ---------- Analytics & Ratings Rendering ----------
+function renderWeeklyChart() {
+  const wrap = $("#smWeeklyChart");
+  if (!wrap) return;
+  const days = analyticsCache?.weekly?.days || [];
+  if (!days.length) {
+    wrap.replaceChildren(h("p", { class: "hint" }, "No orders in the past 7 days yet."));
+    return;
+  }
+  const metric = chartMode === "revenue" ? "revenue" : "orders";
+  if ($("#smChartSubtitle")) {
+    $("#smChartSubtitle").textContent = metric === "revenue"
+      ? "Daily sales revenue (PKR) across the past 7 days (PKT)"
+      : "Daily orders count across the past 7 days (PKT)";
+  }
+  const maxVal = Math.max(1, ...days.map(d => Number(d[metric]) || 0));
+  wrap.replaceChildren(...days.map((d, idx) => {
+    const val = Number(d[metric]) || 0;
+    const pct = val === 0 ? 3 : Math.max(10, Math.round((val / maxVal) * 100));
+    const displayVal = metric === "revenue" ? (val ? fmtShortRs(val) : "0") : String(val);
+    return h("div", { class: `wm-bar-col${idx === days.length - 1 ? " is-today" : ""}`, title: `${d.label} (${d.dateKey}): ${d.orders} orders · ${fmtPkr(d.revenue)}` },
+      h("span", { class: "wm-bar-val", text: displayVal }),
+      h("div", { class: "wm-bar-track" },
+        h("div", { class: "wm-bar-fill", style: `height:${pct}%` })
+      ),
+      h("span", { class: "wm-bar-label", text: d.label })
+    );
+  }));
+}
+
+function renderAnalyticsDashboard() {
+  const a = analyticsCache || {
+    today: { orders: 0, revenue: 0 },
+    weekly: { orders: 0, revenue: 0, days: [] },
+    summary: { totalOrders: 0, totalRevenue: 0, pendingOrders: 0, confirmedOrders: 0, shippedOrders: 0, deliveredOrders: 0, cancelledOrders: 0, totalProducts: productsCache.length, inStockProducts: productsCache.filter(p => p.stockStatus !== "OUT_OF_STOCK").length, outOfStockProducts: productsCache.filter(p => p.stockStatus === "OUT_OF_STOCK").length },
+    ratings: { avgRating: 0, totalReviews: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }, recentReviews: [] }
+  };
+
+  if ($("#kpiTodayOrders")) $("#kpiTodayOrders").textContent = String(a.today.orders || 0);
+  if ($("#kpiTodayRevenue")) $("#kpiTodayRevenue").textContent = `${fmtPkr(a.today.revenue)} today`;
+  if ($("#kpiWeekOrders")) $("#kpiWeekOrders").textContent = String(a.weekly.orders || 0);
+  if ($("#kpiWeekRevenue")) $("#kpiWeekRevenue").textContent = `${fmtPkr(a.weekly.revenue)} sales`;
+  if ($("#kpiPendingOrders")) $("#kpiPendingOrders").textContent = String(a.summary.pendingOrders || 0);
+  if ($("#kpiDeliveredOrders")) $("#kpiDeliveredOrders").textContent = String(a.summary.deliveredOrders || 0);
+  if ($("#kpiTotalRevenue")) $("#kpiTotalRevenue").textContent = `${fmtPkr(a.summary.totalRevenue)} total sales`;
+  if ($("#kpiTotalProducts")) $("#kpiTotalProducts").textContent = String(a.summary.totalProducts ?? productsCache.length);
+  if ($("#kpiStockSplit")) $("#kpiStockSplit").textContent = `${a.summary.inStockProducts || 0} in stock · ${a.summary.outOfStockProducts || 0} out`;
+  if ($("#kpiAvgRating")) $("#kpiAvgRating").textContent = a.ratings.totalReviews ? `${Number(a.ratings.avgRating).toFixed(1)} ★` : "New";
+  if ($("#kpiReviewCount")) $("#kpiReviewCount").textContent = `${a.ratings.totalReviews || 0} customer review${a.ratings.totalReviews === 1 ? "" : "s"}`;
+
+  renderWeeklyChart();
+
+  const pipe = $("#smPipelineList");
+  if ($("#smPipelineTotal")) $("#smPipelineTotal").textContent = `${a.summary.totalOrders || 0} total orders received`;
+  if (pipe) {
+    const rows = [
+      ["Pending Confirmation", a.summary.pendingOrders || 0],
+      ["Confirmed", a.summary.confirmedOrders || 0],
+      ["Shipped / On Way", a.summary.shippedOrders || 0],
+      ["Delivered", a.summary.deliveredOrders || 0],
+      ["Cancelled", a.summary.cancelledOrders || 0]
+    ];
+    pipe.replaceChildren(...rows.map(([label, count]) =>
+      h("div", { class: "wm-pipeline-row" },
+        h("span", { text: label }),
+        h("strong", { text: String(count) })
+      )
+    ));
+  }
+
+  // Recent Orders Preview
+  const rec = $("#smRecentOrdersList");
+  if (rec) {
+    const latest = ordersCache.slice(0, 3);
+    if (!latest.length) {
+      rec.replaceChildren(h("p", { class: "hint" }, "No orders yet. Share your store link on WhatsApp to start receiving direct orders."));
+    } else {
+      rec.replaceChildren(...latest.map(order =>
+        h("article", { class: "wm-order-card" },
+          h("div", { class: "wm-order-head" },
+            h("strong", { text: `${order.orderCode} · ${order.productTitle} × ${order.quantity}` }),
+            h("span", { class: "wm-shop-meta-quiet", text: `${order.status || "PENDING"} · ${fmtPkr(order.totalAmount)}` })
+          ),
+          h("p", { class: "wm-shop-desc", text: `${order.buyerName} (${order.city}) · ${payLabel(order.paymentMethod)}` })
+        )
+      ));
+    }
+  }
+
+  // Ratings Dashboard
+  const avg = Number(a.ratings.avgRating) || 0;
+  const totalRev = Number(a.ratings.totalReviews) || 0;
+  if ($("#smRatingBig")) $("#smRatingBig").textContent = avg.toFixed(1);
+  if ($("#smRatingStars")) $("#smRatingStars").textContent = starString(avg);
+  if ($("#smRatingTotalLabel")) $("#smRatingTotalLabel").textContent = `${totalRev} review${totalRev === 1 ? "" : "s"}`;
+
+  const bars = $("#smRatingBars");
+  if (bars) {
+    const dist = a.ratings.distribution || {};
+    bars.replaceChildren(...[5, 4, 3, 2, 1].map(star => {
+      const count = Number(dist[star]) || 0;
+      const pct = totalRev > 0 ? Math.round((count / totalRev) * 100) : 0;
+      return h("div", { class: "wm-rating-bar-row" },
+        h("span", { text: `${star} ★` }),
+        h("div", { class: "wm-rtrack" }, h("div", { class: "wm-rfill", style: `width:${pct}%` })),
+        h("span", { text: String(count), style: "text-align:right;font-variant-numeric:tabular-nums" })
+      );
+    }));
+  }
+
+  const revList = $("#smReviewsList");
+  if (revList) {
+    const reviews = a.ratings.recentReviews || [];
+    if (!reviews.length) {
+      revList.replaceChildren(h("p", { class: "wm-mkt-empty" }, "No customer reviews yet. Once your shop is live, buyers can rate your store from Buy & Shop."));
+    } else {
+      revList.replaceChildren(...reviews.map(r =>
+        h("article", { class: "wm-review-card" },
+          h("div", { class: "wm-review-head" },
+            h("strong", { text: r.reviewerName || "Verified Buyer" }),
+            h("span", { class: "wm-review-stars", text: starString(r.stars) })
+          ),
+          r.comment ? h("p", { text: r.comment }) : h("p", { class: "hint", text: "Rated without written comment." })
+        )
+      ));
+    }
+  }
+
+  const activeShop = shopsCache.find(s => s.id === selectedShopId);
+  if (activeShop) renderStoreHeader(activeShop);
+}
+
+async function loadAnalytics(shopId) {
+  if (!shopId) return;
+  try {
+    const data = await apiAuth(`/api/my/shops/${encodeURIComponent(shopId)}/analytics`);
+    analyticsCache = data;
+    renderAnalyticsDashboard();
+  } catch {
+    renderAnalyticsDashboard();
+  }
+}
+
+// ---------- Form Fill & Reset ----------
 function fillShopForm(shop) {
   const isNew = !shop;
   shopCoverDataUrl = "";
   shopRemoveCover = false;
+  showFormMsg("");
   if ($("#smShopCoverInput")) $("#smShopCoverInput").value = "";
-  $("#smShopFormTitle").textContent = isNew ? "Create Your Free Online Shop" : `Edit Shop: ${shop.name}`;
+  $("#smShopFormTitle").textContent = isNew ? "Create Your Free Online Shop" : `Edit Shop Settings: ${shop.name}`;
   $("#smShopStatusLine").textContent = isNew
-    ? "Fill details below. New shops go live on Shops Portal once approved by Admin."
+    ? "Fill Shop Name, City, and WhatsApp Number. Logo, cover photo, and payment accounts are all optional."
     : `Status: ${shop.status || "PENDING_ADMIN"} · Plan: ${shop.planTier || "FREE"} · ${shop.productCount || 0} products${shop.adminNote ? ` · Note: ${shop.adminNote}` : ""}`;
   $("#smShopSaveBtn").textContent = isNew ? "Create Shop" : "Save Shop Changes";
   $("#smDeleteShopBtn").hidden = isNew;
-  $("#smViewLiveBtn").hidden = isNew;
   $("#smShopCopyLinkBtn").hidden = isNew;
-  if (!isNew) $("#smViewLiveBtn").href = `shops.html?shop=${encodeURIComponent(shop.id)}`;
   $("#smShopRefWrap").hidden = !isNew;
+
   let pendingShopName = "";
   if (isNew) {
     try { pendingShopName = localStorage.getItem("wm_pending_shop_name") || ""; } catch { /* ignore */ }
@@ -170,6 +654,19 @@ function fillShopForm(shop) {
   $("#smShopBankTitle").value = shop?.bankAccountTitle || "";
   $("#smShopBankNumber").value = shop?.bankAccountNumber || "";
 
+  // Auto-open only the payment accounts that have data (keep Easypaisa open on new shop)
+  const hasEp = Boolean(shop?.easypaisaNumber);
+  const hasJc = Boolean(shop?.jazzcashNumber);
+  const hasBk = Boolean(shop?.bankAccountNumber || shop?.bankName);
+  setPaymentPanelOpen("easypaisa", isNew ? true : hasEp);
+  setPaymentPanelOpen("jazzcash", hasJc);
+  setPaymentPanelOpen("bank", hasBk);
+  syncPaymentChipDots();
+
+  // Logo Studio reset
+  resetLogoStudio(shop?.logoUrl || "");
+
+  // Cover preview
   const prev = $("#smShopCoverPreview");
   const rem = $("#smShopCoverRemoveBtn");
   const src = safeSrc(shop?.coverUrl);
@@ -178,12 +675,10 @@ function fillShopForm(shop) {
     $("#smShopCoverStatus").textContent = "Current cover saved. Upload new to replace.";
   } else {
     prev.hidden = true; prev.removeAttribute("src"); rem.hidden = true;
-    $("#smShopCoverStatus").textContent = "Optional JPG, PNG or WebP (auto-compressed).";
+    $("#smShopCoverStatus").textContent = "Wide banner shown on your store card in Buy & Shop (auto-compressed).";
   }
 
-  $("#smProductsCard").hidden = isNew;
-  if ($("#smOrdersSection")) $("#smOrdersSection").hidden = isNew;
-  if ($("#smDealsSection")) $("#smDealsSection").hidden = isNew;
+  renderStoreHeader(shop);
   if (!isNew) {
     $("#smProdSectionTitle").textContent = `Products — ${shop.name}`;
     if ($("#smOrdersSectionTitle")) $("#smOrdersSectionTitle").textContent = `Customer Orders — ${shop.name}`;
@@ -209,10 +704,11 @@ function resetProdForm() {
   $("#smProdImgPreview").hidden = true;
   $("#smProdImgPreview").removeAttribute("src");
   $("#smProdImgRemoveBtn").hidden = true;
-  $("#smProdImgStatus").textContent = "Optional JPG, PNG or WebP (auto-compressed).";
+  $("#smProdImgStatus").textContent = "JPG, PNG or WebP (auto-compressed).";
 }
 
 function openProdEdit(prod) {
+  setDashTab("products");
   prodImgDataUrl = "";
   prodRemoveImg = false;
   $("#smProdForm").hidden = false;
@@ -235,7 +731,7 @@ function openProdEdit(prod) {
     $("#smProdImgStatus").textContent = "Current photo saved. Upload new to replace.";
   } else {
     prev.hidden = true; prev.removeAttribute("src"); rem.hidden = true;
-    $("#smProdImgStatus").textContent = "Optional JPG, PNG or WebP (auto-compressed).";
+    $("#smProdImgStatus").textContent = "JPG, PNG or WebP (auto-compressed).";
   }
   $("#smProdForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -247,14 +743,15 @@ function renderShopTabs() {
     h("button", {
       type: "button",
       class: `wm-sm-tab-btn${shop.id === selectedShopId ? " is-active" : ""}`,
-      onclick: () => {
+      onclick: async () => {
         selectedShopId = shop.id;
+        orderStatusFilter = "ALL";
         renderShopTabs();
         fillShopForm(shop);
+        setDashTab("overview");
         $("#smProdForm").hidden = true;
         resetProdForm();
-        loadProducts(shop.id);
-        loadOrders(shop.id);
+        await Promise.all([loadProducts(shop.id), loadOrders(shop.id), loadAnalytics(shop.id)]);
       }
     }, h("span", { text: shop.name }), h("small", { text: ` · ${shop.productCount || 0}` }))
   ));
@@ -267,28 +764,65 @@ function renderProducts() {
   const active = shopsCache.find(s => s.id === selectedShopId);
   const cap = active?.planTier === "PRO" ? 100 : 20;
   $("#smProdCountLabel").textContent = `${productsCache.length} / ${cap} products (${active?.planTier || "FREE"} plan)`;
-  if (!productsCache.length) {
-    grid.replaceChildren(h("p", { class: "wm-mkt-empty" }, "No products yet. Click \"+ Add Product\" above to add your first item."));
+  if ($("#smNavProdCount")) $("#smNavProdCount").textContent = String(productsCache.length);
+
+  const q = String($("#smProdSearchInput")?.value || "").trim().toLowerCase();
+  const visible = q
+    ? productsCache.filter(p => `${p.title} ${p.category} ${p.description}`.toLowerCase().includes(q))
+    : productsCache;
+
+  if (!visible.length) {
+    grid.replaceChildren(h("p", { class: "wm-mkt-empty" }, q ? "No matching products found." : "No products yet. Click \"+ Add Product\" above to add your first item."));
     return;
   }
-  grid.replaceChildren(...productsCache.map(prod => {
+
+  grid.replaceChildren(...visible.map(prod => {
     const src = safeSrc(prod.imageUrl);
     const thumb = src
       ? h("img", { src, alt: prod.title || "Product", loading: "lazy" })
       : h("div", { class: "wm-shop-ph-icon" }, String(prod.category || "P").slice(0, 1).toUpperCase());
+    const isOut = prod.stockStatus === "OUT_OF_STOCK";
     return h("article", { class: "wm-product-card" },
       h("div", { class: "wm-product-thumb" }, thumb),
       h("div", { class: "wm-product-body" },
-        h("p", { class: "wm-shop-meta-quiet", text: `${prod.category || "Other"} · ${prod.stockStatus === "OUT_OF_STOCK" ? "Out of stock" : "In stock"}` }),
+        h("p", { class: "wm-shop-meta-quiet", text: `${prod.category || "Other"} · ${isOut ? "Out of stock" : "In stock"}` }),
         h("h3", { text: prod.title }),
         h("div", { class: "wm-product-price-row" },
-          h("strong", { text: `Rs. ${Number(prod.price || 0).toLocaleString()}` }),
-          prod.originalPrice > prod.price ? h("span", { class: "wm-price-old", text: `Rs. ${Number(prod.originalPrice).toLocaleString()}` }) : null
+          h("strong", { text: fmtPkr(prod.price) }),
+          prod.originalPrice > prod.price ? h("span", { class: "wm-price-old", text: fmtPkr(prod.originalPrice) }) : null
         ),
         prod.resellerBonus > 0 ? h("p", { class: "wm-reseller-note", text: `Reseller bonus: Rs. ${prod.resellerBonus}` }) : null,
         prod.description ? h("p", { class: "wm-shop-desc", text: prod.description.slice(0, 90) }) : null,
         h("div", { class: "wm-product-actions" },
           h("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => openProdEdit(prod) }, "Edit"),
+          h("button", {
+            type: "button",
+            class: "btn btn-outline btn-sm",
+            onclick: async e => {
+              const btn = e.currentTarget;
+              btn.disabled = true;
+              const nextStock = isOut ? "IN_STOCK" : "OUT_OF_STOCK";
+              try {
+                const data = await apiAuth(`/api/products/${encodeURIComponent(prod.id)}`, "PUT", {
+                  title: prod.title,
+                  category: prod.category,
+                  price: prod.price,
+                  originalPrice: prod.originalPrice || 0,
+                  stockStatus: nextStock,
+                  resellerBonus: prod.resellerBonus || 0,
+                  description: prod.description || ""
+                });
+                const idx = productsCache.findIndex(p => p.id === prod.id);
+                if (idx >= 0 && data.product) productsCache[idx] = data.product;
+                renderProducts();
+                loadAnalytics(selectedShopId);
+                showMsg(`${prod.title} marked as ${nextStock === "IN_STOCK" ? "In Stock" : "Out of Stock"}.`);
+              } catch (err) {
+                showMsg(err.message, "error", true);
+                btn.disabled = false;
+              }
+            }
+          }, isOut ? "Mark In Stock" : "Mark Out"),
           h("button", {
             type: "button",
             class: "btn btn-danger btn-sm",
@@ -304,9 +838,10 @@ function renderProducts() {
                 if (s) s.productCount = productsCache.length;
                 renderShopTabs();
                 renderProducts();
+                loadAnalytics(selectedShopId);
                 showMsg("Product deleted.");
               } catch (err) {
-                showMsg(err.message, "error");
+                showMsg(err.message, "error", true);
                 btn.disabled = false;
               }
             }
@@ -335,6 +870,7 @@ async function loadProducts(shopId) {
 function renderOrders() {
   const list = $("#smOrdersList");
   if (!list) return;
+  if ($("#smNavOrderCount")) $("#smNavOrderCount").textContent = String(ordersCache.length);
   const countEl = $("#smOrdersCountLabel");
   if (countEl) {
     const pending = ordersCache.filter(o => o.status === "PENDING").length;
@@ -342,11 +878,21 @@ function renderOrders() {
       ? `${ordersCache.length} total order${ordersCache.length === 1 ? "" : "s"}${pending ? ` · ${pending} pending` : ""}`
       : "Cash on Delivery and online orders placed for this shop.";
   }
-  if (!ordersCache.length) {
-    list.replaceChildren(h("p", { class: "wm-mkt-empty" }, "No customer orders yet. Share your store link on WhatsApp to receive direct orders."));
+
+  document.querySelectorAll("[data-order-filter]").forEach(btn => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-order-filter") === orderStatusFilter);
+  });
+
+  const filtered = orderStatusFilter === "ALL"
+    ? ordersCache
+    : ordersCache.filter(o => String(o.status || "PENDING").toUpperCase() === orderStatusFilter);
+
+  if (!filtered.length) {
+    list.replaceChildren(h("p", { class: "wm-mkt-empty" }, orderStatusFilter === "ALL" ? "No customer orders yet. Share your store link on WhatsApp to receive direct orders." : `No ${orderStatusFilter.toLowerCase()} orders right now.`));
     return;
   }
-  list.replaceChildren(...ordersCache.map(order => {
+
+  list.replaceChildren(...filtered.map(order => {
     const selectEl = h("select", { class: "wm-order-status-select", "aria-label": `Status for ${order.orderCode}` },
       ...ORDER_STATUSES.map(st => h("option", { value: st, selected: order.status === st }, st))
     );
@@ -360,9 +906,10 @@ function renderOrders() {
           const idx = ordersCache.findIndex(o => o.id === order.id);
           if (idx >= 0 && data.order) ordersCache[idx] = { ...ordersCache[idx], ...data.order };
           renderOrders();
+          loadAnalytics(selectedShopId);
           showMsg(`Order ${order.orderCode} updated to ${selectEl.value}.`);
         } catch (err) {
-          showMsg(err.message, "error");
+          showMsg(err.message, "error", true);
           saveBtn.disabled = false;
         }
       }
@@ -398,12 +945,14 @@ async function loadOrders(shopId) {
     const data = await apiAuth(`/api/my/shops/${encodeURIComponent(shopId)}/orders`);
     ordersCache = Array.isArray(data.orders) ? data.orders : [];
     renderOrders();
+    renderAnalyticsDashboard();
   } catch (err) {
     ordersCache = [];
     list.replaceChildren(h("p", { class: "alert alert-error" }, err.message || "Could not load orders."));
   }
 }
 
+// ---------- Deals ----------
 function formatDealRemaining(ms) {
   const n = Math.max(0, Number(ms) || 0);
   if (!n) return "Expired";
@@ -527,22 +1076,66 @@ async function loadMyShops() {
     const active = shopsCache.find(s => s.id === selectedShopId) || null;
     fillShopForm(active);
     if (active) {
-      await Promise.all([loadProducts(active.id), loadOrders(active.id), loadMyDeals()]);
+      setDashTab(location.hash === "#smDealsSection" ? "deals" : "overview");
+      await Promise.all([loadProducts(active.id), loadOrders(active.id), loadMyDeals(), loadAnalytics(active.id)]);
+    } else {
+      setDashTab("settings");
     }
   } catch (err) {
-    showMsg(err.message, "error");
+    showMsg(err.message, "error", true);
   }
 }
+
+// ---------- Wire Events ----------
+bindLogoStudioEvents();
+bindPaymentAccountChips();
+
+document.querySelectorAll("[data-sm-tab]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    setDashTab(btn.getAttribute("data-sm-tab") || "overview");
+  });
+});
+
+document.querySelectorAll("[data-chart-mode]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    chartMode = btn.getAttribute("data-chart-mode") || "orders";
+    document.querySelectorAll("[data-chart-mode]").forEach(b => b.classList.toggle("is-active", b === btn));
+    renderWeeklyChart();
+  });
+});
+
+document.querySelectorAll("[data-order-filter]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    orderStatusFilter = btn.getAttribute("data-order-filter") || "ALL";
+    renderOrders();
+  });
+});
+
+$("#smQuickAddProdBtn")?.addEventListener("click", () => {
+  setDashTab("products");
+  resetProdForm();
+  $("#smProdForm").hidden = false;
+  $("#smProdTitle").focus();
+});
+
+$("#smGoOrdersBtn")?.addEventListener("click", () => setDashTab("orders"));
+$("#smGoProductsBtn")?.addEventListener("click", () => setDashTab("products"));
+$("#smRefreshAnalyticsBtn")?.addEventListener("click", () => { if (selectedShopId) loadAnalytics(selectedShopId); });
+$("#smRatingsRefreshBtn")?.addEventListener("click", () => { if (selectedShopId) loadAnalytics(selectedShopId); });
+$("#smProdSearchInput")?.addEventListener("input", renderProducts);
 
 $("#smNewShopBtn")?.addEventListener("click", () => {
   if (!currentUser) { location.href = "login.html?next=shop-manager.html"; return; }
   selectedShopId = "";
   productsCache = [];
   ordersCache = [];
+  analyticsCache = null;
   renderShopTabs();
   fillShopForm(null);
+  setDashTab("settings");
   $("#smProdForm").hidden = true;
   showMsg("");
+  $("#smSettingsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 $("#smShopCoverInput")?.addEventListener("change", async e => {
@@ -555,7 +1148,7 @@ $("#smShopCoverInput")?.addEventListener("change", async e => {
     $("#smShopCoverPreview").hidden = false;
     $("#smShopCoverRemoveBtn").hidden = false;
     $("#smShopCoverStatus").textContent = "Ready to upload on save.";
-  } catch (err) { showMsg(err.message, "error"); }
+  } catch (err) { showFormMsg(err.message, "error"); }
 });
 
 $("#smShopCoverRemoveBtn")?.addEventListener("click", () => {
@@ -568,25 +1161,40 @@ $("#smShopCoverRemoveBtn")?.addEventListener("click", () => {
   $("#smShopCoverStatus").textContent = "Cover photo will be removed on save.";
 });
 
-$("#smShopCopyLinkBtn")?.addEventListener("click", async () => {
+async function copyCurrentStoreLink() {
   if (!selectedShopId) return;
   const url = `${location.origin}/shops.html?shop=${encodeURIComponent(selectedShopId)}`;
   try {
     await navigator.clipboard.writeText(url);
-    showMsg("Store link copied! Share it on WhatsApp & Facebook.");
-  } catch { showMsg(url, "info"); }
-});
+    showMsg("Store link copied! Share it on WhatsApp & Facebook.", "success", true);
+  } catch { showMsg(url, "info", true); }
+}
+
+$("#smShopCopyLinkBtn")?.addEventListener("click", copyCurrentStoreLink);
+$("#smHeaderCopyLinkBtn")?.addEventListener("click", copyCurrentStoreLink);
 
 $("#smShopForm")?.addEventListener("submit", async e => {
   e.preventDefault();
+  showFormMsg("");
+  const name = $("#smShopName").value.trim();
+  const city = $("#smShopCity").value.trim();
+  const whatsapp = $("#smShopWhatsapp").value.trim();
+  if (name.length < 2) { showFormMsg("Please enter a valid Shop Name (at least 2 characters)."); $("#smShopName").focus(); return; }
+  if (city.length < 2) { showFormMsg("Please enter your City name."); $("#smShopCity").focus(); return; }
+  if (whatsapp.replace(/\D/g, "").length < 10) { showFormMsg("Please enter a valid Pakistani WhatsApp number (e.g. 03001234567)."); $("#smShopWhatsapp").focus(); return; }
+
   const btn = $("#smShopSaveBtn");
+  const origLabel = btn.textContent;
   btn.disabled = true;
+  btn.textContent = selectedShopId ? "Saving..." : "Creating Shop...";
+
+  const exportedLogo = exportLogoDataUrl();
   const payload = {
-    name: $("#smShopName").value.trim(),
+    name,
     category: $("#smShopCategory").value,
-    city: $("#smShopCity").value.trim(),
+    city,
     area: $("#smShopArea").value.trim(),
-    whatsapp: $("#smShopWhatsapp").value.trim(),
+    whatsapp,
     timing: $("#smShopTiming").value.trim(),
     description: $("#smShopDesc").value.trim(),
     isHandoverPoint: $("#smShopHandover").checked,
@@ -601,7 +1209,9 @@ $("#smShopForm")?.addEventListener("submit", async e => {
     bankAccountTitle: $("#smShopBankTitle").value.trim(),
     bankAccountNumber: $("#smShopBankNumber").value.trim(),
     ...(shopCoverDataUrl ? { coverImageDataUrl: shopCoverDataUrl } : {}),
-    ...(shopRemoveCover ? { removeCover: true } : {})
+    ...(shopRemoveCover ? { removeCover: true } : {}),
+    ...(exportedLogo ? { logoImageDataUrl: exportedLogo } : {}),
+    ...(logoState.remove ? { removeLogo: true } : {})
   };
   try {
     if (selectedShopId) {
@@ -610,22 +1220,32 @@ $("#smShopForm")?.addEventListener("submit", async e => {
       if (idx >= 0) shopsCache[idx] = data.shop;
       fillShopForm(data.shop);
       renderShopTabs();
-      showMsg("Shop details updated!");
+      showFormMsg("Shop settings & logo saved successfully!", "success");
+      showMsg("Shop details updated!", "success", true);
     } else {
       const data = await apiAuth("/api/shops", "POST", payload);
+      try { localStorage.removeItem("wm_pending_shop_name"); } catch { /* ignore */ }
       shopsCache.unshift(data.shop);
       selectedShopId = data.shop.id;
-      renderShopTabs();
-      fillShopForm(data.shop);
       productsCache = [];
       ordersCache = [];
+      analyticsCache = null;
+      renderShopTabs();
+      fillShopForm(data.shop);
       renderProducts();
       renderOrders();
-      showMsg("Shop created! Add products below. It will go live once Admin approves it.");
+      renderAnalyticsDashboard();
+      setDashTab("overview");
+      showMsg("Shop created! Your dashboard is ready — click \"+ Add Product\" to list your first item.", "success", true);
+      await Promise.all([loadAnalytics(data.shop.id), loadMyDeals()]);
     }
   } catch (err) {
-    showMsg(err.message, "error");
-  } finally { btn.disabled = false; }
+    showFormMsg(err.message || "Could not save shop. Please check your details and try again.", "error");
+    showMsg(err.message || "Could not save shop.", "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
+  }
 });
 
 $("#smDeleteShopBtn")?.addEventListener("click", async () => {
@@ -642,13 +1262,17 @@ $("#smDeleteShopBtn")?.addEventListener("click", async () => {
     renderShopTabs();
     if (selectedShopId) {
       fillShopForm(shopsCache[0]);
-      await Promise.all([loadProducts(selectedShopId), loadOrders(selectedShopId)]);
+      setDashTab("overview");
+      await Promise.all([loadProducts(selectedShopId), loadOrders(selectedShopId), loadAnalytics(selectedShopId)]);
     } else {
       ordersCache = [];
+      productsCache = [];
+      analyticsCache = null;
       fillShopForm(null);
+      setDashTab("settings");
     }
-    showMsg("Shop deleted.");
-  } catch (err) { showMsg(err.message, "error"); }
+    showMsg("Shop deleted.", "success", true);
+  } catch (err) { showMsg(err.message, "error", true); }
   finally { btn.disabled = false; }
 });
 
@@ -672,7 +1296,7 @@ $("#smProdImgInput")?.addEventListener("change", async e => {
     $("#smProdImgPreview").hidden = false;
     $("#smProdImgRemoveBtn").hidden = false;
     $("#smProdImgStatus").textContent = "Ready to upload on save.";
-  } catch (err) { showMsg(err.message, "error"); }
+  } catch (err) { showMsg(err.message, "error", true); }
 });
 
 $("#smProdImgRemoveBtn")?.addEventListener("click", () => {
@@ -707,25 +1331,29 @@ $("#smProdForm")?.addEventListener("submit", async e => {
       const data = await apiAuth(`/api/products/${encodeURIComponent(editId)}`, "PUT", payload);
       const idx = productsCache.findIndex(p => p.id === editId);
       if (idx >= 0) productsCache[idx] = data.product;
-      showMsg("Product updated!");
+      showMsg("Product updated!", "success", true);
     } else {
       const data = await apiAuth(`/api/shops/${encodeURIComponent(selectedShopId)}/products`, "POST", payload);
       productsCache.unshift(data.product);
       const s = shopsCache.find(x => x.id === selectedShopId);
       if (s) s.productCount = productsCache.length;
       renderShopTabs();
-      showMsg("Product added to your shop!");
+      showMsg("Product added to your shop!", "success", true);
     }
     resetProdForm();
     $("#smProdForm").hidden = true;
     renderProducts();
+    loadAnalytics(selectedShopId);
   } catch (err) {
-    showMsg(err.message, "error");
+    showMsg(err.message, "error", true);
   } finally { btn.disabled = false; }
 });
 
 $("#smOrdersRefreshBtn")?.addEventListener("click", () => {
-  if (selectedShopId) loadOrders(selectedShopId);
+  if (selectedShopId) {
+    loadOrders(selectedShopId);
+    loadAnalytics(selectedShopId);
+  }
 });
 
 $("#smDealsRefreshBtn")?.addEventListener("click", () => {
@@ -735,9 +1363,9 @@ $("#smDealsRefreshBtn")?.addEventListener("click", () => {
 $("#smCopySadaPayBtn")?.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(sadaPayCopyNumber);
-    showMsg(`Admin SadaPay number ${sadaPayCopyNumber} copied!`);
+    showMsg(`Admin SadaPay number ${sadaPayCopyNumber} copied!`, "success", true);
   } catch {
-    showMsg(`Send fee to SadaPay: ${sadaPayCopyNumber}`, "info");
+    showMsg(`Send fee to SadaPay: ${sadaPayCopyNumber}`, "info", true);
   }
 });
 
@@ -761,7 +1389,7 @@ $("#smDealProofInput")?.addEventListener("change", async e => {
     $("#smDealProofPreview").hidden = false;
     $("#smDealProofRemoveBtn").hidden = false;
     $("#smDealProofStatus").textContent = "Proof ready to upload privately on submit.";
-  } catch (err) { showMsg(err.message, "error"); }
+  } catch (err) { showMsg(err.message, "error", true); }
 });
 
 $("#smDealProofRemoveBtn")?.addEventListener("click", () => {
@@ -778,11 +1406,11 @@ $("#smDealForm")?.addEventListener("submit", async e => {
   if (!selectedShopId) return;
   const shop = shopsCache.find(s => s.id === selectedShopId);
   if (shop && shop.status !== "APPROVED") {
-    showMsg("Your shop must be approved by Admin before submitting a paid deal.", "error");
+    showMsg("Your shop must be approved by Admin before submitting a paid deal.", "error", true);
     return;
   }
   const productId = $("#smDealProduct").value;
-  if (!productId) { showMsg("Please add and select a product first.", "error"); return; }
+  if (!productId) { showMsg("Please add and select a product first.", "error", true); return; }
   const planRadio = document.querySelector("input[name='smDealPlan']:checked");
   const planId = planRadio ? planRadio.value : "DEAL_24H";
   const btn = $("#smDealSubmitBtn");
@@ -809,9 +1437,9 @@ $("#smDealForm")?.addEventListener("submit", async e => {
     });
     updateDealDiscountHint();
     await loadMyDeals();
-    showMsg("Deal submitted! It will appear at the top of Buy & Shop once Admin approves your payment.");
+    showMsg("Deal submitted! It will appear at the top of Buy & Shop once Admin approves your payment.", "success", true);
   } catch (err) {
-    showMsg(err.message, "error");
+    showMsg(err.message, "error", true);
   } finally {
     btn.disabled = false;
   }

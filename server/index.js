@@ -230,6 +230,16 @@ app.use((req, res, next) => {
   }
   return defaultJsonParser(req, res, next);
 });
+app.use((err, _req, res, next) => {
+  if (!err) return next();
+  if (err.type === "entity.too.large" || err.status === 413) {
+    return res.status(413).json({ error: "Image or request is too large (max 4 MB). Please upload a smaller photo." });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({ error: "Invalid request data. Please refresh and try again." });
+  }
+  return next(err);
+});
 function stripUnsafeKeys(value, depth = 0) {
   if (!value || typeof value !== "object" || depth > 8) return value;
   if (Array.isArray(value)) {
@@ -5661,14 +5671,21 @@ const PARTNERS_COLLECTION = "partners";
 const RESELLERS_COLLECTION = "resellers";
 const COMMISSIONS_COLLECTION = "referral_commissions";
 
+const SHOP_REVIEWS_COLLECTION = "shop_reviews";
+
 const SHOP_CATEGORIES = new Set([
-  "Mobile & Tech", "Clothes & Fashion", "Grocery & General", "Pharmacy & Health",
-  "Electronics & Repair", "Hardware & Tools", "Stationery & Books", "Bakery & Food",
-  "Auto & Bike Parts", "Jewellery & Watches", "Home & Furniture", "Agriculture & Seeds", "Other"
+  "Mobile & Electronics", "Clothing & Fashion", "Grocery & General", "Food & Bakery",
+  "Pharmacy & Health", "Bikes & Auto", "Books & Stationery", "Home & Hardware",
+  "Beauty & Salon", "Agriculture & Livestock", "Services & Repair",
+  "Mobile & Tech", "Clothes & Fashion", "Electronics & Repair", "Hardware & Tools",
+  "Stationery & Books", "Bakery & Food", "Auto & Bike Parts", "Jewellery & Watches",
+  "Home & Furniture", "Agriculture & Seeds", "Other"
 ]);
 
 function normalizePkWhatsapp(raw) {
-  const digits = String(raw || "").replace(/\D/g, "");
+  let digits = String(raw || "").replace(/\D/g, "");
+  if (digits.startsWith("0092")) digits = digits.slice(2);
+  if (digits.startsWith("9203") && digits.length === 13) digits = `92${digits.slice(3)}`;
   if (/^923\d{9}$/.test(digits)) return digits;
   if (/^03\d{9}$/.test(digits)) return `92${digits.slice(1)}`;
   if (/^3\d{9}$/.test(digits)) return `92${digits}`;
@@ -5754,12 +5771,16 @@ function serializeShop(id, d, includePrivate = false) {
     description: d.description || "",
     coverMediaId: d.coverMediaId || "",
     coverUrl: d.coverMediaId ? `/api/public/media/${d.coverMediaId}` : "",
+    logoMediaId: d.logoMediaId || "",
+    logoUrl: d.logoMediaId ? `/api/public/media/${d.logoMediaId}` : "",
     isHandoverPoint: Boolean(d.isHandoverPoint),
     planTier: d.planTier || "FREE",
     featured: Boolean(d.featured),
     verified: d.status === "APPROVED",
     status: d.status || "PENDING_ADMIN",
     productCount: Number(d.productCount) || 0,
+    ratingAvg: Math.max(0, Math.min(5, Math.round((Number(d.ratingAvg) || 0) * 10) / 10)),
+    ratingCount: Math.max(0, Math.round(Number(d.ratingCount) || 0)),
     deliveryFee: cfg.deliveryFee,
     freeDeliveryMin: cfg.freeDeliveryMin,
     easypaisaNumber: cfg.easypaisaNumber,
@@ -6055,14 +6076,22 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
       bankAccountTitle: cleanText(req.body?.bankAccountTitle, 0, 80) || "",
       bankAccountNumber: cleanText(req.body?.bankAccountNumber, 0, 60) || ""
     });
-    if (!name || !city || !whatsapp) {
-      return res.status(400).json({ error: "Please enter shop name, city, and a valid Pakistani WhatsApp number (e.g. 03001234567)." });
+    if (!name) return res.status(400).json({ error: "Please enter a valid Shop Name (2 to 80 characters)." });
+    if (!city) return res.status(400).json({ error: "Please enter your City name (at least 2 characters)." });
+    if (!whatsapp) {
+      return res.status(400).json({ error: "Please enter a valid Pakistani WhatsApp number (e.g. 03001234567 or +923001234567)." });
     }
     let coverMediaId = "";
     if (req.body?.coverImageDataUrl) {
       const saved = await saveShopMediaImage(uid, req.body.coverImageDataUrl);
       if (saved.error) return res.status(400).json({ error: saved.error });
       coverMediaId = saved.mediaId;
+    }
+    let logoMediaId = "";
+    if (req.body?.logoImageDataUrl) {
+      const savedLogo = await saveShopMediaImage(uid, req.body.logoImageDataUrl);
+      if (savedLogo.error) return res.status(400).json({ error: `Shop logo: ${savedLogo.error}` });
+      logoMediaId = savedLogo.mediaId;
     }
     const shopId = `shop_${randomBytes(8).toString("hex")}`;
     const now = Timestamp.now();
@@ -6072,12 +6101,15 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
       ownerEmail: String(req.authUser.email || "").slice(0, 254),
       name, category, city, area, whatsapp, timing, description,
       coverMediaId,
+      logoMediaId,
       isHandoverPoint,
       ...cfg,
       planTier: "FREE",
       featured: false,
       status: "PENDING_ADMIN",
       productCount: 0,
+      ratingAvg: 0,
+      ratingCount: 0,
       referralCodeUsed,
       adminNote: "",
       createdAt: now,
@@ -6087,7 +6119,7 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
     res.status(201).json({ ok: true, shop: serializeShop(shopId, record, true) });
   } catch (e) {
     console.error("create shop error:", e);
-    res.status(500).json({ error: "Could not create shop right now." });
+    res.status(500).json({ error: "Could not create shop right now. Please try again." });
   }
 });
 
@@ -6110,8 +6142,10 @@ app.put("/api/shops/:shopId", requireSignedIn, async (req, res) => {
     const timing = cleanText(req.body?.timing, 0, 80) || "9:00 AM – 9:00 PM";
     const description = cleanText(req.body?.description, 0, 600) || "";
     const isHandoverPoint = Boolean(req.body?.isHandoverPoint);
-    if (!name || !city || !whatsapp) {
-      return res.status(400).json({ error: "Please enter valid shop name, city, and WhatsApp number." });
+    if (!name) return res.status(400).json({ error: "Please enter a valid Shop Name (2 to 80 characters)." });
+    if (!city) return res.status(400).json({ error: "Please enter your City name." });
+    if (!whatsapp) {
+      return res.status(400).json({ error: "Please enter a valid Pakistani WhatsApp number (e.g. 03001234567)." });
     }
     let coverMediaId = current.coverMediaId || "";
     if (req.body?.removeCover) {
@@ -6122,6 +6156,16 @@ app.put("/api/shops/:shopId", requireSignedIn, async (req, res) => {
       if (saved.error) return res.status(400).json({ error: saved.error });
       if (coverMediaId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${coverMediaId}`).delete().catch(() => {});
       coverMediaId = saved.mediaId;
+    }
+    let logoMediaId = current.logoMediaId || "";
+    if (req.body?.removeLogo) {
+      if (logoMediaId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${logoMediaId}`).delete().catch(() => {});
+      logoMediaId = "";
+    } else if (req.body?.logoImageDataUrl) {
+      const savedLogo = await saveShopMediaImage(req.authUser.uid, req.body.logoImageDataUrl);
+      if (savedLogo.error) return res.status(400).json({ error: `Shop logo: ${savedLogo.error}` });
+      if (logoMediaId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${logoMediaId}`).delete().catch(() => {});
+      logoMediaId = savedLogo.mediaId;
     }
     const cfg = extractShopCheckoutConfig({
       deliveryFee: req.body?.deliveryFee !== undefined ? req.body.deliveryFee : current.deliveryFee,
@@ -6137,7 +6181,7 @@ app.put("/api/shops/:shopId", requireSignedIn, async (req, res) => {
     const patch = {
       name, category, city, area, whatsapp, timing, description, isHandoverPoint,
       ...cfg,
-      coverMediaId, updatedAt: Timestamp.now()
+      coverMediaId, logoMediaId, updatedAt: Timestamp.now()
     };
     await ref.update(patch);
     res.json({ ok: true, shop: serializeShop(shopId, { ...current, ...patch }, true) });
@@ -6165,6 +6209,7 @@ app.delete("/api/shops/:shopId", requireSignedIn, async (req, res) => {
       await pDoc.ref.delete().catch(() => {});
     }
     if (current.coverMediaId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${current.coverMediaId}`).delete().catch(() => {});
+    if (current.logoMediaId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${current.logoMediaId}`).delete().catch(() => {});
     await ref.delete();
     res.json({ ok: true });
   } catch (e) {
@@ -6312,26 +6357,104 @@ app.delete("/api/products/:productId", requireSignedIn, async (req, res) => {
   }
 });
 
+const RESELLER_LINKS_COLLECTION = "reseller_links";
+const RESELLER_WITHDRAWALS_COLLECTION = "reseller_withdrawals";
+const MIN_WITHDRAWAL_PKR = 1000;
+const PAYOUT_METHODS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "NAYAPAY", "BANK"]);
+
+async function computeResellerWallet(uid) {
+  const [commSnap, wSnap, linksSnap] = await Promise.all([
+    adminDb.collection(COMMISSIONS_COLLECTION).where("resellerUid", "==", uid).limit(300).get(),
+    adminDb.collection(RESELLER_WITHDRAWALS_COLLECTION).where("resellerUid", "==", uid).limit(150).get(),
+    adminDb.collection(RESELLER_LINKS_COLLECTION).where("resellerUid", "==", uid).limit(200).get()
+  ]);
+  const commissions = commSnap.docs
+    .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) }))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const withdrawals = wSnap.docs
+    .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt), paidAt: toMs(d.data().paidAt) }))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const links = linksSnap.docs
+    .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt), updatedAt: toMs(d.data().updatedAt) }))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  const pendingCommission = commissions
+    .filter(c => c.status === "PENDING")
+    .reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+  const approvedEarned = commissions
+    .filter(c => c.status === "APPROVED" || c.status === "PAID")
+    .reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+  const legacyPaid = commissions
+    .filter(c => c.status === "PAID")
+    .reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+  const withdrawnPaid = withdrawals
+    .filter(w => w.status === "PAID")
+    .reduce((s, w) => s + Math.max(0, Number(w.amount) || 0), 0);
+  const reservedWithdrawals = withdrawals
+    .filter(w => w.status === "PENDING_ADMIN")
+    .reduce((s, w) => s + Math.max(0, Number(w.amount) || 0), 0);
+
+  const availableBalance = Math.max(0, approvedEarned - legacyPaid - withdrawnPaid - reservedWithdrawals);
+  const totalWithdrawn = legacyPaid + withdrawnPaid;
+  const totalOrdersGenerated = commissions.filter(c => c.kind === "ORDER_REFERRAL" && c.status !== "CANCELLED").length;
+
+  return {
+    commissions,
+    withdrawals,
+    links,
+    wallet: {
+      minWithdraw: MIN_WITHDRAWAL_PKR,
+      totalEarned: approvedEarned,
+      pendingCommission,
+      availableBalance,
+      reservedWithdrawals,
+      totalWithdrawn,
+      totalProductsShared: links.length,
+      totalOrdersGenerated
+    }
+  };
+}
+
 // Reseller & Partner endpoints
 app.get("/api/my/partner-status", requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
-    const [resSnap, partSnap, commSnap] = await Promise.all([
+    const [resSnap, partSnap, walletData] = await Promise.all([
       adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`).get(),
       adminDb.collection(PARTNERS_COLLECTION).where("uid", "==", uid).limit(5).get(),
-      adminDb.collection(COMMISSIONS_COLLECTION).where("resellerUid", "==", uid).limit(100).get()
+      computeResellerWallet(uid)
     ]);
-    const reseller = resSnap.exists ? resSnap.data() : null;
-    const partner = partSnap.empty ? null : { id: partSnap.docs[0].id, ...partSnap.docs[0].data(), createdAt: toMs(partSnap.docs[0].data().createdAt) };
-    const commissions = commSnap.docs.map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) })).sort((a, b) => b.createdAt - a.createdAt);
-    const approvedBalance = commissions.filter(c => c.status === "APPROVED").reduce((s, c) => s + (Number(c.amount) || 0), 0);
-    const paidTotal = commissions.filter(c => c.status === "PAID").reduce((s, c) => s + (Number(c.amount) || 0), 0);
+    const resellerRaw = resSnap.exists ? resSnap.data() : null;
+    const reseller = resellerRaw ? {
+      ...resellerRaw,
+      // Treat legacy ACTIVE accounts as APPROVED for backward compatibility
+      status: resellerRaw.status === "ACTIVE" ? "APPROVED" : (resellerRaw.status || "PENDING_ADMIN"),
+      createdAt: toMs(resellerRaw.createdAt),
+      updatedAt: toMs(resellerRaw.updatedAt)
+    } : null;
+    const partner = partSnap.empty ? null : {
+      id: partSnap.docs[0].id,
+      ...partSnap.docs[0].data(),
+      createdAt: toMs(partSnap.docs[0].data().createdAt),
+      updatedAt: toMs(partSnap.docs[0].data().updatedAt)
+    };
     let referredShops = [];
     if (reseller?.code) {
       const rs = await adminDb.collection(SHOPS_COLLECTION).where("referralCodeUsed", "==", reseller.code).limit(50).get();
       referredShops = rs.docs.map(d => ({ id: d.id, name: d.data().name, city: d.data().city, planTier: d.data().planTier || "FREE", status: d.data().status }));
     }
-    res.json({ ok: true, reseller, partner, commissions, approvedBalance, paidTotal, referredShops });
+    res.json({
+      ok: true,
+      reseller,
+      partner,
+      commissions: walletData.commissions,
+      withdrawals: walletData.withdrawals,
+      links: walletData.links,
+      wallet: walletData.wallet,
+      approvedBalance: walletData.wallet.availableBalance,
+      paidTotal: walletData.wallet.totalWithdrawn,
+      referredShops
+    });
   } catch (e) {
     console.error("partner status error:", e);
     res.status(500).json({ error: "Could not load partner details." });
@@ -6342,41 +6465,288 @@ const resellerJoinLimiter = rateLimit(10, 60 * 60 * 1000, "reseller-join");
 app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
-    const payoutNumber = normalizePkWhatsapp(req.body?.payoutNumber);
-    const city = cleanText(req.body?.city, 2, 60) || "Shorkot";
-    if (!payoutNumber) {
-      return res.status(400).json({ error: "Please enter a valid Pakistani SadaPay / Easypaisa mobile number (e.g. 03001234567)." });
+    const fullName = cleanText(req.body?.fullName, 2, 80) || cleanText(req.authUser.displayName, 2, 80);
+    const phone = normalizePkWhatsapp(req.body?.phone || req.body?.payoutNumber);
+    const city = cleanText(req.body?.city, 2, 60);
+    const area = cleanText(req.body?.area, 0, 100) || "";
+    const payoutMethodRaw = String(req.body?.payoutMethod || "EASYPAISA").toUpperCase();
+    const payoutMethod = PAYOUT_METHODS.has(payoutMethodRaw) ? payoutMethodRaw : "EASYPAISA";
+    const payoutTitle = cleanText(req.body?.payoutTitle, 2, 80) || fullName;
+    const payoutNumberRaw = cleanText(req.body?.payoutNumber, 6, 60) || "";
+    const payoutNumber = payoutMethod === "BANK"
+      ? payoutNumberRaw.replace(/\s+/g, "").toUpperCase()
+      : normalizePkWhatsapp(payoutNumberRaw);
+    const promotionChannel = cleanText(req.body?.promotionChannel, 0, 80) || "WhatsApp & Social Media";
+    const note = cleanText(req.body?.note, 0, 500) || "";
+
+    if (!fullName || !city) {
+      return res.status(400).json({ error: "Please enter your full name and city." });
     }
+    if (!phone) {
+      return res.status(400).json({ error: "Please enter a valid Pakistani WhatsApp/phone number (e.g. 03001234567)." });
+    }
+    if (!payoutNumber) {
+      return res.status(400).json({ error: "Please enter a valid payout account number (e.g. 03001234567 or IBAN)." });
+    }
+
     // Anti-fraud: one payout wallet per unique reseller account
     const dupPayout = await adminDb.collection(RESELLERS_COLLECTION).where("payoutNumber", "==", payoutNumber).limit(5).get();
     if (dupPayout.docs.some(d => d.id !== uid)) {
-      return res.status(409).json({ error: "This payout mobile number is already linked to another reseller account. Please use your own registered number." });
+      return res.status(409).json({ error: "This payout account number is already linked to another reseller account. Please use your own registered number." });
     }
+
     const ref = adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`);
     const existing = await ref.get();
     const now = Timestamp.now();
     if (existing.exists) {
-      const patch = { payoutNumber, city, updatedAt: now };
+      const curr = existing.data();
+      const walletChanged = curr.payoutNumber && curr.payoutNumber !== payoutNumber;
+      const currentStatus = curr.status === "ACTIVE" ? "APPROVED" : (curr.status || "PENDING_ADMIN");
+      const nextStatus = currentStatus === "REJECTED" ? "PENDING_ADMIN" : (walletChanged ? "PENDING_ADMIN" : currentStatus);
+      const patch = {
+        displayName: fullName,
+        phone,
+        city,
+        area,
+        payoutMethod,
+        payoutTitle,
+        payoutNumber,
+        promotionChannel,
+        note,
+        status: nextStatus,
+        updatedAt: now
+      };
       await ref.update(patch);
-      return res.json({ ok: true, reseller: { ...existing.data(), ...patch } });
+      return res.json({ ok: true, reseller: { ...curr, ...patch, createdAt: toMs(curr.createdAt), updatedAt: toMs(now) } });
     }
-    const code = await generateUniqueReferralCode(req.authUser.displayName);
+    const code = await generateUniqueReferralCode(fullName);
     const record = {
       uid,
-      displayName: String(req.authUser.displayName || "").slice(0, 100),
+      displayName: fullName,
       email: String(req.authUser.email || "").slice(0, 254),
-      code,
-      payoutNumber,
+      phone,
       city,
-      status: "ACTIVE",
+      area,
+      payoutMethod,
+      payoutTitle,
+      payoutNumber,
+      promotionChannel,
+      note,
+      code,
+      status: "PENDING_ADMIN",
+      adminNote: "",
       createdAt: now,
       updatedAt: now
     };
     await ref.set(record);
-    res.status(201).json({ ok: true, reseller: record });
+    res.status(201).json({ ok: true, reseller: { ...record, createdAt: toMs(now), updatedAt: toMs(now) } });
   } catch (e) {
     console.error("reseller join error:", e);
-    res.status(500).json({ error: "Could not activate reseller account." });
+    res.status(500).json({ error: "Could not submit reseller application." });
+  }
+});
+
+// Approved Reseller Workspace (Live Catalog + Shared Links + Wallet + Withdrawals)
+app.get("/api/reseller/workspace", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const resSnap = await adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`).get();
+    if (!resSnap.exists) {
+      return res.json({ ok: true, approved: false, status: "NOT_APPLIED", minWithdraw: MIN_WITHDRAWAL_PKR });
+    }
+    const r = resSnap.data();
+    const status = r.status === "ACTIVE" ? "APPROVED" : (r.status || "PENDING_ADMIN");
+    if (status !== "APPROVED") {
+      return res.json({
+        ok: true,
+        approved: false,
+        status,
+        adminNote: r.adminNote || "",
+        minWithdraw: MIN_WITHDRAWAL_PKR
+      });
+    }
+    const [walletData, shopsSnap, prodsSnap, referredSnap] = await Promise.all([
+      computeResellerWallet(uid),
+      adminDb.collection(SHOPS_COLLECTION).limit(150).get(),
+      adminDb.collection(SHOP_PRODUCTS_COLLECTION).limit(200).get(),
+      adminDb.collection(SHOPS_COLLECTION).where("referralCodeUsed", "==", r.code).limit(50).get()
+    ]);
+
+    const approvedShops = new Map();
+    shopsSnap.docs.forEach(d => {
+      const sd = d.data();
+      if (sd.status === "APPROVED") approvedShops.set(d.id, sd);
+    });
+
+    const linkByProd = new Map();
+    walletData.links.forEach(l => linkByProd.set(l.productId, l));
+
+    const products = prodsSnap.docs
+      .map(d => {
+        const pd = d.data();
+        const sd = approvedShops.get(pd.shopId);
+        if (!sd || pd.stockStatus === "OUT_OF_STOCK") return null;
+        const basePrice = Math.max(0, Math.round(Number(pd.price) || 0));
+        const configuredBonus = Math.max(0, Math.round(Number(pd.resellerBonus) || 0));
+        const estimatedCommission = configuredBonus > 0
+          ? Math.min(configuredBonus, Math.round(basePrice * 0.5))
+          : Math.min(2000, Math.max(20, Math.round(basePrice * 0.05)));
+        const saved = linkByProd.get(d.id) || null;
+        return {
+          id: d.id,
+          title: pd.title || "",
+          category: pd.category || "Other",
+          basePrice,
+          originalPrice: Number(pd.originalPrice) || 0,
+          resellerBonus: configuredBonus,
+          estimatedCommission,
+          description: pd.description || "",
+          imageUrl: pd.imageMediaId ? `/api/public/media/${encodeURIComponent(pd.imageMediaId)}` : "",
+          shopId: pd.shopId,
+          shopName: sd.name || "",
+          shopCity: sd.city || "",
+          shopWhatsapp: sd.whatsapp || "",
+          shopRatingAvg: Number(sd.ratingAvg) || 0,
+          savedLink: saved
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => (Number(Boolean(b.savedLink)) - Number(Boolean(a.savedLink))) || (b.estimatedCommission - a.estimatedCommission));
+
+    res.json({
+      ok: true,
+      approved: true,
+      reseller: { ...r, status, createdAt: toMs(r.createdAt), updatedAt: toMs(r.updatedAt) },
+      wallet: walletData.wallet,
+      products,
+      links: walletData.links,
+      commissions: walletData.commissions,
+      withdrawals: walletData.withdrawals,
+      referredShops: referredSnap.docs.map(d => ({ id: d.id, name: d.data().name, city: d.data().city, planTier: d.data().planTier || "FREE", status: d.data().status }))
+    });
+  } catch (e) {
+    console.error("reseller workspace error:", e);
+    res.status(500).json({ error: "Could not load reseller workspace." });
+  }
+});
+
+// Save or update a product referral link with reseller's custom selling price
+app.post("/api/reseller/links", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const resSnap = await adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`).get();
+    if (!resSnap.exists) return res.status(403).json({ error: "Please apply as a reseller first." });
+    const r = resSnap.data();
+    const status = r.status === "ACTIVE" ? "APPROVED" : r.status;
+    if (status !== "APPROVED") return res.status(403).json({ error: "Your reseller account must be approved by Admin first." });
+
+    const productId = String(req.body?.productId || "");
+    if (!postIdPattern.test(productId)) return res.status(400).json({ error: "Invalid product id." });
+    const prodSnap = await adminDb.doc(`${SHOP_PRODUCTS_COLLECTION}/${productId}`).get();
+    if (!prodSnap.exists) return res.status(404).json({ error: "Product not found." });
+    const prod = prodSnap.data();
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${prod.shopId}`).get();
+    if (!shopSnap.exists || shopSnap.data().status !== "APPROVED") {
+      return res.status(404).json({ error: "Shop is not currently live." });
+    }
+    const shop = shopSnap.data();
+    const basePrice = Math.max(1, Math.round(Number(prod.price) || 0));
+    const customPriceRaw = Math.round(Number(req.body?.customPrice) || basePrice);
+    if (customPriceRaw < basePrice) {
+      return res.status(400).json({ error: `Your custom price cannot be lower than the shop price (Rs. ${basePrice.toLocaleString()}).` });
+    }
+    if (customPriceRaw > basePrice * 3) {
+      return res.status(400).json({ error: "Custom price is too high (max 3x base price to protect buyers)." });
+    }
+    const margin = customPriceRaw - basePrice;
+    const linkId = `lnk_${uid.slice(0, 12)}_${productId}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 100);
+    const ref = adminDb.doc(`${RESELLER_LINKS_COLLECTION}/${linkId}`);
+    const existing = await ref.get();
+    const now = Timestamp.now();
+    const sharePath = `/shops.html?shop=${encodeURIComponent(prod.shopId)}&product=${encodeURIComponent(productId)}&ref=${encodeURIComponent(r.code)}&rp=${customPriceRaw}`;
+    const record = {
+      resellerUid: uid,
+      resellerCode: r.code,
+      productId,
+      productTitle: String(prod.title || "").slice(0, 120),
+      productImageUrl: prod.imageMediaId ? `/api/public/media/${encodeURIComponent(prod.imageMediaId)}` : "",
+      shopId: prod.shopId,
+      shopName: String(shop.name || "").slice(0, 100),
+      shopCity: String(shop.city || "").slice(0, 60),
+      basePrice,
+      customPrice: customPriceRaw,
+      margin,
+      sharePath,
+      ordersCount: existing.exists ? (Number(existing.data().ordersCount) || 0) : 0,
+      totalSales: existing.exists ? (Number(existing.data().totalSales) || 0) : 0,
+      createdAt: existing.exists ? existing.data().createdAt : now,
+      updatedAt: now
+    };
+    await ref.set(record);
+    res.status(existing.exists ? 200 : 201).json({ ok: true, link: { id: linkId, ...record, createdAt: toMs(record.createdAt), updatedAt: toMs(now) } });
+  } catch (e) {
+    console.error("save reseller link error:", e);
+    res.status(500).json({ error: "Could not save product link." });
+  }
+});
+
+app.delete("/api/reseller/links/:linkId", requireSignedIn, async (req, res) => {
+  try {
+    const linkId = String(req.params.linkId || "");
+    if (!postIdPattern.test(linkId)) return res.status(400).json({ error: "Invalid link id." });
+    const ref = adminDb.doc(`${RESELLER_LINKS_COLLECTION}/${linkId}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Link not found." });
+    if (snap.data().resellerUid !== req.authUser.uid) return res.status(403).json({ error: "Access denied." });
+    await ref.delete();
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("delete reseller link error:", e);
+    res.status(500).json({ error: "Could not remove link." });
+  }
+});
+
+// Reseller withdrawal request (STRICT minimum Rs. 1,000 + server balance check)
+const withdrawLimiter = rateLimit(8, 60 * 60 * 1000, "reseller-withdraw");
+app.post("/api/reseller/withdrawals", withdrawLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const resSnap = await adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`).get();
+    if (!resSnap.exists) return res.status(403).json({ error: "Reseller account not found." });
+    const r = resSnap.data();
+    const status = r.status === "ACTIVE" ? "APPROVED" : r.status;
+    if (status !== "APPROVED") return res.status(403).json({ error: "Only approved resellers can request withdrawals." });
+
+    const amount = Math.round(Number(req.body?.amount) || 0);
+    if (amount < MIN_WITHDRAWAL_PKR) {
+      return res.status(400).json({ error: `Minimum withdrawal amount is Rs. ${MIN_WITHDRAWAL_PKR.toLocaleString()}.` });
+    }
+    const { wallet } = await computeResellerWallet(uid);
+    if (amount > wallet.availableBalance) {
+      return res.status(400).json({ error: `Insufficient available balance (Available: Rs. ${wallet.availableBalance.toLocaleString()}).` });
+    }
+    const withdrawalId = `wdr_${randomBytes(7).toString("hex")}`;
+    const now = Timestamp.now();
+    const record = {
+      resellerUid: uid,
+      resellerCode: r.code || "",
+      resellerName: r.displayName || req.authUser.displayName || "",
+      resellerEmail: r.email || req.authUser.email || "",
+      amount,
+      payoutMethod: r.payoutMethod || "EASYPAISA",
+      payoutTitle: r.payoutTitle || r.displayName || "",
+      payoutNumber: r.payoutNumber || "",
+      status: "PENDING_ADMIN",
+      txRef: "",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now
+    };
+    await adminDb.doc(`${RESELLER_WITHDRAWALS_COLLECTION}/${withdrawalId}`).set(record);
+    res.status(201).json({ ok: true, withdrawal: { id: withdrawalId, ...record, createdAt: toMs(now) } });
+  } catch (e) {
+    console.error("reseller withdraw error:", e);
+    res.status(500).json({ error: "Could not submit withdrawal request." });
   }
 });
 
@@ -6389,6 +6759,8 @@ app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req
     const shopName = cleanText(req.body?.shopName, 0, 80) || "";
     const city = cleanText(req.body?.city, 2, 60);
     const area = cleanText(req.body?.area, 0, 100) || "";
+    const address = cleanText(req.body?.address, 0, 200) || "";
+    const operatingHours = cleanText(req.body?.operatingHours, 0, 80) || "9:00 AM – 9:00 PM";
     const whatsapp = normalizePkWhatsapp(req.body?.whatsapp);
     const message = cleanText(req.body?.message, 0, 600) || "";
     if (!city || !whatsapp) {
@@ -6398,21 +6770,41 @@ app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req
     if (!existing.empty && existing.docs[0].data().status === "PENDING_ADMIN") {
       return res.status(409).json({ error: "You already have a pending partner application under Admin review." });
     }
-    const partnerId = `prt_${randomBytes(8).toString("hex")}`;
+    const partnerId = existing.empty ? `prt_${randomBytes(8).toString("hex")}` : existing.docs[0].id;
     const now = Timestamp.now();
     const record = {
-      uid, role, name, shopName, city, area, whatsapp, message,
+      uid, role, name, shopName, city, area, address, operatingHours, whatsapp, message,
       email: String(req.authUser.email || "").slice(0, 254),
       status: "PENDING_ADMIN",
       adminNote: "",
-      createdAt: now,
+      createdAt: existing.empty ? now : existing.docs[0].data().createdAt,
       updatedAt: now
     };
     await adminDb.doc(`${PARTNERS_COLLECTION}/${partnerId}`).set(record);
-    res.status(201).json({ ok: true, partner: { id: partnerId, ...record, createdAt: toMs(now) } });
+    res.status(201).json({ ok: true, partner: { id: partnerId, ...record, createdAt: toMs(record.createdAt), updatedAt: toMs(now) } });
   } catch (e) {
     console.error("partner apply error:", e);
     res.status(500).json({ error: "Could not submit partner application." });
+  }
+});
+
+app.put("/api/partner/workspace", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const snap = await adminDb.collection(PARTNERS_COLLECTION).where("uid", "==", uid).limit(3).get();
+    if (snap.empty) return res.status(404).json({ error: "No partner profile found." });
+    const doc = snap.docs[0];
+    const curr = doc.data();
+    if (curr.status !== "APPROVED") return res.status(403).json({ error: "Partner workspace unlocks after Admin approval." });
+    const operatingHours = cleanText(req.body?.operatingHours, 2, 80) || curr.operatingHours || "9:00 AM – 9:00 PM";
+    const address = cleanText(req.body?.address, 0, 200) ?? (curr.address || "");
+    const message = cleanText(req.body?.message, 0, 600) ?? (curr.message || "");
+    const patch = { operatingHours, address, message, updatedAt: Timestamp.now() };
+    await doc.ref.update(patch);
+    res.json({ ok: true, partner: { id: doc.id, ...curr, ...patch, createdAt: toMs(curr.createdAt), updatedAt: toMs(patch.updatedAt) } });
+  } catch (e) {
+    console.error("update partner workspace error:", e);
+    res.status(500).json({ error: "Could not update partner profile." });
   }
 });
 
@@ -6497,24 +6889,114 @@ app.post("/api/admin/shops/:shopId/:action", requireAdmin, async (req, res) => {
 
 app.get("/api/admin/partners", requireAdmin, async (_req, res) => {
   try {
-    const [partSnap, resSnap, commSnap] = await Promise.all([
+    const [partSnap, resSnap, commSnap, wSnap] = await Promise.all([
       adminDb.collection(PARTNERS_COLLECTION).limit(150).get(),
       adminDb.collection(RESELLERS_COLLECTION).limit(150).get(),
-      adminDb.collection(COMMISSIONS_COLLECTION).limit(200).get()
+      adminDb.collection(COMMISSIONS_COLLECTION).limit(250).get(),
+      adminDb.collection(RESELLER_WITHDRAWALS_COLLECTION).limit(150).get()
     ]);
     const partners = partSnap.docs
       .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) }))
       .sort((a, b) => b.createdAt - a.createdAt);
     const resellers = resSnap.docs
-      .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) }))
+      .map(d => {
+        const rd = d.data();
+        return { id: d.id, ...rd, status: rd.status === "ACTIVE" ? "APPROVED" : (rd.status || "PENDING_ADMIN"), createdAt: toMs(rd.createdAt) };
+      })
       .sort((a, b) => b.createdAt - a.createdAt);
     const commissions = commSnap.docs
       .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) }))
       .sort((a, b) => b.createdAt - a.createdAt);
-    res.json({ ok: true, partners, resellers, commissions });
+    const withdrawals = wSnap.docs
+      .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt), paidAt: toMs(d.data().paidAt) }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ ok: true, partners, resellers, commissions, withdrawals });
   } catch (e) {
     console.error("admin partners error:", e);
     res.status(500).json({ error: "Could not load partners." });
+  }
+});
+
+app.post("/api/admin/resellers/:uid/:action", requireAdmin, async (req, res) => {
+  try {
+    const uid = String(req.params.uid || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(uid)) return res.status(400).json({ error: "Invalid reseller id." });
+    const ref = adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Reseller not found." });
+    const data = snap.data();
+    const adminNote = cleanText(req.body?.note, 0, 250) || "";
+    if (action === "delete") {
+      await ref.delete();
+      return res.json({ ok: true, deleted: true });
+    }
+    const statusMap = { approve: "APPROVED", reject: "REJECTED", suspend: "SUSPENDED" };
+    const status = statusMap[action];
+    if (!status) return res.status(400).json({ error: "Invalid action." });
+    await ref.update({ status, adminNote, updatedAt: Timestamp.now() });
+    await adminDb.collection("notifications").add({
+      uid,
+      type: "RESELLER_STATUS",
+      title: status === "APPROVED" ? "Reseller Workspace Approved!" : `Reseller Account ${status}`,
+      message: status === "APPROVED"
+        ? `Your referral code (${data.code}) is now active! Open your Reseller Workspace to share products, set your price margin, and withdraw at Rs. 1,000.`
+        : `Your reseller account status is now ${status}.${adminNote ? ` Note: ${adminNote}` : ""}`,
+      read: false,
+      createdAt: Timestamp.now()
+    }).catch(() => {});
+    await writeLog(req.admin, `RESELLER_${status}`, "reseller", uid, `${data.displayName || ""} (${data.code || ""})`);
+    res.json({ ok: true, status });
+  } catch (e) {
+    console.error("admin reseller action error:", e);
+    res.status(500).json({ error: "Could not update reseller." });
+  }
+});
+
+app.post("/api/admin/withdrawals/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid withdrawal id." });
+    const ref = adminDb.doc(`${RESELLER_WITHDRAWALS_COLLECTION}/${id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Withdrawal request not found." });
+    const data = snap.data();
+    const txRef = cleanText(req.body?.txRef || req.body?.note, 0, 120) || "";
+    const adminNote = cleanText(req.body?.note, 0, 250) || "";
+    const now = Timestamp.now();
+    if (action === "mark-paid") {
+      await ref.update({ status: "PAID", txRef, adminNote, paidAt: now, paidBy: req.admin.uid, updatedAt: now });
+      if (data.resellerUid) {
+        await adminDb.collection("notifications").add({
+          uid: data.resellerUid,
+          type: "WITHDRAWAL_PAID",
+          title: `Withdrawal Paid: Rs. ${Number(data.amount || 0).toLocaleString()}`,
+          message: `Your withdrawal was sent to ${data.payoutMethod} (${data.payoutNumber}).${txRef ? ` Ref/TID: ${txRef}` : ""}`,
+          read: false,
+          createdAt: now
+        }).catch(() => {});
+      }
+      return res.json({ ok: true, status: "PAID" });
+    }
+    if (action === "reject") {
+      await ref.update({ status: "REJECTED", adminNote, updatedAt: now });
+      if (data.resellerUid) {
+        await adminDb.collection("notifications").add({
+          uid: data.resellerUid,
+          type: "WITHDRAWAL_REJECTED",
+          title: `Withdrawal Returned: Rs. ${Number(data.amount || 0).toLocaleString()}`,
+          message: `Your withdrawal was returned to your Available Balance.${adminNote ? ` Reason: ${adminNote}` : ""}`,
+          read: false,
+          createdAt: now
+        }).catch(() => {});
+      }
+      return res.json({ ok: true, status: "REJECTED" });
+    }
+    return res.status(400).json({ error: "Invalid action." });
+  } catch (e) {
+    console.error("admin withdrawal action error:", e);
+    res.status(500).json({ error: "Could not update withdrawal." });
   }
 });
 
@@ -7074,6 +7556,65 @@ app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) =>
     };
     await adminDb.doc(`${SHOP_ORDERS_COLLECTION}/${orderId}`).set(record);
 
+    // Automatic Reseller Commission on Order (PENDING until shop marks DELIVERED; self-referral blocked)
+    if (referralCode) {
+      try {
+        const rSnap = await adminDb.collection(RESELLERS_COLLECTION).where("code", "==", referralCode).limit(1).get();
+        if (!rSnap.empty) {
+          const rDoc = rSnap.docs[0];
+          const r = rDoc.data();
+          const rStatus = r.status === "ACTIVE" ? "APPROVED" : r.status;
+          if (rStatus === "APPROVED" && rDoc.id !== uid && rDoc.id !== shop.ownerUid) {
+            const perUnitBonus = Math.max(0, Math.round(Number(prod.resellerBonus) || 0));
+            const commissionAmt = perUnitBonus > 0
+              ? Math.min(perUnitBonus * quantity, Math.round(subtotal * 0.5))
+              : Math.min(2000, Math.max(20, Math.round(subtotal * 0.05)));
+            if (commissionAmt > 0) {
+              const commId = `com_ord_${orderId}`;
+              await adminDb.doc(`${COMMISSIONS_COLLECTION}/${commId}`).set({
+                kind: "ORDER_REFERRAL",
+                orderId,
+                orderCode,
+                productId,
+                productTitle: record.productTitle,
+                shopId: prod.shopId,
+                shopName: record.shopName,
+                resellerUid: rDoc.id,
+                resellerCode: r.code || referralCode,
+                resellerName: r.displayName || "",
+                payoutNumber: r.payoutNumber || "",
+                amount: commissionAmt,
+                description: `Order ${orderCode}: ${record.productTitle} × ${quantity}`,
+                status: "PENDING",
+                createdAt: now
+              });
+              // Update reseller link stats if saved
+              const linkId = `lnk_${rDoc.id.slice(0, 12)}_${productId}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 100);
+              const linkRef = adminDb.doc(`${RESELLER_LINKS_COLLECTION}/${linkId}`);
+              const linkSnap = await linkRef.get().catch(() => null);
+              if (linkSnap?.exists) {
+                await linkRef.update({
+                  ordersCount: (Number(linkSnap.data().ordersCount) || 0) + 1,
+                  totalSales: (Number(linkSnap.data().totalSales) || 0) + subtotal,
+                  updatedAt: now
+                }).catch(() => {});
+              }
+              await adminDb.collection("notifications").add({
+                uid: rDoc.id,
+                type: "REFERRAL_ORDER_PENDING",
+                title: `Referral Order ${orderCode}: Rs. ${commissionAmt.toLocaleString()} Pending`,
+                message: `Someone ordered ${quantity}× ${record.productTitle} using your link! Rs. ${commissionAmt.toLocaleString()} moves to your Available Balance when delivered.`,
+                read: false,
+                createdAt: now
+              }).catch(() => {});
+            }
+          }
+        }
+      } catch (commErr) {
+        console.warn("auto order commission warning:", commErr?.message || commErr);
+      }
+    }
+
     if (shop.ownerUid) {
       await adminDb.collection("notifications").add({
         uid: shop.ownerUid,
@@ -7147,6 +7688,32 @@ app.post("/api/orders/:orderId/status", requireSignedIn, async (req, res) => {
     else if (nextStatus === "CANCELLED") patch.paymentStatus = "CANCELLED";
     await ref.update(patch);
 
+    // Sync automatic reseller commission when order is DELIVERED or CANCELLED
+    if (nextStatus === "DELIVERED" || nextStatus === "CANCELLED") {
+      try {
+        const commRef = adminDb.doc(`${COMMISSIONS_COLLECTION}/com_ord_${orderId}`);
+        const commSnap = await commRef.get();
+        if (commSnap.exists) {
+          const c = commSnap.data();
+          if (nextStatus === "DELIVERED" && c.status === "PENDING") {
+            await commRef.update({ status: "APPROVED", approvedAt: Timestamp.now() });
+            if (c.resellerUid) {
+              await adminDb.collection("notifications").add({
+                uid: c.resellerUid,
+                type: "COMMISSION_APPROVED",
+                title: `Rs. ${Number(c.amount || 0).toLocaleString()} Added to Balance!`,
+                message: `Order ${data.orderCode} was delivered! You can withdraw once your balance reaches Rs. 1,000.`,
+                read: false,
+                createdAt: Timestamp.now()
+              }).catch(() => {});
+            }
+          } else if (nextStatus === "CANCELLED" && c.status !== "PAID") {
+            await commRef.update({ status: "CANCELLED", updatedAt: Timestamp.now() });
+          }
+        }
+      } catch { /* ignore sync warning */ }
+    }
+
     if (data.buyerUid) {
       await adminDb.collection("notifications").add({
         uid: data.buyerUid,
@@ -7161,6 +7728,223 @@ app.post("/api/orders/:orderId/status", requireSignedIn, async (req, res) => {
   } catch (e) {
     console.error("update order status error:", e);
     res.status(500).json({ error: "Could not update order status." });
+  }
+});
+
+// Seller analytics (Today, Weekly 7-day chart, Order breakdown, Products & Ratings)
+app.get("/api/my/shops/:shopId/analytics", requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop id." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const isAdmin = req.authUser.emailVerified && String(req.authUser.email || "").toLowerCase() === ADMIN_EMAIL;
+    if (shopSnap.data().ownerUid !== req.authUser.uid && !isAdmin) {
+      return res.status(403).json({ error: "Not authorized to view analytics for this shop." });
+    }
+    const [ordersSnap, prodsSnap, reviewsSnap] = await Promise.all([
+      adminDb.collection(SHOP_ORDERS_COLLECTION).where("shopId", "==", shopId).limit(400).get(),
+      adminDb.collection(SHOP_PRODUCTS_COLLECTION).where("shopId", "==", shopId).limit(200).get(),
+      adminDb.collection(SHOP_REVIEWS_COLLECTION).where("shopId", "==", shopId).limit(200).get()
+    ]);
+
+    const pkOffsetMs = 5 * 60 * 60 * 1000;
+    const toPkDateKey = ms => {
+      const d = new Date(ms + pkOffsetMs);
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    };
+    const nowMs = Date.now();
+    const todayKey = toPkDateKey(nowMs);
+    const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const weekly = [];
+    const weeklyMap = new Map();
+    for (let i = 6; i >= 0; i--) {
+      const ts = nowMs - i * 86400_000;
+      const key = toPkDateKey(ts);
+      const d = new Date(ts + pkOffsetMs);
+      const entry = {
+        dateKey: key,
+        label: i === 0 ? "Today" : dayNames[d.getUTCDay()],
+        orders: 0,
+        revenue: 0
+      };
+      weekly.push(entry);
+      weeklyMap.set(key, entry);
+    }
+
+    let ordersToday = 0;
+    let revenueToday = 0;
+    let totalOrders = 0;
+    let totalRevenue = 0;
+    let pendingOrders = 0;
+    let confirmedOrders = 0;
+    let shippedOrders = 0;
+    let deliveredOrders = 0;
+    let cancelledOrders = 0;
+    let weeklyOrders = 0;
+    let weeklyRevenue = 0;
+
+    for (const doc of ordersSnap.docs) {
+      const o = doc.data();
+      const status = String(o.status || "PENDING").toUpperCase();
+      const amount = Math.max(0, Math.round(Number(o.totalAmount) || 0));
+      const ms = toMs(o.createdAt);
+      const key = ms ? toPkDateKey(ms) : "";
+      totalOrders++;
+      if (status === "PENDING") pendingOrders++;
+      else if (status === "CONFIRMED") confirmedOrders++;
+      else if (status === "SHIPPED") shippedOrders++;
+      else if (status === "DELIVERED") deliveredOrders++;
+      else if (status === "CANCELLED") cancelledOrders++;
+
+      if (status !== "CANCELLED") {
+        totalRevenue += amount;
+        if (key === todayKey) {
+          ordersToday++;
+          revenueToday += amount;
+        }
+        const w = weeklyMap.get(key);
+        if (w) {
+          w.orders++;
+          w.revenue += amount;
+          weeklyOrders++;
+          weeklyRevenue += amount;
+        }
+      } else if (key === todayKey) {
+        ordersToday++;
+      }
+    }
+
+    let inStockProducts = 0;
+    let outOfStockProducts = 0;
+    for (const doc of prodsSnap.docs) {
+      const p = doc.data();
+      if (p.stockStatus === "OUT_OF_STOCK") outOfStockProducts++;
+      else inStockProducts++;
+    }
+
+    const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let ratingSum = 0;
+    const recentReviews = [];
+    for (const doc of reviewsSnap.docs) {
+      const r = doc.data();
+      const stars = Math.min(5, Math.max(1, Math.round(Number(r.stars) || 0)));
+      distribution[stars] = (distribution[stars] || 0) + 1;
+      ratingSum += stars;
+      recentReviews.push({
+        id: doc.id,
+        stars,
+        comment: String(r.comment || ""),
+        reviewerName: String(r.reviewerName || "Verified Buyer"),
+        createdAt: toMs(r.updatedAt || r.createdAt)
+      });
+    }
+    recentReviews.sort((a, b) => b.createdAt - a.createdAt);
+    const totalReviews = reviewsSnap.size;
+    const avgRating = totalReviews ? Math.round((ratingSum / totalReviews) * 10) / 10 : 0;
+
+    res.json({
+      ok: true,
+      today: { orders: ordersToday, revenue: revenueToday },
+      weekly: { orders: weeklyOrders, revenue: weeklyRevenue, days: weekly },
+      summary: {
+        totalOrders,
+        totalRevenue,
+        pendingOrders,
+        confirmedOrders,
+        shippedOrders,
+        deliveredOrders,
+        cancelledOrders,
+        totalProducts: prodsSnap.size,
+        inStockProducts,
+        outOfStockProducts
+      },
+      ratings: {
+        avgRating,
+        totalReviews,
+        distribution,
+        recentReviews: recentReviews.slice(0, 12)
+      }
+    });
+  } catch (e) {
+    console.error("shop analytics error:", e);
+    res.status(500).json({ error: "Could not load shop analytics right now." });
+  }
+});
+
+// Public shop ratings & reviews
+app.get("/api/public/shops/:shopId/reviews", async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop id." });
+    const snap = await adminDb.collection(SHOP_REVIEWS_COLLECTION).where("shopId", "==", shopId).limit(100).get();
+    const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let sum = 0;
+    const reviews = snap.docs.map(d => {
+      const r = d.data();
+      const stars = Math.min(5, Math.max(1, Math.round(Number(r.stars) || 0)));
+      distribution[stars] = (distribution[stars] || 0) + 1;
+      sum += stars;
+      return {
+        id: d.id,
+        stars,
+        comment: String(r.comment || ""),
+        reviewerName: String(r.reviewerName || "Buyer"),
+        createdAt: toMs(r.updatedAt || r.createdAt)
+      };
+    }).sort((a, b) => b.createdAt - a.createdAt);
+    const totalReviews = reviews.length;
+    const avgRating = totalReviews ? Math.round((sum / totalReviews) * 10) / 10 : 0;
+    res.json({ ok: true, avgRating, totalReviews, distribution, reviews: reviews.slice(0, 25) });
+  } catch (e) {
+    console.error("public shop reviews error:", e);
+    res.json({ ok: true, avgRating: 0, totalReviews: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }, reviews: [] });
+  }
+});
+
+const shopReviewLimiter = rateLimit(15, 60 * 60 * 1000, "shop-review");
+app.post("/api/shops/:shopId/reviews", shopReviewLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop id." });
+    const shopRef = adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`);
+    const shopSnap = await shopRef.get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shop = shopSnap.data();
+    if (shop.status !== "APPROVED") return res.status(400).json({ error: "Reviews are enabled for approved shops." });
+    if (shop.ownerUid === req.authUser.uid) {
+      return res.status(403).json({ error: "Shop owners cannot review their own shop." });
+    }
+    const stars = Math.round(Number(req.body?.stars));
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+      return res.status(400).json({ error: "Please select a rating between 1 and 5 stars." });
+    }
+    const comment = cleanText(req.body?.comment, 0, 500) || "";
+    const reviewId = `rev_${shopId}_${req.authUser.uid}`.slice(0, 120);
+    const now = Timestamp.now();
+    await adminDb.doc(`${SHOP_REVIEWS_COLLECTION}/${reviewId}`).set({
+      shopId,
+      reviewerUid: req.authUser.uid,
+      reviewerName: String(req.authUser.displayName || "Verified Buyer").slice(0, 80),
+      stars,
+      comment,
+      createdAt: now,
+      updatedAt: now
+    }, { merge: true });
+
+    const allReviews = await adminDb.collection(SHOP_REVIEWS_COLLECTION).where("shopId", "==", shopId).limit(200).get();
+    let sum = 0;
+    for (const d of allReviews.docs) {
+      sum += Math.min(5, Math.max(1, Math.round(Number(d.data().stars) || 0)));
+    }
+    const ratingCount = allReviews.size;
+    const ratingAvg = ratingCount ? Math.round((sum / ratingCount) * 10) / 10 : 0;
+    await shopRef.update({ ratingAvg, ratingCount, updatedAt: now }).catch(() => {});
+
+    res.status(201).json({ ok: true, ratingAvg, ratingCount });
+  } catch (e) {
+    console.error("submit shop review error:", e);
+    res.status(500).json({ error: "Could not submit review right now." });
   }
 });
 

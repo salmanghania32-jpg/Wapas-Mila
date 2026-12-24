@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v90";
+const CACHE = "wapas-mila-v93";
 const CORE = [
   "/",
   "/index.html",

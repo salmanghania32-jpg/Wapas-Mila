@@ -90,10 +90,19 @@ function showMsg(text, kind = "info") {
   el.textContent = text;
 }
 
+function starText(avg) {
+  const n = Math.round(Math.max(0, Math.min(5, Number(avg) || 0)));
+  return "★".repeat(n) + "☆".repeat(5 - n);
+}
+
 function renderShopCard(shop) {
   const cover = safeHref(shop.coverUrl)
     ? h("img", { src: shop.coverUrl, alt: shop.name, loading: "lazy" })
     : h("div", { class: "wm-shop-ph-icon" }, shop.name.slice(0, 1).toUpperCase());
+
+  const logoBadge = safeHref(shop.logoUrl)
+    ? h("img", { class: "wm-shop-logo-badge", src: shop.logoUrl, alt: `${shop.name} logo`, loading: "lazy" })
+    : null;
 
   const metaParts = [shop.category, shop.city];
   if (shop.area) metaParts.push(shop.area);
@@ -104,10 +113,17 @@ function renderShopCard(shop) {
     shop.isHandoverPoint ? "Safe Handover Point" : null
   ].filter(Boolean).join(" · ");
 
+  const ratingPill = (Number(shop.ratingCount) || 0) > 0
+    ? h("span", { class: "wm-shop-rating-pill", text: `★ ${Number(shop.ratingAvg || 0).toFixed(1)} (${shop.ratingCount})` })
+    : null;
+
   return h("article", { class: `wm-shop-card${shop.featured ? " is-featured" : ""}` },
-    h("div", { class: "wm-shop-cover" }, cover),
+    h("div", { class: "wm-shop-cover" }, cover, logoBadge),
     h("div", { class: "wm-shop-body" },
-      h("p", { class: "wm-shop-meta-quiet", text: metaLine }),
+      h("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap" },
+        h("p", { class: "wm-shop-meta-quiet", text: metaLine }),
+        ratingPill
+      ),
       h("h3", { text: shop.name }),
       h("p", { class: "wm-shop-sub", text: metaParts.join(" · ") }),
       shop.description ? h("p", { class: "wm-shop-desc", text: shop.description.slice(0, 110) }) : null,
@@ -165,6 +181,100 @@ function renderProductCard(prod, compact = false) {
   );
 }
 
+function buildShopReviewsSection(shopId) {
+  const wrap = h("section", { class: "wm-review-form-box" });
+  const listWrap = h("div", { class: "wm-review-list", style: "margin-top:12px" }, h("p", { class: "hint", text: "Loading customer reviews..." }));
+  const summaryLine = h("strong", { text: "Customer Ratings & Reviews" });
+  const statusEl = h("p", { class: "hint", style: "margin:6px 0 0" });
+
+  let selectedStars = 5;
+  const starButtons = [1, 2, 3, 4, 5].map(n =>
+    h("button", {
+      type: "button",
+      class: `wm-star-btn${n <= selectedStars ? " is-on" : ""}`,
+      "aria-label": `${n} star${n === 1 ? "" : "s"}`,
+      onclick: () => {
+        selectedStars = n;
+        starButtons.forEach((b, i) => b.classList.toggle("is-on", i < selectedStars));
+      }
+    }, "★")
+  );
+  const commentInput = h("textarea", {
+    rows: "2",
+    maxlength: "500",
+    placeholder: "Share your experience with this shop (optional)...",
+    style: "width:100%;padding:9px 11px;border-radius:10px;border:1px solid #CFDED4;font-size:.86rem;margin-bottom:8px"
+  });
+  const submitBtn = h("button", { type: "button", class: "btn btn-sm" }, "Submit Rating");
+
+  const loadReviews = async () => {
+    try {
+      const res = await fetch(`/api/public/shops/${encodeURIComponent(shopId)}/reviews`);
+      const data = await res.json();
+      const total = Number(data.totalReviews) || 0;
+      const avg = Number(data.avgRating) || 0;
+      summaryLine.textContent = total
+        ? `Customer Ratings: ★ ${avg.toFixed(1)} / 5 (${total} review${total === 1 ? "" : "s"})`
+        : "Customer Ratings & Reviews (Be the first to rate!)";
+      const reviews = Array.isArray(data.reviews) ? data.reviews : [];
+      if (!reviews.length) {
+        listWrap.replaceChildren(h("p", { class: "hint", text: "No reviews yet." }));
+        return;
+      }
+      listWrap.replaceChildren(...reviews.slice(0, 8).map(r =>
+        h("article", { class: "wm-review-card" },
+          h("div", { class: "wm-review-head" },
+            h("strong", { text: r.reviewerName || "Buyer" }),
+            h("span", { class: "wm-review-stars", text: starText(r.stars) })
+          ),
+          r.comment ? h("p", { text: r.comment }) : null
+        )
+      ));
+    } catch {
+      listWrap.replaceChildren(h("p", { class: "hint", text: "Reviews unavailable right now." }));
+    }
+  };
+
+  submitBtn.addEventListener("click", async () => {
+    if (!currentUser) {
+      statusEl.textContent = "Please login first to rate this shop.";
+      return;
+    }
+    submitBtn.disabled = true;
+    statusEl.textContent = "Saving rating...";
+    try {
+      const token = await currentUser.getIdToken();
+      const res = await fetch(`/api/shops/${encodeURIComponent(shopId)}/reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ stars: selectedStars, comment: commentInput.value.trim() })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not submit review.");
+      commentInput.value = "";
+      statusEl.textContent = `Thank you! Your ${selectedStars}-star rating was saved.`;
+      loadReviews();
+    } catch (err) {
+      statusEl.textContent = err.message || "Could not save rating.";
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  wrap.append(
+    summaryLine,
+    h("div", { style: "margin-top:8px" },
+      h("div", { class: "wm-star-picker" }, ...starButtons),
+      commentInput,
+      submitBtn,
+      statusEl
+    ),
+    listWrap
+  );
+  loadReviews();
+  return wrap;
+}
+
 async function openShopModal(shopId) {
   const dlg = $("#shopDetailDialog");
   const body = $("#shopDlgBody");
@@ -180,20 +290,34 @@ async function openShopModal(shopId) {
     const shop = data.shop;
     const products = Array.isArray(data.products) ? data.products : [];
     $("#shopDlgTitle").textContent = shop.name;
-    $("#shopDlgMeta").textContent = [shop.category, shop.city, shop.area, shop.planTier === "PRO" ? "Pro Store" : null, shop.isHandoverPoint ? "Safe Handover Point" : null].filter(Boolean).join(" · ");
+    $("#shopDlgMeta").textContent = [
+      shop.category,
+      shop.city,
+      shop.area,
+      (Number(shop.ratingCount) || 0) > 0 ? `★ ${Number(shop.ratingAvg || 0).toFixed(1)} (${shop.ratingCount})` : null,
+      shop.planTier === "PRO" ? "Pro Store" : null,
+      shop.isHandoverPoint ? "Safe Handover Point" : null
+    ].filter(Boolean).join(" · ");
     const waHref = waOrderHref(shop.whatsapp, `Assalam-o-Alaikum ${shop.name}, I found your store on Wapas Mila!`);
+    const logoNode = safeHref(shop.logoUrl)
+      ? h("img", { src: shop.logoUrl, alt: `${shop.name} logo`, style: "width:56px;height:56px;border-radius:14px;object-fit:cover;border:1px solid #D1E2D7;background:#fff;flex:0 0 56px" })
+      : null;
     body.replaceChildren(
       h("div", { class: "wm-shop-dlg-summary" },
-        h("div", {},
-          shop.description ? h("p", { text: shop.description }) : null,
-          h("p", { class: "wm-shop-sub", text: `Timing: ${shop.timing || "9:00 AM – 9:00 PM"} · ${shopDeliveryLabel(shop)}` })
+        h("div", { style: "display:flex;align-items:center;gap:12px" },
+          logoNode,
+          h("div", {},
+            shop.description ? h("p", { text: shop.description }) : null,
+            h("p", { class: "wm-shop-sub", text: `Timing: ${shop.timing || "9:00 AM – 9:00 PM"} · ${shopDeliveryLabel(shop)}` })
+          )
         ),
         waHref ? h("a", { class: "btn btn-whatsapp btn-sm", href: waHref, target: "_blank", rel: "noopener noreferrer" }, "Chat on WhatsApp") : null
       ),
       h("h3", { class: "wm-shop-dlg-subtitle", text: `Products (${products.length})` }),
       products.length
         ? h("div", { class: "wm-products-grid" }, ...products.map(p => renderProductCard(p, true)))
-        : h("p", { class: "wm-mkt-empty" }, "This shop has not added products yet. Contact on WhatsApp to ask about available items.")
+        : h("p", { class: "wm-mkt-empty" }, "This shop has not added products yet. Contact on WhatsApp to ask about available items."),
+      buildShopReviewsSection(shop.id)
     );
   } catch (err) {
     body.replaceChildren(h("p", { class: "alert alert-error" }, err.message || "Could not open store."));
@@ -352,7 +476,7 @@ document.querySelectorAll(".wm-mkt-tab").forEach(btn => {
     $("#mktShopsSection").hidden = activeView !== "shops";
     $("#mktProductsSection").hidden = activeView !== "products";
     const subBrand = $("#portalSubBrand");
-    if (subBrand) subBrand.textContent = activeView === "products" ? "Buy & Shop" : "Shops";
+    if (subBrand) subBrand.textContent = "Buy Anything";
   });
 });
 

@@ -927,8 +927,8 @@ async function initHome() {
 
   const HUB_MAP = {
     lf: { dialogId: "lostFoundHubDialog", title: "Lost, Found & Theft Hub", next: "lost-found.html" },
-    buy: { dialogId: "buyersHubDialog", title: "Buy & Shop Online", next: "shops.html?view=products" },
-    shops: { dialogId: "shopsHubDialog", title: "Shops & Partners Hub", next: "shops.html" }
+    buy: { dialogId: "buyersHubDialog", title: "Buy Anything", next: "shops.html?view=products" },
+    shops: { dialogId: "shopsHubDialog", title: "Shops & Partners Hub", next: "partners.html" }
   };
 
   const openModalDialog = dialog => {
