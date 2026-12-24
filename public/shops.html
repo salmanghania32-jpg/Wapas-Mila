@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Browse verified local shops and products across Shorkot and Pakistan on Wapas Mila. Order directly on WhatsApp or open your own free online shop.">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=54">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15803D">
+<title>Verified Local Shops &amp; Bazaar — Wapas Mila</title>
+</head>
+<body data-page="shops" class="wm-portal-body">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav wm-portal-nav">
+  <a class="brand" href="shops.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand" id="portalSubBrand">Shops</span></a>
+  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
+  <nav id="navLinks" class="nav-links" aria-label="Shops portal navigation">
+    <a href="shops.html" aria-current="page">Browse Shops</a>
+    <button type="button" class="wm-nav-link-btn" id="openMyOrdersBtn">My Orders</button>
+    <a href="shop-manager.html">My Shop &amp; Products</a>
+    <a href="index.html" class="wm-portal-back">← Lost &amp; Found</a>
+    <a class="btn btn-outline btn-sm" id="shopsLoginLink" href="login.html?next=shops.html">Login</a>
+  </nav>
+</header>
+
+<main class="section-shell wm-mkt-page">
+  <section class="wm-mkt-hero">
+    <div class="wm-mkt-hero-copy">
+      <span class="section-kicker">COD · Easypaisa · JazzCash · Direct Bazaar</span>
+      <h1>Local Shops &amp; Easy Online Checkout</h1>
+      <p>Order directly from verified shops in Shorkot and across Pakistan with <strong>Cash on Delivery (COD)</strong> or online payment, complete doorstep address tracking, and Rs. 0 platform commission. Free delivery on orders Rs. 3,000+.</p>
+      <div class="wm-mkt-hero-actions">
+        <a class="btn" href="#mktProductsSection" id="jumpToProductsBtn">Start Shopping</a>
+        <a class="btn btn-outline" href="shop-manager.html">Open My Free Shop</a>
+      </div>
+    </div>
+    <div class="wm-mkt-hero-stats" aria-label="Marketplace stats">
+      <div><strong id="mktShopCount">0</strong><span>Verified Shops</span></div>
+      <div><strong id="mktProdCount">0</strong><span>Live Products</span></div>
+      <div><strong>COD + Online</strong><span>Easy Checkout</span></div>
+    </div>
+  </section>
+
+  <section class="wm-mkt-controls" aria-label="Filter shops and products">
+    <div class="wm-mkt-tabs" role="tablist">
+      <button type="button" class="wm-mkt-tab is-active" data-view="shops" aria-pressed="true">Shops Directory</button>
+      <button type="button" class="wm-mkt-tab" data-view="products" aria-pressed="false">All Products</button>
+    </div>
+    <form class="wm-mkt-filter-bar" id="mktFilterForm">
+      <input type="search" id="mktSearchInput" placeholder="Search shop name, product, phone, clothes...">
+      <input type="text" id="mktCityInput" placeholder="City (e.g. Shorkot, Lahore)">
+      <select id="mktCategorySelect" aria-label="Shop category">
+        <option value="">All Categories</option>
+      </select>
+      <button type="submit" class="btn btn-sm">Filter</button>
+    </form>
+  </section>
+
+  <div id="mktAlert" class="alert" hidden></div>
+
+  <section id="mktShopsSection" aria-label="Verified Shops">
+    <div id="mktShopsGrid" class="wm-shops-grid">
+      <p class="wm-mkt-empty">Loading verified local shops...</p>
+    </div>
+  </section>
+
+  <section id="mktProductsSection" hidden aria-label="Latest Products">
+    <div id="mktProductsGrid" class="wm-products-grid">
+      <p class="wm-mkt-empty">Loading products...</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="shopDetailDialog" class="wm-shop-dialog" aria-labelledby="shopDlgTitle">
+  <div class="wm-shop-dlg-head">
+    <div>
+      <span class="wm-shop-dlg-kicker" id="shopDlgMeta">Verified Shop</span>
+      <h2 id="shopDlgTitle">Shop Name</h2>
+    </div>
+    <button type="button" class="loc-dir-close" id="shopDlgClose" aria-label="Close shop details">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div id="shopDlgBody" class="wm-shop-dlg-body"></div>
+</dialog>
+
+<dialog id="checkoutDialog" class="wm-shop-dialog wm-checkout-dialog" aria-labelledby="chkTitle">
+  <div class="wm-shop-dlg-head">
+    <div>
+      <span class="wm-shop-dlg-kicker" id="chkKicker">Secure Checkout</span>
+      <h2 id="chkTitle">Complete Your Order</h2>
+    </div>
+    <button type="button" class="loc-dir-close" id="chkCloseBtn" aria-label="Close checkout">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <div id="chkBody" class="wm-chk-body">
+    <div id="chkAuthBanner" class="alert alert-info" hidden>
+      Order save aur track karne ke liye <a href="login.html?next=shops.html?view=products"><strong>Login karein</strong></a> ya <a href="signup.html?next=shops.html?view=products"><strong>Create Account</strong></a> karein.
+    </div>
+    <div id="chkMsg" class="alert" hidden role="status"></div>
+
+    <form id="chkForm" class="wm-chk-grid">
+      <div class="wm-chk-main">
+        <section class="wm-chk-box">
+          <h3>1. Delivery Address</h3>
+          <div class="wm-form-2col">
+            <div class="field"><label for="chkName">Full Name *</label><input id="chkName" required minlength="2" maxlength="80" placeholder="e.g. Ali Hassan" autocomplete="name"></div>
+            <div class="field"><label for="chkPhone">Mobile Number *</label><input id="chkPhone" required inputmode="tel" placeholder="03001234567" autocomplete="tel"></div>
+            <div class="field"><label for="chkCity">City *</label><input id="chkCity" required minlength="2" maxlength="60" placeholder="e.g. Shorkot, Jhang, Lahore" autocomplete="address-level2"></div>
+            <div class="field"><label for="chkArea">Area / Tehsil / Colony</label><input id="chkArea" maxlength="100" placeholder="e.g. Cantt Road, Main Bazaar"></div>
+          </div>
+          <div class="field"><label for="chkAddress">Complete Street Address / House # *</label><input id="chkAddress" required minlength="6" maxlength="260" placeholder="House #, Street #, Mohallah..." autocomplete="street-address"></div>
+          <div class="wm-form-2col">
+            <div class="field"><label for="chkLandmark">Nearest Landmark (optional)</label><input id="chkLandmark" maxlength="140" placeholder="e.g. Near Allied Bank"></div>
+            <div class="field"><label for="chkNote">Order Note (optional)</label><input id="chkNote" maxlength="300" placeholder="Size, color, delivery time..."></div>
+          </div>
+        </section>
+
+        <section class="wm-chk-box">
+          <h3>2. Payment Method</h3>
+          <div class="wm-pay-grid" role="radiogroup" aria-label="Payment method">
+            <label class="wm-pay-card is-active">
+              <input type="radio" name="chkPayment" value="COD" checked>
+              <span class="wm-pay-copy"><strong>Cash on Delivery</strong><small>Pay cash when your parcel arrives</small></span>
+            </label>
+            <label class="wm-pay-card">
+              <input type="radio" name="chkPayment" value="ONLINE_EASYPAISA">
+              <span class="wm-pay-copy"><strong>Easypaisa</strong><small>Transfer online &amp; enter TID</small></span>
+            </label>
+            <label class="wm-pay-card">
+              <input type="radio" name="chkPayment" value="ONLINE_JAZZCASH">
+              <span class="wm-pay-copy"><strong>JazzCash</strong><small>Transfer online &amp; enter TID</small></span>
+            </label>
+            <label class="wm-pay-card">
+              <input type="radio" name="chkPayment" value="ONLINE_BANK">
+              <span class="wm-pay-copy"><strong>Bank / SadaPay</strong><small>Online transfer &amp; enter Ref</small></span>
+            </label>
+          </div>
+          <div id="chkOnlineBox" class="wm-online-pay-box" hidden>
+            <div id="chkPayAccountCard" class="wm-pay-acct-card" hidden></div>
+            <p id="chkOnlineInstr">Transfer total amount to the seller's verified account and enter your Transaction ID (TID) below. You can also send the payment screenshot on WhatsApp after placing the order.</p>
+            <div class="field">
+              <label for="chkPayRef">Transaction ID / Reference (optional now, recommended)</label>
+              <input id="chkPayRef" maxlength="60" placeholder="e.g. 48291038472">
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="wm-chk-summary">
+        <h3>Order Summary</h3>
+        <div class="wm-chk-item">
+          <div class="wm-chk-thumb" id="chkProdThumb"></div>
+          <div class="wm-chk-item-copy">
+            <strong id="chkProdTitle">Product Name</strong>
+            <small id="chkShopMeta">Shop Name · City</small>
+            <span class="wm-chk-unit" id="chkUnitPrice">Rs. 0</span>
+          </div>
+        </div>
+        <div class="wm-qty-row">
+          <span>Quantity</span>
+          <div class="wm-qty-stepper">
+            <button type="button" id="chkQtyMinus" aria-label="Decrease quantity">−</button>
+            <input type="number" id="chkQty" min="1" max="20" value="1" aria-label="Quantity">
+            <button type="button" id="chkQtyPlus" aria-label="Increase quantity">+</button>
+          </div>
+        </div>
+        <dl class="wm-chk-totals">
+          <div><dt>Subtotal</dt><dd id="chkSubtotal">Rs. 0</dd></div>
+          <div><dt>Delivery Fee</dt><dd id="chkDelivery">Rs. 150</dd></div>
+          <div class="is-grand"><dt>Total Payable</dt><dd id="chkTotal">Rs. 0</dd></div>
+        </dl>
+        <p class="wm-chk-perk" id="chkFreeShipHint">Delivery charges are set by each shop (default: Free on Rs. 3,000+).</p>
+        <button type="submit" class="btn btn-block" id="chkPlaceOrderBtn">Place Order</button>
+        <p class="wm-chk-safe">Direct seller verification · Rs. 0 platform commission</p>
+      </aside>
+    </form>
+
+    <div id="chkSuccess" class="wm-chk-success" hidden></div>
+  </div>
+</dialog>
+
+<dialog id="myOrdersDialog" class="wm-shop-dialog" aria-labelledby="myOrdersTitle">
+  <div class="wm-shop-dlg-head">
+    <div>
+      <span class="wm-shop-dlg-kicker">Order Tracking</span>
+      <h2 id="myOrdersTitle">My Orders</h2>
+    </div>
+    <button type="button" class="loc-dir-close" id="myOrdersClose" aria-label="Close my orders">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div id="myOrdersBody" class="wm-shop-dlg-body">
+    <p class="wm-mkt-empty">Loading your orders...</p>
+  </div>
+</dialog>
+
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="shops.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila Shops</span></a><p>Independent local bazaar portal — COD, Easypaisa, JazzCash, Bank &amp; WhatsApp checkout.</p></div>
+    <div class="footer-col"><h4>Shops Portal</h4><a href="shops.html">Browse Local Shops</a><a href="shops.html?view=products">Buy Products</a><a href="shop-manager.html">My Shop &amp; Products</a></div>
+    <div class="footer-col"><h4>Other Portals</h4><a href="index.html">← Wapas Mila Lost &amp; Found</a><a href="partners.html">Partners Portal ↗</a></div>
+    <div class="footer-col"><h4>Contact</h4><p>Salman Ghani (<a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a>)<br>Shorkot, Punjab, Pakistan</p></div>
+  </div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Shops</span><span>Standalone Local Bazaar Portal</span></div>
+</footer>
+
+<script src="site.js?v=8" defer></script>
+<script type="module" src="shops.js?v=6"></script>
+<script type="module" src="pwa.js"></script>
+</body>
+</html>

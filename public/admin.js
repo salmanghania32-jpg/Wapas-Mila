@@ -646,7 +646,9 @@ async function refreshAll() {
     extras.loadReturned ? safe(extras.loadReturned()) : Promise.resolve(),
     extras.loadEmails ? safe(extras.loadEmails()) : Promise.resolve(),
     extras.loadWarnings ? safe(extras.loadWarnings()) : Promise.resolve(),
-    extras.loadPayments ? safe(extras.loadPayments()) : Promise.resolve()
+    extras.loadPayments ? safe(extras.loadPayments()) : Promise.resolve(),
+    extras.loadShops ? safe(extras.loadShops()) : Promise.resolve(),
+    extras.loadPartners ? safe(extras.loadPartners()) : Promise.resolve()
   ]);
 }
 

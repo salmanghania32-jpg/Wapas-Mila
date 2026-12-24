@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Join Wapas Mila as a Reseller, Safe Handover Point, or City Partner. Share local shop products, onboard verified shops, and earn via SadaPay.">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=56">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15803D">
+<title>Reseller &amp; Partner Hub — Wapas Mila</title>
+</head>
+<body data-page="partners" class="wm-portal-body">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav wm-portal-nav">
+  <a class="brand" href="partners.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Partners</span></a>
+  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
+  <nav id="navLinks" class="nav-links" aria-label="Partners portal navigation">
+    <a href="#reseller">Reseller Hub</a>
+    <a href="#apply">Apply as Partner</a>
+    <a href="#approvedPartnersHeading">Directory</a>
+    <a href="index.html" class="wm-portal-back">← Lost &amp; Found</a>
+    <a class="btn btn-outline btn-sm" href="login.html?next=partners.html">Login</a>
+  </nav>
+</header>
+
+<main class="section-shell wm-mkt-page">
+  <section class="wm-mkt-hero">
+    <div class="wm-mkt-hero-copy">
+      <span class="section-kicker">Grow &amp; Earn Together</span>
+      <h1>Reseller &amp; Partner Program</h1>
+      <p>Help local shops go online and earn honest community income with zero investment. Get your unique referral code, share products on WhatsApp, or represent your city as a Safe Handover &amp; City Partner.</p>
+      <div class="wm-mkt-hero-actions">
+        <a class="btn" href="#reseller">Activate Reseller Code</a>
+        <a class="btn btn-outline" href="#apply">Apply as Partner</a>
+      </div>
+    </div>
+    <div class="wm-mkt-hero-stats" aria-label="Partner earnings overview">
+      <div><strong>Rs. 150</strong><span>Per Pro Shop Referral</span></div>
+      <div><strong>20–30%</strong><span>City Partner Share</span></div>
+      <div><strong>Rs. 500</strong><span>Min. Payout</span></div>
+    </div>
+  </section>
+
+  <section class="wm-partner-tiers" aria-label="Programs">
+    <article class="feature-card">
+      <span class="section-kicker">01 · Reseller</span>
+      <h3>Share &amp; Earn From Home</h3>
+      <p>Ideal for students and WhatsApp sellers. Share shop products with your own margin or refer shopkeepers to Verified Pro (Rs. 500/mo) and earn Rs. 150 per confirmed upgrade.</p>
+    </article>
+    <article class="feature-card">
+      <span class="section-kicker">02 · Safe Handover Point</span>
+      <h3>Trusted Local Drop Spot</h3>
+      <p>Turn your shop or counter into an official daytime handover spot for lost items. Get a verified badge, free shop visibility, and steady neighborhood foot traffic.</p>
+    </article>
+    <article class="feature-card">
+      <span class="section-kicker">03 · City Partner</span>
+      <h3>Lead Your City</h3>
+      <p>Onboard and verify local businesses in your city (Shorkot, Jhang, Lahore, etc.) and receive 20%–30% recurring share from paid shop plans &amp; featured ads.</p>
+    </article>
+  </section>
+
+  <div id="partnerAuthNotice" class="alert alert-info" hidden>
+    <a href="login.html?next=partners.html"><strong>Login karein</strong></a> ya <a href="signup.html?next=partners.html"><strong>Create Account</strong></a> karein apna Reseller Code ya Partner Application start karne ke liye — wahi Lost &amp; Found wala verified account yahan bhi chalega.
+  </div>
+  <div id="partnerMsg" class="alert" hidden></div>
+
+  <div class="wm-partner-grid">
+    <section class="card wm-partner-card" id="reseller">
+      <span class="section-kicker">Reseller Hub</span>
+      <h2>Your Referral Code &amp; Earnings</h2>
+      <div id="resellerActiveBox" class="wm-reseller-active" hidden>
+        <div class="wm-ref-code-row">
+          <div>
+            <small>Your Unique Referral Code</small>
+            <strong id="myRefCodeText">WM-XXXX</strong>
+          </div>
+          <button type="button" class="btn btn-sm" id="copyRefCodeBtn">Copy Code</button>
+          <button type="button" class="btn btn-outline btn-sm" id="copyRefLinkBtn">Copy Shop Link</button>
+        </div>
+        <div class="wm-ref-stats">
+          <div><strong id="refShopsCount">0</strong><span>Referred Shops</span></div>
+          <div><strong id="refApprovedBal">Rs. 0</strong><span>Approved Balance</span></div>
+          <div><strong id="refPaidTotal">Rs. 0</strong><span>Total Paid</span></div>
+        </div>
+        <div id="refListWrap" class="wm-ref-list"></div>
+      </div>
+
+      <form id="resellerForm" class="wm-partner-form">
+        <div class="field">
+          <label for="resellerCity">Your City</label>
+          <input id="resellerCity" required maxlength="60" placeholder="e.g. Shorkot">
+        </div>
+        <div class="field">
+          <label for="resellerPayout">SadaPay / Easypaisa Number (for payouts)</label>
+          <input id="resellerPayout" required inputmode="tel" placeholder="03001234567">
+        </div>
+        <button type="submit" class="btn" id="resellerSubmitBtn">Activate Reseller Account</button>
+        <p class="hint">Self-referrals are automatically blocked. Commissions are credited only after Admin confirms SadaPay payment.</p>
+      </form>
+    </section>
+
+    <section class="card wm-partner-card" id="apply">
+      <span class="section-kicker">Official Partnership</span>
+      <h2>Apply as Handover / City Partner</h2>
+      <div id="partnerStatusBox" class="wm-partner-status-box" hidden></div>
+      <form id="partnerForm" class="wm-partner-form">
+        <div class="field">
+          <label for="partRole">Partner Role</label>
+          <select id="partRole">
+            <option value="SAFE_HANDOVER">Safe Handover Point (Local Shop)</option>
+            <option value="CITY_PARTNER">City Partner / Area Agent</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="partName">Full Name</label>
+          <input id="partName" required maxlength="80" placeholder="Your full name">
+        </div>
+        <div class="field">
+          <label for="partShopName">Shop / Office Name (optional)</label>
+          <input id="partShopName" maxlength="80" placeholder="e.g. Al-Madina Mobiles">
+        </div>
+        <div class="wm-form-2col">
+          <div class="field">
+            <label for="partCity">City</label>
+            <input id="partCity" required maxlength="60" placeholder="Shorkot">
+          </div>
+          <div class="field">
+            <label for="partArea">Area / Bazaar</label>
+            <input id="partArea" maxlength="100" placeholder="Main Bazaar">
+          </div>
+        </div>
+        <div class="field">
+          <label for="partWhatsapp">WhatsApp Number</label>
+          <input id="partWhatsapp" required inputmode="tel" placeholder="03001234567">
+        </div>
+        <div class="field">
+          <label for="partMessage">Short Note</label>
+          <textarea id="partMessage" rows="3" maxlength="600" placeholder="Tell us how many local shops you can reach or your shop timings..."></textarea>
+        </div>
+        <button type="submit" class="btn" id="partnerSubmitBtn">Submit Partner Application</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="wm-partners-dir" aria-labelledby="approvedPartnersHeading">
+    <h2 id="approvedPartnersHeading">Approved Safe Handover Points &amp; City Partners</h2>
+    <div id="approvedPartnersGrid" class="wm-partners-grid">
+      <p class="wm-mkt-empty">Loading verified partners...</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="partners.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila Partners</span></a><p>Independent Reseller, Safe Handover Point &amp; City Partner portal.</p></div>
+    <div class="footer-col"><h4>Partners Portal</h4><a href="#reseller">Reseller Code &amp; Earnings</a><a href="#apply">Partner Application</a><a href="#approvedPartnersHeading">Approved Directory</a></div>
+    <div class="footer-col"><h4>Other Portals</h4><a href="index.html">← Wapas Mila Lost &amp; Found</a><a href="shops.html">Local Shops Portal ↗</a></div>
+    <div class="footer-col"><h4>Contact</h4><p>Salman Ghani (<a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a>)<br>Shorkot, Punjab, Pakistan</p></div>
+  </div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Partners</span><span>Standalone Reseller &amp; Partner Portal</span></div>
+</footer>
+
+<script src="site.js?v=8" defer></script>
+<script type="module" src="partners.js?v=2"></script>
+<script type="module" src="pwa.js"></script>
+</body>
+</html>

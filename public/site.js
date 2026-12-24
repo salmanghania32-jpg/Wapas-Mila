@@ -220,15 +220,82 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
     return "portal";
   }
 
+  const SIDE_TAB_KEY = "wm_home_sidebar_tab";
+  const sideTabs = Array.from(sidebar.querySelectorAll("[data-side-tab]"));
+  const sidePanels = Array.from(sidebar.querySelectorAll("[data-side-panel]"));
+
+  function setSideTab(tabId, { persist = true, focus = false } = {}) {
+    if (!sideTabs.length || !sidePanels.length) return;
+    const valid = sideTabs.some(btn => btn.dataset.sideTab === tabId) ? tabId : sideTabs[0].dataset.sideTab;
+    sideTabs.forEach(btn => {
+      const active = btn.dataset.sideTab === valid;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+      btn.tabIndex = active ? 0 : -1;
+      if (active && focus) btn.focus();
+    });
+    sidePanels.forEach(panel => {
+      const active = panel.dataset.sidePanel === valid;
+      panel.classList.toggle("is-active", active);
+      panel.hidden = !active;
+    });
+    if (persist) {
+      try { localStorage.setItem(SIDE_TAB_KEY, valid); } catch { /* ignore */ }
+    }
+  }
+
+  if (sideTabs.length && sidePanels.length) {
+    let savedTab = "lf";
+    try {
+      const stored = localStorage.getItem(SIDE_TAB_KEY);
+      if (stored && sideTabs.some(btn => btn.dataset.sideTab === stored)) savedTab = stored;
+    } catch { /* ignore */ }
+    setSideTab(savedTab, { persist: false });
+
+    const tabList = sidebar.querySelector(".wm-side-tabs");
+    tabList?.addEventListener("click", event => {
+      const btn = event.target.closest("[data-side-tab]");
+      if (!btn) return;
+      event.stopPropagation();
+      setSideTab(btn.dataset.sideTab, { persist: true });
+    });
+    tabList?.addEventListener("keydown", event => {
+      const idx = sideTabs.findIndex(btn => btn === document.activeElement);
+      if (idx === -1) return;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        event.preventDefault();
+        setSideTab(sideTabs[(idx + 1) % sideTabs.length].dataset.sideTab, { persist: true, focus: true });
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setSideTab(sideTabs[(idx - 1 + sideTabs.length) % sideTabs.length].dataset.sideTab, { persist: true, focus: true });
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        setSideTab(sideTabs[0].dataset.sideTab, { persist: true, focus: true });
+      } else if (event.key === "End") {
+        event.preventDefault();
+        setSideTab(sideTabs[sideTabs.length - 1].dataset.sideTab, { persist: true, focus: true });
+      }
+    });
+  }
+
+  function revealTabForLink(link) {
+    const panel = link?.closest?.("[data-side-panel]");
+    if (panel?.dataset.sidePanel) setSideTab(panel.dataset.sidePanel, { persist: false });
+  }
+
   function syncSidebarActive(view, explicitLink = null) {
     const activeView = (!mobileMq.matches && view === "portal") ? "home" : view;
     sidebar.querySelectorAll(".home-side-link.active").forEach(a => a.classList.remove("active"));
     if (explicitLink && (mobileMq.matches || !explicitLink.classList.contains("mobile-only-side-link"))) {
       explicitLink.classList.add("active");
+      revealTabForLink(explicitLink);
       return;
     }
     const matching = sidebar.querySelector(`[data-mobile-nav="${activeView}"]`);
-    if (matching) matching.classList.add("active");
+    if (matching) {
+      matching.classList.add("active");
+      revealTabForLink(matching);
+    }
   }
 
   function setMobileHomeView(view, { scroll = true, updateHash = false, explicitLink = null } = {}) {

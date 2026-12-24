@@ -14,7 +14,7 @@
   const crestFallback = document.getElementById("wmIntroCrestFallback");
   const replayBtns = document.querySelectorAll("[data-replay-welcome]");
 
-  const AUTO_MS = 2000;
+  const AUTO_MS = 2300;
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
   let rafId = 0;
   let autoTimer = 0;

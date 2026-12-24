@@ -3,6 +3,10 @@
 
 const DEFAULT_CATEGORIES = [
   "Suggested Changes",
+  "Lost & Found",
+  "Buy & Shop / Checkout",
+  "Shops & Sellers",
+  "Partners & Resellers",
   "Website Experience",
   "New Feature Idea",
   "Design & Ease of Use",
@@ -79,7 +83,7 @@ export function mountCommunityBoard({
     }),
     el("p", {
       class: "wm-comm-lead",
-      text: "How is Wapas Mila working for you? Every signed-in member can share honest feedback, suggest improvements or new features, and view replies from the Wapas Mila Admin team."
+      text: "Share honest feedback about Lost & Found, Buy & Shop (orders, COD & online payment), Local Online Shops, or Resellers & Partners — and read official replies from the Wapas Mila Admin team."
     }),
     el("p", {
       class: "wm-comm-privacy",
@@ -139,7 +143,7 @@ export function mountCommunityBoard({
     minlength: "5",
     maxlength: "1200",
     required: true,
-    placeholder: "Tell us how the website feels, what needs improvement, or what changes we should make next..."
+    placeholder: "Share feedback about Lost & Found, shopping/checkout, your shop, or reseller/partner features..."
   });
   const charCounter = el("span", { class: "wm-comm-counter", text: "0 / 1200" });
   msgInput.addEventListener("input", () => {

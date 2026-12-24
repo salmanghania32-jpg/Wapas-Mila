@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Manage your verified online shop on Wapas Mila Shops. Add, edit, and delete your shop profile and products with zero commission.">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=56">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15803D">
+<meta name="robots" content="noindex">
+<title>My Shop Manager — Wapas Mila Shops</title>
+</head>
+<body data-page="shop-manager" class="wm-portal-body">
+<div id="configBanner" class="config-banner" hidden></div>
+<header class="nav wm-portal-nav">
+  <a class="brand" href="shops.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Shop Manager</span></a>
+  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
+  <nav id="navLinks" class="nav-links" aria-label="Shops portal navigation">
+    <a href="shops.html">Browse Shops</a>
+    <a href="shop-manager.html" aria-current="page">My Shop &amp; Products</a>
+    <a href="index.html" class="wm-portal-back">← Lost &amp; Found</a>
+    <a class="btn btn-outline btn-sm" href="login.html?next=shop-manager.html" id="smLoginBtn">Login</a>
+  </nav>
+</header>
+
+<main class="section-shell wm-mkt-page">
+  <section class="wm-mkt-hero wm-sm-hero">
+    <div class="wm-mkt-hero-copy">
+      <span class="section-kicker">Dedicated Seller Portal</span>
+      <h1>My Shop &amp; Online Store Manager</h1>
+      <p>Yahan se aap apni shop aur tamam products add, edit ya delete kar sakte hain — bilkul alag portal, direct WhatsApp orders aur zero commission.</p>
+    </div>
+    <div class="wm-mkt-hero-actions">
+      <a class="btn btn-outline" href="shops.html">← Browse Shops</a>
+      <button class="btn" type="button" id="smNewShopBtn">+ New Shop</button>
+    </div>
+  </section>
+
+  <div id="smAuthNotice" class="alert alert-info" hidden>
+    Apni shop aur products manage karne ke liye <a href="login.html?next=shop-manager.html"><strong>Login karein</strong></a> ya <a href="signup.html?next=shop-manager.html"><strong>Create Account</strong></a> karein (wahi Lost &amp; Found wala verified account yahan bhi chalega).
+  </div>
+  <div id="smMsg" class="alert" hidden role="status"></div>
+
+  <div id="smWorkspace" hidden>
+    <div class="wm-sm-tabs" id="smShopSelector" aria-label="Your shops"></div>
+
+    <div class="wm-sm-layout">
+      <section class="card wm-sm-card">
+        <div class="wm-sm-card-head">
+          <div>
+            <h2 id="smShopFormTitle">Create Your Free Online Shop</h2>
+            <p class="hint" id="smShopStatusLine">Fill details below. New shops appear publicly on Shops Portal once approved by Admin.</p>
+          </div>
+          <div class="wm-sm-actions">
+            <a class="btn btn-outline btn-sm" id="smViewLiveBtn" href="shops.html" target="_blank" rel="noopener noreferrer" hidden>Open Live Store</a>
+            <button class="btn btn-danger btn-sm" id="smDeleteShopBtn" type="button" hidden>Delete Shop</button>
+          </div>
+        </div>
+
+        <form id="smShopForm" class="wm-partner-form">
+          <div class="wm-form-2col">
+            <div class="field"><label for="smShopName">Shop Name *</label><input id="smShopName" required minlength="2" maxlength="80" placeholder="e.g. Al-Madina Mobiles"></div>
+            <div class="field"><label for="smShopCategory">Category *</label>
+              <select id="smShopCategory" required>
+                <option value="Mobile & Electronics">Mobile &amp; Electronics</option>
+                <option value="Clothing & Fashion">Clothing &amp; Fashion</option>
+                <option value="Grocery & General">Grocery &amp; General</option>
+                <option value="Food & Bakery">Food &amp; Bakery</option>
+                <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
+                <option value="Bikes & Auto">Bikes &amp; Auto</option>
+                <option value="Books & Stationery">Books &amp; Stationery</option>
+                <option value="Home & Hardware">Home &amp; Hardware</option>
+                <option value="Beauty & Salon">Beauty &amp; Salon</option>
+                <option value="Agriculture & Livestock">Agriculture &amp; Livestock</option>
+                <option value="Services & Repair">Services &amp; Repair</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="field"><label for="smShopCity">City *</label><input id="smShopCity" required minlength="2" maxlength="60" placeholder="e.g. Shorkot"></div>
+            <div class="field"><label for="smShopArea">Area / Bazaar</label><input id="smShopArea" maxlength="100" placeholder="e.g. Main Bazaar, Cantt Road"></div>
+            <div class="field"><label for="smShopWhatsapp">WhatsApp Number *</label><input id="smShopWhatsapp" required inputmode="tel" placeholder="03001234567"></div>
+            <div class="field"><label for="smShopTiming">Shop Timing</label><input id="smShopTiming" maxlength="80" placeholder="9:00 AM – 9:00 PM"></div>
+          </div>
+          <div class="field">
+            <label for="smShopDesc">Short Description</label>
+            <textarea id="smShopDesc" rows="2" maxlength="600" placeholder="What do you sell? Delivery or pickup info..."></textarea>
+          </div>
+          <div class="wm-form-2col">
+            <div class="field" id="smShopRefWrap">
+              <label for="smShopReferral">Reseller Referral Code (optional)</label>
+              <input id="smShopReferral" maxlength="20" placeholder="e.g. WM-AB12CD">
+            </div>
+            <div class="field wm-sm-check-wrap">
+              <label class="wm-sm-check"><input type="checkbox" id="smShopHandover"> <span>Register as Safe Handover Point</span></label>
+            </div>
+          </div>
+          <div class="wm-sm-settings-box">
+            <div class="wm-sm-settings-head">
+              <h3>Delivery Charges &amp; Online Payment Accounts</h3>
+              <small>Buyers see your exact delivery fee and selected payment account number at checkout. Leave any account empty to hide it.</small>
+            </div>
+            <div class="wm-form-2col">
+              <div class="field"><label for="smShopDeliveryFee">Delivery Charge (PKR)</label><input id="smShopDeliveryFee" type="number" min="0" max="20000" value="150" placeholder="0 = Free delivery"></div>
+              <div class="field"><label for="smShopFreeDeliveryMin">Free Delivery Above (PKR)</label><input id="smShopFreeDeliveryMin" type="number" min="0" max="1000000" value="3000" placeholder="0 = No auto-free limit"></div>
+              <div class="field"><label for="smShopEasypaisaNum">Easypaisa Number</label><input id="smShopEasypaisaNum" inputmode="tel" maxlength="30" placeholder="03001234567"></div>
+              <div class="field"><label for="smShopEasypaisaTitle">Easypaisa Account Name</label><input id="smShopEasypaisaTitle" maxlength="80" placeholder="e.g. Muhammad Ali"></div>
+              <div class="field"><label for="smShopJazzcashNum">JazzCash Number</label><input id="smShopJazzcashNum" inputmode="tel" maxlength="30" placeholder="03011234567"></div>
+              <div class="field"><label for="smShopJazzcashTitle">JazzCash Account Name</label><input id="smShopJazzcashTitle" maxlength="80" placeholder="e.g. Muhammad Ali"></div>
+              <div class="field"><label for="smShopBankName">Bank / SadaPay / NayaPay Name</label><input id="smShopBankName" maxlength="80" placeholder="e.g. Meezan Bank / SadaPay"></div>
+              <div class="field"><label for="smShopBankTitle">Bank Account Title</label><input id="smShopBankTitle" maxlength="80" placeholder="Account holder full name"></div>
+            </div>
+            <div class="field"><label for="smShopBankNumber">Bank Account # / IBAN</label><input id="smShopBankNumber" maxlength="60" placeholder="e.g. PK00MEZN0001234567890123"></div>
+          </div>
+          <div class="wm-sm-photo-box">
+            <div class="wm-sm-photo-head">
+              <div>
+                <strong>Shop Cover Photo</strong>
+                <small id="smShopCoverStatus">Optional JPG, PNG or WebP (auto-compressed).</small>
+              </div>
+              <div class="wm-sm-actions">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer">
+                  <span>Upload Cover</span>
+                  <input id="smShopCoverInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                </label>
+                <button class="btn btn-outline btn-sm" type="button" id="smShopCoverRemoveBtn" hidden>Remove</button>
+              </div>
+            </div>
+            <img id="smShopCoverPreview" class="wm-sm-img-preview" alt="Shop cover preview" hidden>
+          </div>
+          <div class="wm-sm-actions">
+            <button class="btn" type="submit" id="smShopSaveBtn">Create Shop</button>
+            <button class="btn btn-outline" type="button" id="smShopCopyLinkBtn" hidden>Copy Store Link</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card wm-sm-card" id="smProductsCard" hidden>
+        <div class="wm-sm-card-head">
+          <div>
+            <h2 id="smProdSectionTitle">Shop Products</h2>
+            <p class="hint" id="smProdCountLabel">Add, edit, or delete products in your store.</p>
+          </div>
+          <button class="btn btn-sm" type="button" id="smAddProdToggleBtn">+ Add Product</button>
+        </div>
+
+        <form id="smProdForm" class="wm-sm-prod-form" hidden>
+          <h3 id="smProdFormHeading">Add New Product</h3>
+          <input type="hidden" id="smProdEditId">
+          <div class="wm-form-2col">
+            <div class="field"><label for="smProdTitle">Product Name *</label><input id="smProdTitle" required minlength="2" maxlength="100" placeholder="e.g. Samsung A15 Back Cover"></div>
+            <div class="field"><label for="smProdCategory">Category</label>
+              <select id="smProdCategory">
+                <option value="Mobile & Electronics">Mobile &amp; Electronics</option>
+                <option value="Clothing & Fashion">Clothing &amp; Fashion</option>
+                <option value="Grocery & General">Grocery &amp; General</option>
+                <option value="Food & Bakery">Food &amp; Bakery</option>
+                <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
+                <option value="Bikes & Auto">Bikes &amp; Auto</option>
+                <option value="Books & Stationery">Books &amp; Stationery</option>
+                <option value="Home & Hardware">Home &amp; Hardware</option>
+                <option value="Beauty & Salon">Beauty &amp; Salon</option>
+                <option value="Agriculture & Livestock">Agriculture &amp; Livestock</option>
+                <option value="Services & Repair">Services &amp; Repair</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="field"><label for="smProdPrice">Price (PKR) *</label><input id="smProdPrice" type="number" min="1" max="100000000" required placeholder="e.g. 1250"></div>
+            <div class="field"><label for="smProdOrigPrice">Old Price (optional)</label><input id="smProdOrigPrice" type="number" min="0" max="100000000" placeholder="e.g. 1600"></div>
+            <div class="field"><label for="smProdStock">Availability</label>
+              <select id="smProdStock">
+                <option value="IN_STOCK">In Stock</option>
+                <option value="OUT_OF_STOCK">Out of Stock</option>
+              </select>
+            </div>
+            <div class="field"><label for="smProdBonus">Reseller Bonus (PKR, optional)</label><input id="smProdBonus" type="number" min="0" max="50000" placeholder="e.g. 100"></div>
+          </div>
+          <div class="field">
+            <label for="smProdDesc">Details (optional)</label>
+            <textarea id="smProdDesc" rows="2" maxlength="500" placeholder="Size, color, warranty, delivery charges..."></textarea>
+          </div>
+          <div class="wm-sm-photo-box">
+            <div class="wm-sm-photo-head">
+              <div>
+                <strong>Product Photo</strong>
+                <small id="smProdImgStatus">Optional JPG, PNG or WebP (auto-compressed).</small>
+              </div>
+              <div class="wm-sm-actions">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer">
+                  <span>Upload Photo</span>
+                  <input id="smProdImgInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                </label>
+                <button class="btn btn-outline btn-sm" type="button" id="smProdImgRemoveBtn" hidden>Remove</button>
+              </div>
+            </div>
+            <img id="smProdImgPreview" class="wm-sm-img-preview" alt="Product preview" hidden>
+          </div>
+          <div class="wm-sm-actions">
+            <button class="btn btn-sm" type="submit" id="smProdSaveBtn">Save Product</button>
+            <button class="btn btn-outline btn-sm" type="button" id="smProdCancelBtn">Cancel</button>
+          </div>
+        </form>
+
+        <div id="smProdGrid" class="wm-products-grid"></div>
+      </section>
+
+      <section class="card wm-sm-card" id="smOrdersSection" hidden>
+        <div class="wm-sm-card-head">
+          <div>
+            <h2 id="smOrdersSectionTitle">Customer Orders</h2>
+            <p class="hint" id="smOrdersCountLabel">Cash on Delivery and online orders placed for this shop.</p>
+          </div>
+          <button class="btn btn-outline btn-sm" type="button" id="smOrdersRefreshBtn">Refresh Orders</button>
+        </div>
+        <div id="smOrdersList" class="wm-orders-list"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<dialog id="smConfirmDialog" class="wm-shop-dialog" style="max-width:420px;padding:22px">
+  <h2 id="smConfirmTitle" style="margin:0 0 8px;font-size:1.15rem">Confirm Action</h2>
+  <p id="smConfirmText" style="margin:0 0 18px;color:var(--mute)"></p>
+  <div class="wm-sm-actions" style="justify-content:flex-end">
+    <button type="button" class="btn btn-outline btn-sm" id="smConfirmCancel">Cancel</button>
+    <button type="button" class="btn btn-danger btn-sm" id="smConfirmOk">Delete</button>
+  </div>
+</dialog>
+
+<footer class="site-footer">
+  <div class="footer-main section-shell">
+    <div class="footer-about"><a class="brand footer-brand" href="shops.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila Shops</span></a><p>Independent local bazaar portal — zero commission, direct WhatsApp orders.</p></div>
+    <div class="footer-col"><h4>Shops Portal</h4><a href="shops.html">Browse Local Shops</a><a href="shop-manager.html">My Shop &amp; Products</a></div>
+    <div class="footer-col"><h4>Main Site</h4><a href="index.html">← Wapas Mila Lost &amp; Found</a><a href="partners.html">Partners Portal ↗</a></div>
+    <div class="footer-col"><h4>Contact</h4><p>Salman Ghani (<a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a>)<br>Shorkot, Punjab, Pakistan</p></div>
+  </div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Shops</span><span>Standalone Local Bazaar Portal</span></div>
+</footer>
+
+<script src="site.js?v=8" defer></script>
+<script type="module" src="shop-manager.js?v=3"></script>
+<script type="module" src="pwa.js"></script>
+</body>
+</html>

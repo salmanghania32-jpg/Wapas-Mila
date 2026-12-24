@@ -1182,9 +1182,207 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     renderPayments();
   }
 
+  // ---------- Local Shops & Stores Management ----------
+  let shopsCache = [];
+  let shopsFiltersWired = false;
+
+  function renderAdminShops() {
+    const list = $("#adminShopsList");
+    const stats = $("#adminShopsStats");
+    const badge = $("#shopsTabBadge");
+    if (!list) return;
+    const pending = shopsCache.filter(s => s.status === "PENDING_ADMIN").length;
+    const approved = shopsCache.filter(s => s.status === "APPROVED").length;
+    const pro = shopsCache.filter(s => s.planTier === "PRO").length;
+    if (badge) { badge.hidden = !pending; badge.textContent = String(pending); }
+    if (stats) {
+      stats.replaceChildren(
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(shopsCache.length)), h("span", {}, "Total Shops")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(pending)), h("span", {}, "Pending Review")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(approved)), h("span", {}, "Live Approved")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(pro)), h("span", {}, "Pro Stores"))
+      );
+    }
+    const statusFilter = $("#adminShopsStatusFilter")?.value || "";
+    const q = ($("#adminShopsSearchInput")?.value || "").trim().toLowerCase();
+    const filtered = shopsCache.filter(s => {
+      if (statusFilter && s.status !== statusFilter) return false;
+      if (q) {
+        const hay = `${s.name} ${s.ownerName} ${s.ownerEmail} ${s.city} ${s.area} ${s.whatsapp}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!filtered.length) {
+      list.replaceChildren(h("p", { class: "empty" }, "No shops match the current filter."));
+      return;
+    }
+    list.replaceChildren(...filtered.map(shop => {
+      const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note / reason", value: shop.adminNote || "" });
+      const act = async (action, label) => {
+        try {
+          await api(`/admin/shops/${encodeURIComponent(shop.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+          toast(`${label}: ${shop.name}`);
+          await loadShops();
+        } catch (e) { toast(e.message, true); }
+      };
+      const cls = shop.status === "APPROVED" ? "badge-approved" : shop.status === "REJECTED" ? "badge-rejected" : "badge-pending";
+      return h("article", { class: "card admin-contact-card" },
+        h("div", { class: "admin-contact-top" },
+          h("div", {},
+            h("strong", {}, shop.name),
+            h("p", { class: "hint" }, `${shop.category} · ${shop.city}${shop.area ? `, ${shop.area}` : ""} · WhatsApp: ${shop.whatsapp} · ${shop.productCount || 0} products`)
+          ),
+          h("div", { class: "admin-contact-badges" },
+            shop.planTier === "PRO" ? h("span", { class: "badge badge-approved" }, "PRO") : h("span", { class: "badge" }, "FREE"),
+            shop.featured ? h("span", { class: "badge badge-approved" }, "FEATURED") : null,
+            h("span", { class: `badge ${cls}` }, shop.status)
+          )
+        ),
+        h("p", { class: "hint" }, `Owner: ${shop.ownerName || "Member"} (${shop.ownerEmail || ""})${shop.referralCodeUsed ? ` · Ref: ${shop.referralCodeUsed}` : ""}${shop.isHandoverPoint ? " · Safe Handover Point" : ""}`),
+        shop.description ? h("p", { style: "margin:6px 0;font-size:.9rem" }, shop.description) : null,
+        noteInput,
+        h("div", { class: "admin-contact-actions", style: "margin-top:10px;display:flex;flex-wrap:wrap;gap:8px" },
+          shop.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve", "Approved") }, "Approve") : null,
+          shop.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Rejected") }, "Reject") : null,
+          shop.planTier !== "PRO"
+            ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("pro", "Upgraded to PRO") }, "Mark Pro")
+            : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("free", "Set to FREE") }, "Set Free"),
+          !shop.featured
+            ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("feature", "Featured") }, "Feature")
+            : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("unfeature", "Unfeatured") }, "Unfeature"),
+          h("button", {
+            class: "btn btn-danger btn-sm",
+            type: "button",
+            onclick: async () => {
+              const ok = confirmAction
+                ? await confirmAction({ title: "Delete Shop", text: `Delete "${shop.name}" and all its products permanently?`, okText: "Delete", danger: true })
+                : false;
+              if (ok) act("delete", "Deleted");
+            }
+          }, "Delete")
+        )
+      );
+    }));
+  }
+
+  async function loadShops() {
+    if (!shopsFiltersWired) {
+      shopsFiltersWired = true;
+      $("#adminShopsStatusFilter")?.addEventListener("change", renderAdminShops);
+      $("#adminShopsSearchInput")?.addEventListener("input", renderAdminShops);
+      $("#shopsReloadBtn")?.addEventListener("click", async () => {
+        try { await loadShops(); toast("Shops refreshed."); } catch (e) { toast(e.message, true); }
+      });
+    }
+    const data = await api("/admin/shops");
+    shopsCache = Array.isArray(data.shops) ? data.shops : [];
+    renderAdminShops();
+  }
+
+  // ---------- Resellers, Partners & Payouts Management ----------
+  let partnersWired = false;
+  async function loadPartners() {
+    if (!partnersWired) {
+      partnersWired = true;
+      $("#partnersReloadBtn")?.addEventListener("click", async () => {
+        try { await loadPartners(); toast("Partners refreshed."); } catch (e) { toast(e.message, true); }
+      });
+    }
+    const data = await api("/admin/partners");
+    const partners = Array.isArray(data.partners) ? data.partners : [];
+    const resellers = Array.isArray(data.resellers) ? data.resellers : [];
+    const commissions = Array.isArray(data.commissions) ? data.commissions : [];
+    const pendingApps = partners.filter(p => p.status === "PENDING_ADMIN").length;
+    const unpaidComms = commissions.filter(c => c.status !== "PAID").length;
+
+    const badge = $("#partnersTabBadge");
+    if (badge) { const total = pendingApps + unpaidComms; badge.hidden = !total; badge.textContent = String(total); }
+    const stats = $("#adminPartnersStats");
+    if (stats) {
+      stats.replaceChildren(
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(partners.length)), h("span", {}, "Partner Apps")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(pendingApps)), h("span", {}, "Pending Apps")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(resellers.length)), h("span", {}, "Resellers")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(unpaidComms)), h("span", {}, "Unpaid Bonuses"))
+      );
+    }
+
+    const pList = $("#adminPartnersList");
+    if (pList) {
+      pList.replaceChildren(...(partners.length ? partners.map(p => {
+        const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note", value: p.adminNote || "" });
+        const act = async action => {
+          try {
+            await api(`/admin/partners/${encodeURIComponent(p.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+            toast(`Partner ${action}d.`);
+            await loadPartners();
+          } catch (e) { toast(e.message, true); }
+        };
+        const cls = p.status === "APPROVED" ? "badge-approved" : p.status === "REJECTED" ? "badge-rejected" : "badge-pending";
+        return h("article", { class: "card admin-contact-card" },
+          h("div", { class: "admin-contact-top" },
+            h("div", {},
+              h("strong", {}, `${p.shopName || p.name} (${p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover"})`),
+              h("p", { class: "hint" }, `${p.name} · ${p.area ? `${p.area}, ` : ""}${p.city} · WhatsApp: ${p.whatsapp}`)
+            ),
+            h("span", { class: `badge ${cls}` }, p.status)
+          ),
+          p.message ? h("p", { style: "margin:6px 0;font-size:.9rem" }, p.message) : null,
+          noteInput,
+          h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
+            p.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve") : null,
+            p.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject") }, "Reject") : null,
+            h("button", { class: "btn btn-danger btn-sm", type: "button", onclick: () => act("delete") }, "Delete")
+          )
+        );
+      }) : [h("p", { class: "empty" }, "No partner applications yet.")]));
+    }
+
+    const cList = $("#adminCommissionsList");
+    if (cList) {
+      cList.replaceChildren(...(commissions.length ? commissions.map(c => {
+        const markPaid = async () => {
+          try {
+            await api(`/admin/commissions/${encodeURIComponent(c.id)}/mark-paid`, "POST", {});
+            toast("Commission marked as PAID.");
+            await loadPartners();
+          } catch (e) { toast(e.message, true); }
+        };
+        return h("article", { class: "card admin-contact-card" },
+          h("div", { class: "admin-contact-top" },
+            h("div", {},
+              h("strong", {}, `Rs. ${c.amount} — ${c.description || c.kind}`),
+              h("p", { class: "hint" }, `Code: ${c.resellerCode} · Reseller: ${c.resellerName || c.resellerUid} · Payout: ${c.payoutNumber || "—"}`)
+            ),
+            h("span", { class: `badge ${c.status === "PAID" ? "badge-approved" : "badge-pending"}` }, c.status)
+          ),
+          c.status !== "PAID" ? h("div", { style: "margin-top:8px" },
+            h("button", { class: "btn btn-sm", type: "button", onclick: markPaid }, "Mark Paid (SadaPay Sent)")
+          ) : null
+        );
+      }) : [h("p", { class: "empty" }, "No referral commissions yet.")]));
+    }
+
+    const rList = $("#adminResellersList");
+    if (rList) {
+      rList.replaceChildren(...(resellers.length ? resellers.map(r =>
+        h("article", { class: "card admin-contact-card" },
+          h("div", { class: "admin-contact-top" },
+            h("div", {},
+              h("strong", {}, `${r.name || "Member"} · ${r.code}`),
+              h("p", { class: "hint" }, `${r.city} · Payout: ${r.payoutNumber} · ${r.email || ""}`)
+            ),
+            h("span", { class: "badge badge-approved" }, "ACTIVE")
+          )
+        )
+      ) : [h("p", { class: "empty" }, "No registered resellers yet.")]));
+    }
+  }
+
   const loadAll = () => Promise.all([
-    loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages(), loadCommunityMessages(), loadPayments()
+    loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages(), loadCommunityMessages(), loadPayments(), loadShops(), loadPartners()
   ].map(p => p.catch(e => toast(e.message, true))));
-  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages, loadCommunityMessages, loadPayments };
+  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages, loadCommunityMessages, loadPayments, loadShops, loadPartners };
 }
 

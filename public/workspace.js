@@ -1256,6 +1256,7 @@ function setPill(id, count) {
 
 function route() {
   const key = (location.hash || "#dashboard").slice(1);
+  if (key === "shop") { location.replace("shop-manager.html"); return; }
   show(SECTIONS[key] ? key : "dashboard");
 }
 

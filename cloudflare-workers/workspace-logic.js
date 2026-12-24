@@ -863,6 +863,10 @@ export function analyzeLostFoundQuery(rawQuery, requestedType = "") {
 
 export const COMMUNITY_CATEGORIES = Object.freeze([
   "Suggested Changes",
+  "Lost & Found",
+  "Buy & Shop / Checkout",
+  "Shops & Sellers",
+  "Partners & Resellers",
   "Website Experience",
   "New Feature Idea",
   "Design & Ease of Use",

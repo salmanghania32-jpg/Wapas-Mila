@@ -1,6 +1,6 @@
 // Lightweight instant daily welcome photo initializer (runs in <head> before paint).
 (function () {
-  var STORAGE_KEY = "wm_daily_welcome_v1";
+  var STORAGE_KEY = "wm_daily_welcome_v2";
   var FALLBACK_WELCOME_PHOTOS = [
     {
       src: "assets/welcome/scene-1.webp",
@@ -8,8 +8,28 @@
       fallbackSrc: "assets/welcome/scene-1.webp",
       fallbackSrc640: "assets/welcome/scene-1-640.webp",
       alt: "Two smiling community members in a sunlit Lahore park returning a leather satchel and keys",
-      title: "Every item has a way home",
-      subtitle: "Trusted community returns across Pakistan",
+      title: "Find, Buy & Grow Together",
+      subtitle: "Lost & Found returns, COD local shopping & verified partner stores",
+      source: "local-fallback"
+    },
+    {
+      src: "assets/welcome/scene-buy-shop.jpg",
+      src640: "assets/welcome/scene-buy-shop.jpg",
+      fallbackSrc: "assets/welcome/scene-buy-shop.jpg",
+      fallbackSrc640: "assets/welcome/scene-buy-shop.jpg",
+      alt: "A smiling Pakistani customer receiving a Cash on Delivery parcel and green shopping bag from a local shopkeeper",
+      title: "Shop Local with Cash on Delivery",
+      subtitle: "Order from verified shops with COD, Easypaisa, JazzCash & bank transfer",
+      source: "local-fallback"
+    },
+    {
+      src: "assets/welcome/scene-shops-partners.jpg",
+      src640: "assets/welcome/scene-shops-partners.jpg",
+      fallbackSrc: "assets/welcome/scene-shops-partners.jpg",
+      fallbackSrc640: "assets/welcome/scene-shops-partners.jpg",
+      alt: "A proud Pakistani shopkeeper inside a bright boutique store confirming an online order on a smartphone",
+      title: "Grow Your Shop & Partner Network",
+      subtitle: "Free online store, reseller earnings & direct customer orders",
       source: "local-fallback"
     },
     {
@@ -29,7 +49,7 @@
       fallbackSrc640: "assets/welcome/scene-3-640.webp",
       alt: "A smiling student in a sunny Islamabad campus courtyard returning a forgotten backpack and notebook",
       title: "Campus & neighbourhood trust",
-      subtitle: "Students and neighbours helping each other out",
+      subtitle: "Students, buyers and local shops helping each other daily",
       source: "local-fallback"
     },
     {
@@ -39,7 +59,7 @@
       fallbackSrc640: "assets/welcome/scene-4-640.webp",
       alt: "A helpful cafe owner in Karachi presenting a safely kept wallet and keys across a wooden counter",
       title: "Honest hands everywhere",
-      subtitle: "Local cafes and shops helping return lost essentials",
+      subtitle: "Local cafes and partner shops serving as trusted community hubs",
       source: "local-fallback"
     },
     {
@@ -49,7 +69,7 @@
       fallbackSrc640: "assets/welcome/scene-5-640.webp",
       alt: "A joyful homeowner at a sunlit doorway receiving back a lost set of house keys with a green tag",
       title: "Back where it belongs",
-      subtitle: "Small acts of honesty that brighten someone's day",
+      subtitle: "Lost & Found returns, trusted shopping & community growth",
       source: "local-fallback"
     }
   ];

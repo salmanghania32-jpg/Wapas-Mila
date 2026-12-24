@@ -1410,3 +1410,154 @@ button.ws-first-step:hover{transform:translateY(-1px);border-color:#15803D}
   body.has-wm-install-bar .ws-main{padding-bottom:164px}
 }
 
+/* ---------- v25: My Shop & Online Store Manager ---------- */
+.ws-shop-tabs{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-bottom:14px;
+}
+.ws-shop-tab-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 14px;
+  border-radius:11px;
+  border:1px solid #C6DDCB;
+  background:#FFFFFF;
+  color:var(--deep);
+  font-weight:700;
+  font-size:.88rem;
+  cursor:pointer;
+}
+.ws-shop-tab-btn.is-active{
+  background:#15803D;
+  border-color:#15803D;
+  color:#FFFFFF;
+}
+.ws-shop-tab-btn small{
+  font-weight:600;
+  opacity:.82;
+}
+.ws-shop-layout{
+  grid-template-columns:1fr;
+  gap:16px;
+}
+.ws-shop-check-wrap{
+  justify-content:center;
+}
+.ws-shop-check{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:.88rem;
+  font-weight:600;
+  color:var(--deep);
+  cursor:pointer;
+  padding-top:18px;
+}
+.ws-shop-check input{
+  width:18px;
+  height:18px;
+  accent-color:#15803D;
+}
+.ws-shop-img-preview{
+  margin-top:10px;
+  width:100%;
+  max-width:280px;
+  max-height:170px;
+  object-fit:cover;
+  border-radius:12px;
+  border:1px solid #C6DDCB;
+  background:#F4FAF6;
+}
+.ws-prod-form{
+  margin:14px 0 18px;
+  padding:16px;
+  border-radius:14px;
+  border:1px solid #CFE3D5;
+  background:#F4FAF6;
+}
+.ws-prod-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(230px, 1fr));
+  gap:14px;
+  margin-top:12px;
+}
+.ws-prod-card{
+  display:flex;
+  flex-direction:column;
+  border-radius:14px;
+  border:1px solid #C6DDCB;
+  background:#FFFFFF;
+  overflow:hidden;
+}
+.ws-prod-thumb{
+  height:142px;
+  background:linear-gradient(135deg, #ECF7F0 0%, #D9EEE1 100%);
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+}
+.ws-prod-thumb img{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  display:block;
+}
+.ws-prod-ph{
+  font-family:var(--serif);
+  font-size:1.5rem;
+  font-weight:800;
+  color:#15803D;
+}
+.ws-prod-body{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  padding:12px;
+  flex:1;
+}
+.ws-prod-meta{
+  font-size:.74rem;
+  font-weight:700;
+  color:#166534;
+  text-transform:uppercase;
+  letter-spacing:.03em;
+}
+.ws-prod-body strong{
+  font-size:.98rem;
+  color:var(--deep);
+  line-height:1.28;
+}
+.ws-prod-price{
+  font-size:1rem;
+  font-weight:800;
+  color:#124428;
+}
+.ws-prod-price s{
+  margin-left:6px;
+  font-size:.82rem;
+  font-weight:500;
+  color:#64748B;
+}
+.ws-prod-desc{
+  font-size:.82rem;
+  color:var(--mute);
+  line-height:1.4;
+}
+.ws-prod-actions{
+  margin-top:auto;
+  padding-top:10px;
+  display:flex;
+  gap:8px;
+}
+.ws-prod-actions .wbtn{
+  flex:1;
+  justify-content:center;
+}
+@media (max-width:640px){
+  .ws-shop-check{padding-top:4px}
+}
+
+
