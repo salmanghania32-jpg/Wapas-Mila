@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=56">
+<link rel="stylesheet" href="style.css?v=59">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -221,6 +221,99 @@
         </div>
         <div id="smOrdersList" class="wm-orders-list"></div>
       </section>
+
+      <section class="card wm-sm-card" id="smDealsSection" hidden>
+        <div class="wm-sm-card-head">
+          <div>
+            <h2>Promote Today’s Deal &amp; Weekly Sale</h2>
+            <p class="hint">Pay Admin to pin your discounted product at the <strong>top of Buy &amp; Shop</strong> for 24 hours or 7 days. Every deal is checked before going live to stop fake discounts.</p>
+          </div>
+          <button class="btn btn-outline btn-sm" type="button" id="smDealsRefreshBtn">Refresh Deals</button>
+        </div>
+
+        <div class="wm-admin-pay-box">
+          <div>
+            <small>Send Promotion Fee to Admin</small>
+            <strong id="smDealPayAccount">SadaPay · 0301 7088369 — Salman Ghani</strong>
+          </div>
+          <button class="btn btn-outline btn-sm" type="button" id="smCopySadaPayBtn">Copy Number</button>
+        </div>
+
+        <form id="smDealForm" class="wm-partner-form">
+          <div class="wm-deal-plan-grid" role="radiogroup" aria-label="Deal duration package">
+            <label class="wm-deal-plan-card is-active" data-deal-plan="DEAL_24H">
+              <input type="radio" name="smDealPlan" value="DEAL_24H" checked>
+              <div>
+                <strong>Today’s Deal (24 Hours)</strong>
+                <small>Rs. 300 · Pinned first for 24 hours</small>
+              </div>
+            </label>
+            <label class="wm-deal-plan-card" data-deal-plan="DEAL_7D">
+              <input type="radio" name="smDealPlan" value="DEAL_7D">
+              <div>
+                <strong>Weekly Flash Sale (7 Days)</strong>
+                <small>Rs. 1,500 · Featured for 7 full days</small>
+              </div>
+            </label>
+          </div>
+
+          <div class="wm-form-2col">
+            <div class="field">
+              <label for="smDealProduct">Select Product to Promote *</label>
+              <select id="smDealProduct" required>
+                <option value="">— Add a product first —</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="smDealPrice">Discounted Sale Price (PKR) *</label>
+              <input id="smDealPrice" type="number" min="1" max="100000000" required placeholder="e.g. 999">
+              <small id="smDealDiscountHint" class="hint">Discount must be between 5% and 90% below original price.</small>
+            </div>
+            <div class="field">
+              <label for="smDealHeadline">Short Deal Headline (optional)</label>
+              <input id="smDealHeadline" maxlength="90" placeholder="e.g. Limited stock weekend sale">
+            </div>
+            <div class="field">
+              <label for="smDealPayMethod">Payment Method Used *</label>
+              <select id="smDealPayMethod" required>
+                <option value="SADAPAY">SadaPay</option>
+                <option value="EASYPAISA">Easypaisa</option>
+                <option value="JAZZCASH">JazzCash</option>
+                <option value="BANK">Bank Transfer</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="smDealTid">Transaction ID / Reference Number (TID) *</label>
+            <input id="smDealTid" required minlength="5" maxlength="60" placeholder="e.g. 1234567890 (each TID can only be used once)">
+          </div>
+
+          <div class="wm-sm-photo-box">
+            <div class="wm-sm-photo-head">
+              <div>
+                <strong>Payment Screenshot Proof (Recommended)</strong>
+                <small id="smDealProofStatus">JPG, PNG or WebP — reviewed privately by Admin only.</small>
+              </div>
+              <div class="wm-sm-actions">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer">
+                  <span>Upload Proof</span>
+                  <input id="smDealProofInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                </label>
+                <button class="btn btn-outline btn-sm" type="button" id="smDealProofRemoveBtn" hidden>Remove</button>
+              </div>
+            </div>
+            <img id="smDealProofPreview" class="wm-sm-img-preview" alt="Payment proof preview" hidden>
+          </div>
+
+          <div class="wm-sm-actions">
+            <button class="btn" type="submit" id="smDealSubmitBtn">Submit Deal for Admin Approval</button>
+          </div>
+          <p class="hint">Your shop must be approved before promoting a deal. Duplicate Transaction IDs are automatically blocked.</p>
+        </form>
+
+        <div id="smDealsList" class="wm-sm-deals-list"></div>
+      </section>
     </div>
   </div>
 </main>
@@ -245,7 +338,7 @@
 </footer>
 
 <script src="site.js?v=8" defer></script>
-<script type="module" src="shop-manager.js?v=3"></script>
+<script type="module" src="shop-manager.js?v=4"></script>
 <script type="module" src="pwa.js"></script>
 </body>
 </html>

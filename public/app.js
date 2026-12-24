@@ -135,6 +135,7 @@ function updateHomeAuthViews(user, profile, isAdm) {
     if (contactForm) contactForm.hidden = true;
     const myMsgsWrap = $("#myContactMessagesWrap");
     if (myMsgsWrap) { myMsgsWrap.hidden = true; myMsgsWrap.replaceChildren(); }
+    syncHomeHubLauncher(null, null, false);
     updateWhatsAppWidget(null, null);
     return;
   }
@@ -251,6 +252,40 @@ function updateHomeAuthViews(user, profile, isAdm) {
 
   renderMemberCardInto(memberHero);
   renderMemberCardInto(mobileMember);
+  syncHomeHubLauncher(user, profile, isAdm);
+}
+
+function syncHomeHubLauncher(user, profile, isAdm) {
+  const launcher = $("#heroHubActions");
+  const note = $("#heroHubNote");
+  const isUnlocked = Boolean(user && (isAdm || (profile && profile.status === "APPROVED" && user.emailVerified)));
+  if (launcher) {
+    launcher.classList.toggle("is-unlocked", isUnlocked);
+    launcher.classList.toggle("is-locked", !isUnlocked);
+    launcher.querySelectorAll(".wm-hub-cta").forEach(cta => {
+      const nextText = isUnlocked ? cta.dataset.ctaOpen : cta.dataset.ctaLocked;
+      if (nextText) cta.textContent = nextText;
+    });
+  }
+  if (note) {
+    if (!user) {
+      note.textContent = "Tap any card above to Login, Create Account, and unlock all features.";
+    } else if (isUnlocked) {
+      note.textContent = "Unlocked — tap any card above to open its portal menu.";
+    } else if (!profile) {
+      note.textContent = "Complete your profile details to unlock all portals.";
+    } else if (profile.status === "APPROVED" && !user.emailVerified) {
+      note.textContent = "Verify your email address to unlock all portals.";
+    } else if (profile.status === "PENDING") {
+      note.textContent = "Your account is pending Admin approval. Tap any card to check status.";
+    } else {
+      note.textContent = "Tap any card above to review your account status.";
+    }
+  }
+  if (isUnlocked) {
+    const gate = $("#authGateDialog");
+    if (gate && gate.open && typeof gate.close === "function") gate.close();
+  }
 }
 
 async function fetchProfileSafe(uid) {
@@ -889,6 +924,102 @@ async function initHome() {
   initDailyHeroShowcase();
   initScrollReveal();
   initLocationVpnGuard({ requireLocation: false }).catch(() => {});
+
+  const HUB_MAP = {
+    lf: { dialogId: "lostFoundHubDialog", title: "Lost, Found & Theft Hub", next: "lost-found.html" },
+    buy: { dialogId: "buyersHubDialog", title: "Buy & Shop Online", next: "shops.html?view=products" },
+    shops: { dialogId: "shopsHubDialog", title: "Shops & Partners Hub", next: "shops.html" }
+  };
+
+  const openModalDialog = dialog => {
+    if (!dialog) return;
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+  };
+
+  const closeModalDialog = dialog => {
+    if (!dialog) return;
+    if (typeof dialog.close === "function") {
+      if (dialog.open) dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+    }
+  };
+
+  const openAuthGateForHub = hub => {
+    const gate = $("#authGateDialog");
+    if (!gate) {
+      location.href = `login.html?next=${encodeURIComponent(hub?.next || "lost-found.html")}`;
+      return;
+    }
+    const titleEl = $("#authGateTitle");
+    const subEl = $("#authGateSub");
+    const msgEl = $("#authGateMsg");
+    const loginLink = $("#authGateLoginLink");
+    const signupLink = $("#authGateSignupLink");
+    if (titleEl) titleEl.textContent = `Sign in to open ${hub?.title || "this section"}`;
+    if (subEl) subEl.textContent = "Login or create a free verified Wapas Mila account to access all features.";
+    if (msgEl) { msgEl.hidden = true; msgEl.textContent = ""; }
+    if (loginLink) loginLink.href = `login.html?next=${encodeURIComponent(hub?.next || "lost-found.html")}`;
+    if (signupLink) signupLink.href = "signup.html";
+    openModalDialog(gate);
+  };
+
+  document.querySelectorAll(".wm-hub-dialog").forEach(dialog => {
+    if (dialog.dataset.hubBound) return;
+    dialog.dataset.hubBound = "1";
+    dialog.querySelectorAll("[data-hub-close]").forEach(btn => {
+      btn.addEventListener("click", () => closeModalDialog(dialog));
+    });
+    dialog.addEventListener("click", event => {
+      if (event.target === dialog) closeModalDialog(dialog);
+    });
+  });
+
+  $("#authGateGoogleBtn")?.addEventListener("click", () => {
+    googleLogin($("#authGateMsg") || $("#msg"), $("#authGateGoogleBtn"));
+  });
+
+  document.querySelectorAll("[data-hub-open]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const key = btn.dataset.hubOpen;
+      const hub = HUB_MAP[key];
+      if (!hub) return;
+      const targetDialog = document.getElementById(hub.dialogId);
+      const user = currentAuthUser ?? (initialAuthResolved ? null : await A.withTimeout(authReady, 2500, null));
+      if (!user) {
+        openAuthGateForHub(hub);
+        return;
+      }
+      let profile = currentAuthProfile;
+      if (!profile) {
+        const res = await fetchProfileSafe(user.uid);
+        if (res.error && !currentIsAdmin) {
+          notice($("#msg"), A.friendlyError(res.error), "error");
+          return;
+        }
+        profile = res.profile;
+      }
+      const isAdm = currentIsAdmin || await isAdminAccount(user, profile);
+      if (isAdm || (profile && profile.status === "APPROVED" && user.emailVerified)) {
+        syncHomeHubLauncher(user, profile, isAdm);
+        openModalDialog(targetDialog);
+        return;
+      }
+      if (!profile) { location.href = "signup.html?complete=1"; return; }
+      if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+      if (profile.status === "REJECTED" || profile.status === "BLOCKED") {
+        notice($("#msg"), profile.rejectionReason ? `${A.STATUS_MESSAGES[profile.status]} (${profile.rejectionReason})` : A.STATUS_MESSAGES[profile.status], "error");
+        return;
+      }
+      if (!user.emailVerified) { location.href = "profile.html"; return; }
+      openModalDialog(targetDialog);
+    });
+  });
+
   const box = $("#cityList");
   const recentGrid = $("#recentItemsGrid");
   const storiesGrid = $("#returnStoriesGrid");
@@ -1386,28 +1517,79 @@ async function initHome() {
     if (currentAuthUser) loadHomeContactMessages(currentAuthUser);
   });
 
-  $("#homeSearchForm")?.addEventListener("submit", async event => {
-    event.preventDefault();
-    const user = await authReady;
-    if (!user) {
-      location.href = "login.html?next=" + encodeURIComponent("lost-found.html");
-      return;
-    }
-    const profile = await A.getProfile(user.uid).catch(() => null);
-    if (!profile) { location.href = "signup.html?complete=1"; return; }
-    if (profile.status === "PENDING") { location.href = "pending.html"; return; }
-    if (!A.canAccess(user, profile)) {
-      location.href = "profile.html";
-      return;
-    }
-    const term = $("#homeSearch")?.value.trim() || "";
-    const type = $("#homeSearchType")?.value || "";
-    const params = new URLSearchParams();
-    if (term) params.set("search", term);
-    if (type) params.set("type", type);
-    const qs = params.toString();
-    location.href = "lost-found.html" + (qs ? "?" + qs : "");
-  });
+  (async function loadHomeLiveDeals() {
+    const band = $("#homeDealsBand");
+    const grid = $("#homeDealsGrid");
+    if (!band || !grid) return;
+    try {
+      const res = await A.withTimeout(fetch("/api/public/deals"), 4500, "");
+      if (!res || !res.ok) return;
+      const data = await res.json();
+      const deals = Array.isArray(data.deals) ? data.deals.slice(0, 4) : [];
+      if (!deals.length) { band.hidden = true; return; }
+      const fmtLeft = ms => {
+        const totalMin = Math.floor(Math.max(0, Number(ms) || 0) / 60000);
+        const days = Math.floor(totalMin / 1440);
+        const hrs = Math.floor((totalMin % 1440) / 60);
+        const mins = totalMin % 60;
+        if (days > 0) return `${days}d ${hrs}h left`;
+        if (hrs > 0) return `${hrs}h ${mins}m left`;
+        return `${Math.max(1, mins)}m left`;
+      };
+      grid.replaceChildren(...deals.map(deal => {
+        const card = document.createElement("a");
+        card.className = "wm-deal-card";
+        card.href = `shops.html?shop=${encodeURIComponent(deal.shopId || "")}#mktDealsSection`;
+        const thumb = document.createElement("div");
+        thumb.className = "wm-deal-thumb";
+        const safeImg = /^https?:\/\//i.test(String(deal.imageUrl || "")) || String(deal.imageUrl || "").startsWith("/")
+          ? String(deal.imageUrl) : "";
+        if (safeImg) {
+          const img = document.createElement("img");
+          img.src = safeImg;
+          img.alt = deal.productTitle || "Deal";
+          img.loading = "lazy";
+          thumb.append(img);
+        } else {
+          const ph = document.createElement("div");
+          ph.className = "wm-shop-ph-icon";
+          ph.textContent = String(deal.category || "D").slice(0, 1).toUpperCase();
+          thumb.append(ph);
+        }
+        const body = document.createElement("div");
+        body.className = "wm-deal-body";
+        const meta = document.createElement("div");
+        meta.className = "wm-deal-meta";
+        const plan = document.createElement("span");
+        plan.className = "wm-deal-plan";
+        plan.textContent = deal.planId === "DEAL_7D" ? "7-Day Sale" : "Today’s Deal";
+        const timer = document.createElement("span");
+        timer.className = "wm-deal-timer";
+        timer.textContent = fmtLeft(deal.remainingMs);
+        meta.append(plan, timer);
+        const title = document.createElement("h3");
+        title.textContent = deal.productTitle || deal.headline || "Special Deal";
+        const shop = document.createElement("p");
+        shop.className = "wm-shop-sub";
+        shop.textContent = [deal.shopName, deal.shopCity].filter(Boolean).join(" · ");
+        const priceRow = document.createElement("div");
+        priceRow.className = "wm-deal-price-row";
+        const now = document.createElement("strong");
+        now.textContent = `Rs. ${Math.round(Number(deal.dealPrice) || 0).toLocaleString()}`;
+        const old = document.createElement("span");
+        old.className = "wm-price-old";
+        old.textContent = `Rs. ${Math.round(Number(deal.originalPrice) || 0).toLocaleString()}`;
+        const off = document.createElement("span");
+        off.className = "wm-deal-off";
+        off.textContent = `${Number(deal.discountPct) || 0}% OFF`;
+        priceRow.append(now, old, off);
+        body.append(meta, title, shop, priceRow);
+        card.append(thumb, body);
+        return card;
+      }));
+      band.hidden = false;
+    } catch { band.hidden = true; }
+  })();
 }
 
 // =====================================================================

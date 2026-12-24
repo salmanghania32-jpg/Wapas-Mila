@@ -7,6 +7,9 @@ let shopsCache = [];
 let selectedShopId = "";
 let productsCache = [];
 let ordersCache = [];
+let dealsCache = [];
+let dealProofDataUrl = "";
+let sadaPayCopyNumber = "03017088369";
 let shopCoverDataUrl = "";
 let shopRemoveCover = false;
 let prodImgDataUrl = "";
@@ -180,9 +183,11 @@ function fillShopForm(shop) {
 
   $("#smProductsCard").hidden = isNew;
   if ($("#smOrdersSection")) $("#smOrdersSection").hidden = isNew;
+  if ($("#smDealsSection")) $("#smDealsSection").hidden = isNew;
   if (!isNew) {
     $("#smProdSectionTitle").textContent = `Products — ${shop.name}`;
     if ($("#smOrdersSectionTitle")) $("#smOrdersSectionTitle").textContent = `Customer Orders — ${shop.name}`;
+    renderMyDeals();
   }
 }
 
@@ -258,6 +263,7 @@ function renderShopTabs() {
 function renderProducts() {
   const grid = $("#smProdGrid");
   if (!grid) return;
+  syncDealProductOptions();
   const active = shopsCache.find(s => s.id === selectedShopId);
   const cap = active?.planTier === "PRO" ? 100 : 20;
   $("#smProdCountLabel").textContent = `${productsCache.length} / ${cap} products (${active?.planTier || "FREE"} plan)`;
@@ -398,6 +404,120 @@ async function loadOrders(shopId) {
   }
 }
 
+function formatDealRemaining(ms) {
+  const n = Math.max(0, Number(ms) || 0);
+  if (!n) return "Expired";
+  const totalMin = Math.floor(n / 60000);
+  const days = Math.floor(totalMin / 1440);
+  const hrs = Math.floor((totalMin % 1440) / 60);
+  const mins = totalMin % 60;
+  if (days > 0) return `${days}d ${hrs}h left`;
+  if (hrs > 0) return `${hrs}h ${mins}m left`;
+  return `${Math.max(1, mins)}m left`;
+}
+
+function getSelectedDealProduct() {
+  const id = $("#smDealProduct")?.value || "";
+  return productsCache.find(p => p.id === id) || null;
+}
+
+function getProductBasePrice(prod) {
+  if (!prod) return 0;
+  return Math.max(Math.round(Number(prod.originalPrice) || 0), Math.round(Number(prod.price) || 0));
+}
+
+function syncDealProductOptions() {
+  const sel = $("#smDealProduct");
+  if (!sel) return;
+  const prev = sel.value;
+  if (!productsCache.length) {
+    sel.replaceChildren(h("option", { value: "" }, "— Add a product first —"));
+    updateDealDiscountHint();
+    return;
+  }
+  sel.replaceChildren(
+    h("option", { value: "" }, "— Select a product —"),
+    ...productsCache.map(p => {
+      const base = getProductBasePrice(p);
+      return h("option", { value: p.id, selected: p.id === prev }, `${p.title} (${fmtPkr(base)})`);
+    })
+  );
+  updateDealDiscountHint();
+}
+
+function updateDealDiscountHint() {
+  const hint = $("#smDealDiscountHint");
+  if (!hint) return;
+  const prod = getSelectedDealProduct();
+  const base = getProductBasePrice(prod);
+  const sale = Math.round(Number($("#smDealPrice")?.value) || 0);
+  if (!prod) {
+    hint.textContent = "Discount must be between 5% and 90% below original price.";
+    return;
+  }
+  if (!sale) {
+    hint.textContent = `Original price: ${fmtPkr(base)}. Enter a lower sale price (5%–90% off).`;
+    return;
+  }
+  if (sale >= base || sale < 1) {
+    hint.textContent = `Sale price must be between Rs. 1 and ${fmtPkr(base - 1)}.`;
+    return;
+  }
+  const pct = Math.round(((base - sale) / base) * 100);
+  hint.textContent = `${pct}% OFF · Original ${fmtPkr(base)} → Sale ${fmtPkr(sale)}${pct < 5 || pct > 90 ? " (allowed range: 5%–90%)" : ""}`;
+}
+
+function renderMyDeals() {
+  const list = $("#smDealsList");
+  if (!list) return;
+  const shopDeals = dealsCache.filter(d => !selectedShopId || d.shopId === selectedShopId);
+  if (!shopDeals.length) {
+    list.replaceChildren(h("p", { class: "hint" }, "No promotions submitted for this shop yet."));
+    return;
+  }
+  list.replaceChildren(...shopDeals.map(deal => {
+    const statusText = deal.active
+      ? `LIVE · ${formatDealRemaining(deal.remainingMs)}`
+      : deal.status === "APPROVED"
+        ? "ENDED"
+        : deal.status === "REJECTED"
+          ? "REJECTED"
+          : deal.status === "ENDED"
+            ? "ENDED"
+            : "PENDING ADMIN";
+    const meta = [
+      deal.planId === "DEAL_7D" ? "7 Days · Rs. 1,500" : "24 Hours · Rs. 300",
+      `${fmtPkr(deal.dealPrice)} (was ${fmtPkr(deal.originalPrice)}, ${deal.discountPct}% off)`,
+      `TID: ${deal.paymentRef || "—"}`
+    ].join(" · ");
+    return h("article", { class: "wm-deal-item" },
+      h("div", {},
+        h("strong", { text: deal.productTitle || deal.headline || "Deal Promotion" }),
+        h("small", { text: meta }),
+        deal.adminNote ? h("small", { text: `Admin note: ${deal.adminNote}` }) : null
+      ),
+      h("span", { class: "wm-shop-meta-quiet", text: statusText })
+    );
+  }));
+}
+
+async function loadMyDeals() {
+  const list = $("#smDealsList");
+  if (!list) return;
+  try {
+    const data = await apiAuth("/api/my/deals");
+    dealsCache = Array.isArray(data.deals) ? data.deals : [];
+    if (data.paymentDetails?.number) sadaPayCopyNumber = String(data.paymentDetails.number);
+    if (data.paymentDetails?.displayNumber && $("#smDealPayAccount")) {
+      $("#smDealPayAccount").textContent = `${data.paymentDetails.method || "SadaPay"} · ${data.paymentDetails.displayNumber} — ${data.paymentDetails.accountName || "Salman Ghani"}`;
+    }
+    renderMyDeals();
+  } catch {
+    dealsCache = [];
+    list.replaceChildren(h("p", { class: "hint" }, "Could not load deal history right now."));
+  }
+}
+
 async function loadMyShops() {
   try {
     const data = await apiAuth("/api/my/shops");
@@ -407,7 +527,7 @@ async function loadMyShops() {
     const active = shopsCache.find(s => s.id === selectedShopId) || null;
     fillShopForm(active);
     if (active) {
-      await Promise.all([loadProducts(active.id), loadOrders(active.id)]);
+      await Promise.all([loadProducts(active.id), loadOrders(active.id), loadMyDeals()]);
     }
   } catch (err) {
     showMsg(err.message, "error");
@@ -606,6 +726,95 @@ $("#smProdForm")?.addEventListener("submit", async e => {
 
 $("#smOrdersRefreshBtn")?.addEventListener("click", () => {
   if (selectedShopId) loadOrders(selectedShopId);
+});
+
+$("#smDealsRefreshBtn")?.addEventListener("click", () => {
+  if (currentUser) loadMyDeals();
+});
+
+$("#smCopySadaPayBtn")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(sadaPayCopyNumber);
+    showMsg(`Admin SadaPay number ${sadaPayCopyNumber} copied!`);
+  } catch {
+    showMsg(`Send fee to SadaPay: ${sadaPayCopyNumber}`, "info");
+  }
+});
+
+document.querySelectorAll(".wm-deal-plan-card input[name='smDealPlan']").forEach(radio => {
+  radio.addEventListener("change", () => {
+    document.querySelectorAll(".wm-deal-plan-card").forEach(card => {
+      card.classList.toggle("is-active", card.getAttribute("data-deal-plan") === radio.value && radio.checked);
+    });
+  });
+});
+
+$("#smDealProduct")?.addEventListener("change", updateDealDiscountHint);
+$("#smDealPrice")?.addEventListener("input", updateDealDiscountHint);
+
+$("#smDealProofInput")?.addEventListener("change", async e => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    dealProofDataUrl = await compressImage(file, 1100, 0.8);
+    $("#smDealProofPreview").src = dealProofDataUrl;
+    $("#smDealProofPreview").hidden = false;
+    $("#smDealProofRemoveBtn").hidden = false;
+    $("#smDealProofStatus").textContent = "Proof ready to upload privately on submit.";
+  } catch (err) { showMsg(err.message, "error"); }
+});
+
+$("#smDealProofRemoveBtn")?.addEventListener("click", () => {
+  dealProofDataUrl = "";
+  $("#smDealProofInput").value = "";
+  $("#smDealProofPreview").hidden = true;
+  $("#smDealProofPreview").removeAttribute("src");
+  $("#smDealProofRemoveBtn").hidden = true;
+  $("#smDealProofStatus").textContent = "JPG, PNG or WebP — reviewed privately by Admin only.";
+});
+
+$("#smDealForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!selectedShopId) return;
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  if (shop && shop.status !== "APPROVED") {
+    showMsg("Your shop must be approved by Admin before submitting a paid deal.", "error");
+    return;
+  }
+  const productId = $("#smDealProduct").value;
+  if (!productId) { showMsg("Please add and select a product first.", "error"); return; }
+  const planRadio = document.querySelector("input[name='smDealPlan']:checked");
+  const planId = planRadio ? planRadio.value : "DEAL_24H";
+  const btn = $("#smDealSubmitBtn");
+  btn.disabled = true;
+  try {
+    await apiAuth("/api/deals", "POST", {
+      shopId: selectedShopId,
+      productId,
+      planId,
+      dealPrice: Math.round(Number($("#smDealPrice").value) || 0),
+      headline: $("#smDealHeadline").value.trim(),
+      paymentMethod: $("#smDealPayMethod").value,
+      paymentRef: $("#smDealTid").value.trim(),
+      ...(dealProofDataUrl ? { proofDataUrl: dealProofDataUrl } : {})
+    });
+    $("#smDealForm").reset();
+    dealProofDataUrl = "";
+    $("#smDealProofPreview").hidden = true;
+    $("#smDealProofPreview").removeAttribute("src");
+    $("#smDealProofRemoveBtn").hidden = true;
+    $("#smDealProofStatus").textContent = "JPG, PNG or WebP — reviewed privately by Admin only.";
+    document.querySelectorAll(".wm-deal-plan-card").forEach(card => {
+      card.classList.toggle("is-active", card.getAttribute("data-deal-plan") === "DEAL_24H");
+    });
+    updateDealDiscountHint();
+    await loadMyDeals();
+    showMsg("Deal submitted! It will appear at the top of Buy & Shop once Admin approves your payment.");
+  } catch (err) {
+    showMsg(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 onAuthStateChanged(auth, user => {

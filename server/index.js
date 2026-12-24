@@ -222,7 +222,7 @@ app.disable("x-powered-by");
 const defaultJsonParser = express.json({ limit: "300kb" });
 const paymentUploadJsonParser = express.json({ limit: "4mb" });
 app.use((req, res, next) => {
-  const isPaymentUpload = req.method === "POST" && req.path === "/api/payments/verify-and-submit";
+  const isPaymentUpload = req.method === "POST" && (req.path === "/api/payments/verify-and-submit" || req.path === "/api/deals");
   const isShopMediaUpload = (req.method === "POST" || req.method === "PUT")
     && /^\/api\/(shops|products)(\/|$)/.test(req.path);
   if (isPaymentUpload || isShopMediaUpload) {
@@ -6338,13 +6338,19 @@ app.get("/api/my/partner-status", requireSignedIn, async (req, res) => {
   }
 });
 
-app.post("/api/resellers/join", requireSignedIn, async (req, res) => {
+const resellerJoinLimiter = rateLimit(10, 60 * 60 * 1000, "reseller-join");
+app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
     const payoutNumber = normalizePkWhatsapp(req.body?.payoutNumber);
     const city = cleanText(req.body?.city, 2, 60) || "Shorkot";
     if (!payoutNumber) {
       return res.status(400).json({ error: "Please enter a valid Pakistani SadaPay / Easypaisa mobile number (e.g. 03001234567)." });
+    }
+    // Anti-fraud: one payout wallet per unique reseller account
+    const dupPayout = await adminDb.collection(RESELLERS_COLLECTION).where("payoutNumber", "==", payoutNumber).limit(5).get();
+    if (dupPayout.docs.some(d => d.id !== uid)) {
+      return res.status(409).json({ error: "This payout mobile number is already linked to another reseller account. Please use your own registered number." });
     }
     const ref = adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`);
     const existing = await ref.get();
@@ -6374,7 +6380,8 @@ app.post("/api/resellers/join", requireSignedIn, async (req, res) => {
   }
 });
 
-app.post("/api/partners/apply", requireSignedIn, async (req, res) => {
+const partnerApplyLimiter = rateLimit(6, 60 * 60 * 1000, "partner-apply");
+app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
     const role = req.body?.role === "CITY_PARTNER" ? "CITY_PARTNER" : "SAFE_HANDOVER";
@@ -6615,7 +6622,349 @@ function serializeOrder(id, data) {
   };
 }
 
-app.post("/api/orders", requireSignedIn, async (req, res) => {
+const createOrderLimiter = rateLimit(25, 10 * 60 * 1000, "create-order");
+const DEAL_SUBMIT_LIMITER = rateLimit(10, 15 * 60 * 1000, "submit-deal");
+const DEALS_COLLECTION = "featured_deals";
+const DEAL_PLANS = Object.freeze([
+  { id: "DEAL_24H", name: "Today's Deal (24 Hours)", shortLabel: "24 Hours", price: 300, durationHours: 24, badge: "Today's Deal" },
+  { id: "DEAL_7D", name: "Weekly Flash Sale (7 Days)", shortLabel: "7 Days", price: 1500, durationHours: 168, badge: "Weekly Sale" }
+]);
+const DEAL_PLAN_MAP = new Map(DEAL_PLANS.map(p => [p.id, p]));
+const DEAL_PAYMENT_METHODS = new Set(["SADAPAY", "EASYPAISA", "JAZZCASH", "BANK"]);
+
+function isDealCurrentlyActive(deal, nowMs = Date.now()) {
+  if (!deal || deal.status !== "APPROVED") return false;
+  const start = toMs(deal.startsAt) || 0;
+  const end = toMs(deal.expiresAt) || 0;
+  return start <= nowMs && end > nowMs;
+}
+
+async function isDuplicateTid(tidNorm, excludeDealId = "") {
+  if (!tidNorm || tidNorm.length < 5) return false;
+  try {
+    const [dealSnap, paySnap] = await Promise.all([
+      adminDb.collection(DEALS_COLLECTION).where("tidNormalized", "==", tidNorm).limit(5).get(),
+      adminDb.collection(PAYMENTS_COLLECTION).limit(200).get()
+    ]);
+    if (dealSnap.docs.some(d => d.id !== excludeDealId && d.data()?.status !== "REJECTED")) return true;
+    if (paySnap.docs.some(d => normalizeTid(d.data()?.tid) === tidNorm && d.data()?.status !== "REJECTED")) return true;
+  } catch { /* fail soft only if query unavailable */ }
+  return false;
+}
+
+function serializeDeal(id, data, includePrivate = false, nowMs = Date.now()) {
+  const startsAt = toMs(data.startsAt) || 0;
+  const expiresAt = toMs(data.expiresAt) || 0;
+  const orig = Math.max(0, Math.round(Number(data.originalPrice) || 0));
+  const sale = Math.max(0, Math.round(Number(data.dealPrice) || 0));
+  const discountPct = orig > sale && orig > 0 ? Math.round(((orig - sale) / orig) * 100) : 0;
+  const active = isDealCurrentlyActive(data, nowMs);
+  const base = {
+    id,
+    planId: String(data.planId || "DEAL_24H"),
+    planName: String(data.planName || "Today's Deal (24 Hours)"),
+    durationHours: Number(data.durationHours) || 24,
+    feeAmount: Number(data.feeAmount) || 300,
+    headline: String(data.headline || "").slice(0, 90),
+    productId: String(data.productId || ""),
+    productTitle: String(data.productTitle || ""),
+    category: String(data.category || "Other"),
+    imageUrl: data.productImageMediaId ? `/api/public/media/${encodeURIComponent(data.productImageMediaId)}` : "",
+    originalPrice: orig,
+    dealPrice: sale,
+    discountPct,
+    shopId: String(data.shopId || ""),
+    shopName: String(data.shopName || ""),
+    shopCity: String(data.shopCity || ""),
+    shopWhatsapp: String(data.shopWhatsapp || ""),
+    shopVerified: data.shopVerified === true,
+    isHandoverPoint: data.isHandoverPoint === true,
+    deliveryFee: cleanMoneySetting(data.deliveryFee, STANDARD_DELIVERY_FEE, 20000),
+    freeDeliveryMin: cleanMoneySetting(data.freeDeliveryMin, FREE_DELIVERY_THRESHOLD, 1000000),
+    shopEasypaisaNumber: String(data.shopEasypaisaNumber || ""),
+    shopEasypaisaTitle: String(data.shopEasypaisaTitle || ""),
+    shopJazzcashNumber: String(data.shopJazzcashNumber || ""),
+    shopJazzcashTitle: String(data.shopJazzcashTitle || ""),
+    shopBankName: String(data.shopBankName || ""),
+    shopBankAccountTitle: String(data.shopBankAccountTitle || ""),
+    shopBankAccountNumber: String(data.shopBankAccountNumber || ""),
+    status: String(data.status || "PENDING_ADMIN"),
+    active,
+    startsAt,
+    expiresAt,
+    remainingMs: active ? Math.max(0, expiresAt - nowMs) : 0,
+    createdAt: toMs(data.createdAt) || 0
+  };
+  if (includePrivate) {
+    return {
+      ...base,
+      ownerUid: String(data.ownerUid || ""),
+      ownerName: String(data.ownerName || ""),
+      ownerEmail: String(data.ownerEmail || ""),
+      paymentMethod: String(data.paymentMethod || "SADAPAY"),
+      paymentRef: String(data.paymentRef || ""),
+      hasProof: Boolean(data.hasProof),
+      adminNote: String(data.adminNote || ""),
+      fraudFlags: Array.isArray(data.fraudFlags) ? data.fraudFlags : []
+    };
+  }
+  return base;
+}
+
+app.get("/api/public/deals", async (req, res) => {
+  try {
+    const city = String(req.query?.city || "").trim().toLowerCase();
+    const nowMs = Date.now();
+    const snap = await adminDb.collection(DEALS_COLLECTION).limit(100).get();
+    let deals = snap.docs
+      .map(d => serializeDeal(d.id, d.data(), false, nowMs))
+      .filter(d => d.active);
+    if (city) {
+      deals = deals.filter(d => d.shopCity.toLowerCase().includes(city));
+    }
+    deals.sort((a, b) => {
+      if (a.planId !== b.planId) return a.planId === "DEAL_24H" ? -1 : 1;
+      return b.discountPct - a.discountPct || a.expiresAt - b.expiresAt;
+    });
+    res.json({ ok: true, deals, plans: DEAL_PLANS });
+  } catch (e) {
+    console.error("public deals error:", e);
+    res.json({ ok: true, deals: [], plans: DEAL_PLANS });
+  }
+});
+
+app.get("/api/my/deals", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const snap = await adminDb.collection(DEALS_COLLECTION).where("ownerUid", "==", uid).limit(60).get();
+    const nowMs = Date.now();
+    const deals = snap.docs
+      .map(d => serializeDeal(d.id, d.data(), true, nowMs))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ ok: true, deals, plans: DEAL_PLANS, paymentDetails: SADAPAY_DETAILS });
+  } catch (e) {
+    console.error("my deals error:", e);
+    res.status(500).json({ error: "Could not load your deal promotions." });
+  }
+});
+
+app.post("/api/deals", DEAL_SUBMIT_LIMITER, requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const shopId = String(req.body?.shopId || "");
+    const productId = String(req.body?.productId || "");
+    const planId = String(req.body?.planId || "DEAL_24H");
+    const plan = DEAL_PLAN_MAP.get(planId);
+    if (!postIdPattern.test(shopId) || !postIdPattern.test(productId)) {
+      return res.status(400).json({ error: "Please select a valid shop and product." });
+    }
+    if (!plan) return res.status(400).json({ error: "Please select either the 24-hour or 7-day deal package." });
+
+    const [shopSnap, prodSnap] = await Promise.all([
+      adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get(),
+      adminDb.doc(`${SHOP_PRODUCTS_COLLECTION}/${productId}`).get()
+    ]);
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shop = shopSnap.data();
+    if (shop.ownerUid !== uid) return res.status(403).json({ error: "You can only promote deals for your own shop." });
+    if (shop.status !== "APPROVED") {
+      return res.status(400).json({ error: "Your shop must be approved by Admin before submitting a paid deal." });
+    }
+    if (!prodSnap.exists || prodSnap.data().shopId !== shopId) {
+      return res.status(404).json({ error: "Selected product does not belong to this shop." });
+    }
+    const prod = prodSnap.data();
+
+    const originalPrice = Math.max(Math.round(Number(prod.originalPrice) || 0), Math.round(Number(prod.price) || 0));
+    const dealPrice = Math.round(Number(req.body?.dealPrice));
+    if (!Number.isFinite(dealPrice) || dealPrice < 1 || dealPrice >= originalPrice) {
+      return res.status(400).json({ error: `Sale price must be greater than Rs. 0 and lower than Rs. ${originalPrice.toLocaleString()}.` });
+    }
+    const discountPct = Math.round(((originalPrice - dealPrice) / originalPrice) * 100);
+    if (discountPct < 5 || discountPct > 90) {
+      return res.status(400).json({ error: "Deal discount must be between 5% and 90% to keep listings genuine for buyers." });
+    }
+
+    const headline = cleanText(req.body?.headline, 0, 90) || `${discountPct}% Off — ${String(prod.title || "").slice(0, 60)}`;
+    const paymentMethod = DEAL_PAYMENT_METHODS.has(req.body?.paymentMethod) ? req.body.paymentMethod : "SADAPAY";
+    const paymentRef = cleanText(req.body?.paymentRef, 5, 60);
+    const tidNormalized = normalizeTid(paymentRef);
+    if (!paymentRef || tidNormalized.length < 5) {
+      return res.status(400).json({ error: "Please enter a valid payment Transaction ID (TID / Reference, at least 5 characters)." });
+    }
+
+    const dup = await isDuplicateTid(tidNormalized);
+    if (dup) {
+      return res.status(409).json({ error: "This Transaction ID (TID) has already been submitted. Each payment can only be used once." });
+    }
+
+    const dealId = `deal_${randomBytes(8).toString("hex")}`;
+    const now = Timestamp.now();
+    let hasProof = false;
+    if (req.body?.proofDataUrl) {
+      const parsed = parsePaymentDataUrl(req.body.proofDataUrl);
+      if (!parsed) return res.status(400).json({ error: "Payment proof must be a JPG, PNG, or WebP screenshot." });
+      if (parsed.buffer.length > 1.8 * 1024 * 1024) {
+        return res.status(400).json({ error: "Payment screenshot is too large (max 1.8 MB)." });
+      }
+      const format = detectImageFormatFromMagic(parsed.buffer);
+      if (!format) return res.status(400).json({ error: "Invalid payment screenshot file content." });
+      await adminDb.doc(`${PAYMENT_SHOTS_COLLECTION}/${dealId}`).set({
+        uid,
+        mimeType: format.mimeType,
+        base64: parsed.base64,
+        sizeBytes: parsed.buffer.length,
+        createdAt: now
+      });
+      hasProof = true;
+    }
+
+    const fraudFlags = [];
+    if (discountPct >= 70) fraudFlags.push("HIGH_DISCOUNT");
+    if (!hasProof) fraudFlags.push("NO_SCREENSHOT");
+
+    const shopCfg = extractShopCheckoutConfig(shop);
+    const record = {
+      ownerUid: uid,
+      ownerName: String(req.authUser.displayName || shop.ownerName || "").slice(0, 100),
+      ownerEmail: String(req.authUser.email || "").slice(0, 254),
+      shopId,
+      shopName: String(shop.name || "").slice(0, 100),
+      shopCity: String(shop.city || "").slice(0, 60),
+      shopWhatsapp: String(shop.whatsapp || "").slice(0, 20),
+      shopVerified: shop.status === "APPROVED",
+      isHandoverPoint: Boolean(shop.isHandoverPoint),
+      ...shopCfg,
+      productId,
+      productTitle: String(prod.title || "").slice(0, 120),
+      category: String(prod.category || shop.category || "Other").slice(0, 60),
+      productImageMediaId: String(prod.imageMediaId || ""),
+      planId: plan.id,
+      planName: plan.name,
+      durationHours: plan.durationHours,
+      feeAmount: plan.price,
+      originalPrice,
+      dealPrice,
+      headline,
+      paymentMethod,
+      paymentRef,
+      tidNormalized,
+      hasProof,
+      fraudFlags,
+      status: "PENDING_ADMIN",
+      adminNote: "",
+      startsAt: 0,
+      expiresAt: 0,
+      createdAt: now,
+      updatedAt: now
+    };
+    await adminDb.doc(`${DEALS_COLLECTION}/${dealId}`).set(record);
+    res.status(201).json({ ok: true, deal: serializeDeal(dealId, record, true) });
+  } catch (e) {
+    console.error("create deal error:", e);
+    res.status(500).json({ error: "Could not submit your deal promotion." });
+  }
+});
+
+app.get("/api/admin/deals", requireAdmin, async (_req, res) => {
+  try {
+    const nowMs = Date.now();
+    const snap = await adminDb.collection(DEALS_COLLECTION).limit(200).get();
+    const deals = snap.docs
+      .map(d => serializeDeal(d.id, d.data(), true, nowMs))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ ok: true, deals, plans: DEAL_PLANS });
+  } catch (e) {
+    console.error("admin deals error:", e);
+    res.status(500).json({ error: "Could not load featured deals." });
+  }
+});
+
+app.get("/api/admin/deals/:dealId/proof", requireAdmin, async (req, res) => {
+  try {
+    const dealId = String(req.params.dealId || "");
+    if (!postIdPattern.test(dealId)) return res.status(400).json({ error: "Invalid deal id." });
+    const snap = await adminDb.doc(`${PAYMENT_SHOTS_COLLECTION}/${dealId}`).get();
+    if (!snap.exists) return res.status(404).json({ error: "Payment proof not found." });
+    const shot = snap.data();
+    const mime = ["image/jpeg", "image/png", "image/webp"].includes(shot.mimeType) ? shot.mimeType : "image/jpeg";
+    const buf = Buffer.from(String(shot.base64 || ""), "base64");
+    res.setHeader("Content-Type", mime);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(buf);
+  } catch (e) {
+    console.error("admin deal proof error:", e);
+    res.status(500).json({ error: "Could not load payment proof." });
+  }
+});
+
+app.post("/api/admin/deals/:dealId/:action", requireAdmin, async (req, res) => {
+  try {
+    const dealId = String(req.params.dealId || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(dealId)) return res.status(400).json({ error: "Invalid deal id." });
+    const ref = adminDb.doc(`${DEALS_COLLECTION}/${dealId}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Deal not found." });
+    const deal = snap.data();
+    const nowMs = Date.now();
+    const now = Timestamp.now();
+    const adminNote = cleanText(req.body?.note, 0, 250) || "";
+
+    if (action === "delete") {
+      if (deal.hasProof) await adminDb.doc(`${PAYMENT_SHOTS_COLLECTION}/${dealId}`).delete().catch(() => {});
+      await ref.delete();
+      await writeLog(req.admin, "DEAL_DELETED", "deal", dealId, deal.productTitle || "");
+      return res.json({ ok: true, deleted: true });
+    }
+
+    let patch = { updatedAt: now, adminNote };
+    if (action === "approve") {
+      const dup = await isDuplicateTid(deal.tidNormalized, dealId);
+      if (dup) return res.status(409).json({ error: "Blocked: This Transaction ID (TID) is already used by another approved/pending request." });
+      const durationMs = Math.max(1, Number(deal.durationHours) || 24) * 3600 * 1000;
+      patch = {
+        ...patch,
+        status: "APPROVED",
+        startsAt: Timestamp.fromMillis(nowMs),
+        expiresAt: Timestamp.fromMillis(nowMs + durationMs),
+        approvedBy: req.admin.uid
+      };
+    } else if (action === "reject") {
+      patch = { ...patch, status: "REJECTED", startsAt: 0, expiresAt: 0 };
+    } else if (action === "end") {
+      patch = { ...patch, status: "ENDED", expiresAt: Timestamp.fromMillis(nowMs) };
+    } else {
+      return res.status(400).json({ error: "Invalid deal action." });
+    }
+
+    await ref.update(patch);
+    await writeLog(req.admin, `DEAL_${action.toUpperCase()}`, "deal", dealId, `${deal.shopName}: ${deal.productTitle} (${deal.planId})`);
+
+    if (deal.ownerUid) {
+      const msgMap = {
+        approve: `Your ${deal.planName} for "${deal.productTitle}" is now LIVE at the top of Buy & Shop!`,
+        reject: `Your deal request for "${deal.productTitle}" was rejected.${adminNote ? ` Reason: ${adminNote}` : ""}`,
+        end: `Your featured deal for "${deal.productTitle}" has been ended by Admin.`
+      };
+      await adminDb.collection("notifications").add({
+        uid: deal.ownerUid,
+        type: "DEAL_STATUS",
+        title: action === "approve" ? `Deal Live: ${deal.productTitle}` : `Deal Update: ${deal.productTitle}`,
+        message: msgMap[action] || "Deal status updated.",
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    }
+    res.json({ ok: true, deal: serializeDeal(dealId, { ...deal, ...patch }, true, nowMs) });
+  } catch (e) {
+    console.error("admin deal action error:", e);
+    res.status(500).json({ error: "Could not update deal." });
+  }
+});
+
+app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
     const productId = String(req.body?.productId || "");
@@ -6634,10 +6983,19 @@ app.post("/api/orders", requireSignedIn, async (req, res) => {
     const orderNote = cleanText(req.body?.orderNote, 0, 300) || "";
     const paymentMethod = PAYMENT_METHODS.has(req.body?.paymentMethod) ? req.body.paymentMethod : "COD";
     const paymentRef = cleanText(req.body?.paymentRef, 0, 60) || "";
+    const paymentRefNorm = normalizeTid(paymentRef);
     const referralCode = normalizeReferralCode(req.body?.referralCode);
 
     if (!buyerName || !buyerPhone || !city || !address) {
       return res.status(400).json({ error: "Please enter your full name, valid Pakistani mobile number, city, and complete delivery address." });
+    }
+
+    // Anti-fraud: block reusing an already-submitted online payment TID across orders
+    if (paymentMethod !== "COD" && paymentRefNorm.length >= 5) {
+      const dupOrders = await adminDb.collection(SHOP_ORDERS_COLLECTION).where("paymentRefNorm", "==", paymentRefNorm).limit(3).get().catch(() => ({ empty: true, docs: [] }));
+      if (!dupOrders.empty && dupOrders.docs.some(d => d.data()?.status !== "CANCELLED")) {
+        return res.status(409).json({ error: "This Transaction ID (TID) has already been used on another order. Please double-check your payment receipt." });
+      }
     }
 
     const prodSnap = await adminDb.doc(`${SHOP_PRODUCTS_COLLECTION}/${productId}`).get();
@@ -6653,7 +7011,23 @@ app.post("/api/orders", requireSignedIn, async (req, res) => {
     }
     const shop = shopSnap.data();
 
-    const unitPrice = Math.max(0, Math.round(Number(prod.price) || 0));
+    // Server-verified pricing: honor active approved Today's Deal / Weekly Sale price automatically
+    let unitPrice = Math.max(0, Math.round(Number(prod.price) || 0));
+    let activeDealId = "";
+    let activeDealPlan = "";
+    try {
+      const nowMs = Date.now();
+      const dealSnap = await adminDb.collection(DEALS_COLLECTION).where("productId", "==", productId).limit(5).get();
+      const liveDeal = dealSnap.docs
+        .map(d => ({ id: d.id, data: d.data() }))
+        .find(x => isDealCurrentlyActive(x.data, nowMs) && Number(x.data.dealPrice) > 0 && Number(x.data.dealPrice) < unitPrice);
+      if (liveDeal) {
+        unitPrice = Math.round(Number(liveDeal.data.dealPrice));
+        activeDealId = liveDeal.id;
+        activeDealPlan = String(liveDeal.data.planId || "");
+      }
+    } catch { /* fall back to standard product price */ }
+
     const subtotal = unitPrice * quantity;
     const shopCfg = extractShopCheckoutConfig(shop);
     const deliveryFee = (shopCfg.deliveryFee === 0 || (shopCfg.freeDeliveryMin > 0 && subtotal >= shopCfg.freeDeliveryMin))
@@ -6670,6 +7044,9 @@ app.post("/api/orders", requireSignedIn, async (req, res) => {
       paymentMethod,
       paymentStatus: paymentMethod === "COD" ? "COD_DUE" : (paymentRef ? "VERIFYING" : "AWAITING_PAYMENT"),
       paymentRef,
+      paymentRefNorm,
+      dealId: activeDealId,
+      dealPlan: activeDealPlan,
       quantity,
       unitPrice,
       subtotal,

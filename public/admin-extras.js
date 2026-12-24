@@ -1174,12 +1174,175 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     });
   }
 
+  // ---------- Featured Deals & Sales Queue (24h / 7-Day) ----------
+  let dealsCache = [];
+  let dealsFiltersWired = false;
+  const dealProofUrls = new Map();
+
+  function formatDealTimeLeft(ms) {
+    const n = Math.max(0, Number(ms) || 0);
+    if (!n) return "Expired";
+    const totalMin = Math.floor(n / 60000);
+    const days = Math.floor(totalMin / 1440);
+    const hrs = Math.floor((totalMin % 1440) / 60);
+    const mins = totalMin % 60;
+    if (days > 0) return `${days}d ${hrs}h left`;
+    if (hrs > 0) return `${hrs}h ${mins}m left`;
+    return `${Math.max(1, mins)}m left`;
+  }
+
+  async function openDealProofDialog(deal) {
+    try {
+      let url = dealProofUrls.get(deal.id);
+      if (!url) {
+        const token = await getToken();
+        const res = await fetch(`${apiBase}/api/admin/deals/${encodeURIComponent(deal.id)}/proof`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error("Payment proof could not be loaded.");
+        const blob = await res.blob();
+        url = URL.createObjectURL(blob);
+        dealProofUrls.set(deal.id, url);
+      }
+      const dlg = h("dialog", { class: "chat-review-dialog wm-pay-preview-dlg" },
+        h("h3", { style: "margin-top:0" }, `${deal.productTitle || "Deal"} · TID ${deal.paymentRef || ""}`),
+        h("img", { src: url, alt: `Deal proof ${deal.paymentRef || ""}`, style: "max-width:100%;max-height:72vh;border-radius:12px;display:block;margin:10px auto" }),
+        h("div", { style: "display:flex;justify-content:flex-end;margin-top:12px" },
+          h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => { const d = e.target.closest("dialog"); d?.close(); d?.remove(); } }, "Close")
+        )
+      );
+      document.body.appendChild(dlg);
+      dlg.showModal();
+    } catch (e) {
+      toast(e.message || "Could not open proof.", true);
+    }
+  }
+
+  function renderAdminDeals() {
+    const list = $("#adminDealsList");
+    const stats = $("#adminDealsStats");
+    if (!list) return;
+    const pending = dealsCache.filter(d => d.status === "PENDING_ADMIN").length;
+    const live = dealsCache.filter(d => d.active).length;
+    const revenue = dealsCache
+      .filter(d => d.status === "APPROVED" || d.status === "ENDED")
+      .reduce((sum, d) => sum + (Number(d.feeAmount) || 0), 0);
+    if (stats) {
+      stats.replaceChildren(
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(pending)), h("span", {}, "Pending Review")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(live)), h("span", {}, "Live Now")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, `Rs. ${revenue.toLocaleString()}`), h("span", {}, "Deal Revenue")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, String(dealsCache.length)), h("span", {}, "Total Deals"))
+      );
+    }
+    const statusFilter = $("#adminDealsStatusFilter")?.value ?? "PENDING_ADMIN";
+    const q = String($("#adminDealsSearchInput")?.value || "").trim().toLowerCase();
+    const filtered = dealsCache.filter(d => {
+      if (statusFilter && d.status !== statusFilter) return false;
+      if (q) {
+        const hay = [d.shopName, d.productTitle, d.paymentRef, d.shopCity, d.ownerName, d.ownerEmail, d.planId].join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    if (!filtered.length) {
+      list.replaceChildren(h("p", { class: "empty" }, "No featured deal requests match this filter."));
+      return;
+    }
+    list.replaceChildren(...filtered.map(deal => {
+      const noteInput = h("input", {
+        type: "text",
+        maxlength: "250",
+        class: "wm-pay-admin-note",
+        placeholder: "Optional admin note / rejection reason...",
+        value: deal.adminNote || ""
+      });
+      const act = async (action, btn, label) => {
+        const restore = setBusy(btn, "Saving...");
+        try {
+          await api(`/deals/${encodeURIComponent(deal.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+          toast(`${label}: ${deal.productTitle}`);
+          await loadDeals();
+        } catch (e) {
+          toast(e.message, true);
+          restore();
+        }
+      };
+      const cls = deal.active
+        ? "badge-approved"
+        : deal.status === "REJECTED"
+          ? "badge-rejected"
+          : "badge-pending";
+      const statusLabel = deal.active ? `LIVE · ${formatDealTimeLeft(deal.remainingMs)}` : deal.status;
+      const flags = Array.isArray(deal.fraudFlags) ? deal.fraudFlags : [];
+      return h("article", { class: "card admin-contact-card wm-pay-admin-card" },
+        h("div", { class: "admin-contact-top" },
+          h("div", {},
+            h("strong", {}, `${deal.productTitle} — Rs. ${Number(deal.dealPrice || 0).toLocaleString()} (was Rs. ${Number(deal.originalPrice || 0).toLocaleString()}, ${deal.discountPct}% off)`),
+            h("p", { class: "hint" }, `${deal.shopName} · ${deal.shopCity || "—"} · ${deal.planId === "DEAL_7D" ? "Weekly Sale (7 Days · Rs. 1,500)" : "Today's Deal (24 Hours · Rs. 300)"}`)
+          ),
+          h("div", { class: "admin-contact-badges" },
+            ...flags.map(flag => h("span", { class: "badge badge-rejected" }, flag.replace(/_/g, " "))),
+            h("span", { class: `badge ${cls}` }, statusLabel)
+          )
+        ),
+        h("p", { class: "hint" }, `Owner: ${deal.ownerName || "Seller"} (${deal.ownerEmail || ""}) · Method: ${deal.paymentMethod || "SADAPAY"} · TID: ${deal.paymentRef || "—"} · ${when(deal.createdAt)}`),
+        deal.headline ? h("p", { style: "margin:4px 0;font-size:.9rem" }, `Headline: ${deal.headline}`) : null,
+        noteInput,
+        h("div", { class: "admin-contact-actions", style: "margin-top:10px;display:flex;flex-wrap:wrap;gap:8px" },
+          deal.hasProof ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => openDealProofDialog(deal) }, "View Proof") : null,
+          deal.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", e.currentTarget, "Deal is now LIVE") }, "Approve (Go Live)") : null,
+          deal.status === "PENDING_ADMIN" ? h("button", { class: "btn btn-warn btn-sm", type: "button", onclick: e => act("reject", e.currentTarget, "Deal rejected") }, "Reject") : null,
+          deal.active ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("end", e.currentTarget, "Deal ended") }, "End Early") : null,
+          h("button", {
+            class: "btn btn-danger btn-sm",
+            type: "button",
+            onclick: async e => {
+              const btn = e.currentTarget;
+              const ok = confirmAction
+                ? await confirmAction({ title: "Delete Deal", text: `Delete deal "${deal.productTitle}" permanently?`, okText: "Delete", danger: true })
+                : false;
+              if (ok) act("delete", btn, "Deleted");
+            }
+          }, "Delete")
+        )
+      );
+    }));
+  }
+
+  function wireDealsFilters() {
+    if (dealsFiltersWired) return;
+    dealsFiltersWired = true;
+    $("#adminDealsStatusFilter")?.addEventListener("change", renderAdminDeals);
+    $("#adminDealsSearchInput")?.addEventListener("input", renderAdminDeals);
+    $("#dealsReloadBtn")?.addEventListener("click", async () => {
+      const btn = $("#dealsReloadBtn");
+      const restore = setBusy(btn, "Refreshing...");
+      try {
+        await loadDeals();
+        toast("Deals refreshed.");
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        restore();
+      }
+    });
+  }
+
+  async function loadDeals() {
+    wireDealsFilters();
+    const data = await api("/deals");
+    dealsCache = Array.isArray(data.deals) ? data.deals : [];
+    renderAdminDeals();
+  }
+
   async function loadPayments() {
     wirePaymentsFilters();
     const data = await api("/payment-requests");
     paymentsCache = Array.isArray(data.requests) ? data.requests : [];
     updatePaymentsSummary(paymentsCache);
     renderPayments();
+    await loadDeals().catch(() => {});
   }
 
   // ---------- Local Shops & Stores Management ----------
@@ -1221,7 +1384,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note / reason", value: shop.adminNote || "" });
       const act = async (action, label) => {
         try {
-          await api(`/admin/shops/${encodeURIComponent(shop.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+          await api(`/shops/${encodeURIComponent(shop.id)}/${action}`, "POST", { note: noteInput.value.trim() });
           toast(`${label}: ${shop.name}`);
           await loadShops();
         } catch (e) { toast(e.message, true); }
@@ -1275,7 +1438,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         try { await loadShops(); toast("Shops refreshed."); } catch (e) { toast(e.message, true); }
       });
     }
-    const data = await api("/admin/shops");
+    const data = await api("/shops");
     shopsCache = Array.isArray(data.shops) ? data.shops : [];
     renderAdminShops();
   }
@@ -1289,7 +1452,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         try { await loadPartners(); toast("Partners refreshed."); } catch (e) { toast(e.message, true); }
       });
     }
-    const data = await api("/admin/partners");
+    const data = await api("/partners");
     const partners = Array.isArray(data.partners) ? data.partners : [];
     const resellers = Array.isArray(data.resellers) ? data.resellers : [];
     const commissions = Array.isArray(data.commissions) ? data.commissions : [];
@@ -1314,7 +1477,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note", value: p.adminNote || "" });
         const act = async action => {
           try {
-            await api(`/admin/partners/${encodeURIComponent(p.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+            await api(`/partners/${encodeURIComponent(p.id)}/${action}`, "POST", { note: noteInput.value.trim() });
             toast(`Partner ${action}d.`);
             await loadPartners();
           } catch (e) { toast(e.message, true); }
@@ -1344,7 +1507,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       cList.replaceChildren(...(commissions.length ? commissions.map(c => {
         const markPaid = async () => {
           try {
-            await api(`/admin/commissions/${encodeURIComponent(c.id)}/mark-paid`, "POST", {});
+            await api(`/commissions/${encodeURIComponent(c.id)}/mark-paid`, "POST", {});
             toast("Commission marked as PAID.");
             await loadPartners();
           } catch (e) { toast(e.message, true); }
@@ -1383,6 +1546,6 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
   const loadAll = () => Promise.all([
     loadReviews(), loadReturned(), loadEmails(), loadWarnings(), loadContactMessages(), loadCommunityMessages(), loadPayments(), loadShops(), loadPartners()
   ].map(p => p.catch(e => toast(e.message, true))));
-  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages, loadCommunityMessages, loadPayments, loadShops, loadPartners };
+  return { loadAll, loadReviews, loadReturned, loadEmails, loadWarnings, loadContactMessages, loadCommunityMessages, loadPayments, loadDeals, loadShops, loadPartners };
 }
 

@@ -78,6 +78,11 @@ async function loadMyPartnerStatus() {
       $("#refShopsCount").textContent = String((data.referredShops || []).length);
       $("#refApprovedBal").textContent = `Rs. ${Number(data.approvedBalance || 0).toLocaleString()}`;
       $("#refPaidTotal").textContent = `Rs. ${Number(data.paidTotal || 0).toLocaleString()}`;
+      const pitchEl = $("#refPitchText");
+      if (pitchEl) {
+        const shopUrl = `${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`;
+        pitchEl.textContent = `Assalam-o-Alaikum! Apni dukaan ko Wapas Mila Shops par bilkul FREE online karein (zero commission, direct WhatsApp orders).\nSignup par mera Referral Code zaroor lagayein: ${currentCode}\nLink: ${shopUrl}`;
+      }
       const listWrap = $("#refListWrap");
       if (listWrap) {
         const shops = Array.isArray(data.referredShops) ? data.referredShops : [];
@@ -116,6 +121,15 @@ $("#copyRefLinkBtn")?.addEventListener("click", async () => {
     await navigator.clipboard.writeText(link);
     showMsg("Referral shop link copied! Share it on WhatsApp & Facebook.", "success");
   } catch { showMsg(link, "info"); }
+});
+
+$("#copyRefPitchBtn")?.addEventListener("click", async () => {
+  const text = $("#refPitchText")?.textContent?.trim() || "";
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showMsg("WhatsApp message copied! Send it directly to local shopkeepers.", "success");
+  } catch { showMsg("Could not copy automatically. Please select and copy the text.", "info"); }
 });
 
 $("#resellerForm")?.addEventListener("submit", async e => {

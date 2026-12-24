@@ -7332,4 +7332,404 @@ html[lang="ur"] body.admin .admin-settings-arrow{
 .wm-role-opt.is-active svg{color:#FFFFFF}
 .wm-role-opt.is-active small{color:#DCFCE7}
 
+/* ================================================================
+   Hero Search Card & Wide Welcome Photo Showcase Swap
+   ================================================================ */
+.sr-only{
+  position:absolute;
+  width:1px;
+  height:1px;
+  padding:0;
+  margin:-1px;
+  overflow:hidden;
+  clip:rect(0,0,0,0);
+  white-space:nowrap;
+  border:0;
+}
+/* ================================================================
+   Clean Executive Hero & Wide Welcome Photo Showcase
+   ================================================================ */
+.home-hero-clean{
+  padding:clamp(42px,6vw,78px) 0 clamp(34px,4vw,52px);
+}
+.hero-grid-clean{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:24px;
+  max-width:1160px;
+}
+.hero-copy-clean{
+  text-align:center;
+  max-width:760px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+.hero-copy-clean .eyebrow{
+  margin-bottom:14px;
+}
+.hero-copy-clean h1{
+  font-size:clamp(2.15rem,4.6vw,3.75rem);
+  line-height:1.08;
+  letter-spacing:-.035em;
+  margin:0 0 14px;
+  text-wrap:balance;
+}
+.hero-copy-clean .hero-tagline{
+  font-size:clamp(.98rem,1.4vw,1.1rem);
+  max-width:640px;
+  margin:0 0 12px;
+}
+.hero-copy-clean .hero-description{
+  max-width:640px;
+  margin:0 auto 6px;
+  font-size:clamp(.95rem,1.25vw,1.06rem);
+  line-height:1.6;
+}
+.hero-copy-clean .hero-auth-panel{
+  width:100%;
+  max-width:540px;
+  margin-top:12px;
+}
+.hero-copy-clean .hero-member-status{
+  justify-content:center;
+}
+.wm-hub-launcher-wide{
+  width:100%;
+  max-width:1080px;
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:18px;
+  margin-top:6px;
+}
+.wm-hub-launcher-wide .wm-hub-btn{
+  padding:22px 22px 18px;
+  border-radius:18px;
+  text-align:left;
+  min-height:178px;
+}
+.wm-hub-launcher-wide .wm-hub-copy strong{
+  font-size:1.12rem;
+}
+.wm-hub-launcher-wide .wm-hub-copy small{
+  font-size:.86rem;
+  line-height:1.48;
+}
+.wm-hub-note-center{
+  text-align:center;
+  margin:-8px 0 0;
+  color:#4D6457;
+  font-size:.9rem;
+}
+.wm-hero-meta-row{
+  width:100%;
+  max-width:1080px;
+  display:grid;
+  grid-template-columns:auto 1fr;
+  gap:16px;
+  align-items:stretch;
+  margin-top:4px;
+}
+.wm-hero-meta-row .hero-live-stats{
+  margin:0;
+}
+.wm-hero-meta-row .hero-open-for{
+  margin:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+.hero-proof-center{
+  justify-content:center;
+  margin:2px 0 0;
+  gap:10px 24px;
+}
+.wm-welcome-band{
+  padding:26px 0 42px;
+  background:#F4F9F5;
+  border-top:1px solid #E4EEE7;
+  border-bottom:1px solid #E4EEE7;
+}
+.wm-welcome-wide{
+  max-width:1160px;
+  margin:0 auto;
+}
+.wm-welcome-frame{
+  aspect-ratio:21/9;
+  min-height:300px;
+  max-height:460px;
+  border-radius:20px;
+}
+.wm-welcome-wide .floating-note{
+  position:static;
+  margin:14px auto 0;
+  max-width:fit-content;
+}
+.wm-home-deals-band{
+  background:#FFFFFF;
+  border-bottom:1px solid #E6EFE9;
+}
+.wm-home-deals-band .wm-deal-card{
+  text-decoration:none;
+  color:inherit;
+}
+@media (max-width:980px){
+  .wm-hub-launcher-wide{
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:12px;
+  }
+  .wm-hub-launcher-wide .wm-hub-btn{
+    padding:16px;
+    min-height:156px;
+  }
+  .wm-hero-meta-row{
+    grid-template-columns:1fr;
+  }
+}
+@media (max-width:760px){
+  .wm-hub-launcher-wide{
+    grid-template-columns:1fr;
+  }
+  .wm-hub-launcher-wide .wm-hub-btn{
+    min-height:auto;
+  }
+  .wm-welcome-frame{
+    aspect-ratio:16/10;
+    min-height:220px;
+  }
+  .hero-proof-center{
+    justify-content:center;
+  }
+}
 
+/* ================================================================
+   Today's Deals & Weekly Sales Showcase (Buy & Shop)
+   ================================================================ */
+.wm-deals-section{
+  margin:22px 0 26px;
+  padding:22px;
+  background:#FFFFFF;
+  border:1px solid #DCE7DF;
+  border-radius:18px;
+}
+.wm-deals-head{
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+  margin-bottom:16px;
+}
+.wm-deals-head h2{
+  margin:4px 0 2px;
+  font-family:"Plus Jakarta Sans",sans-serif;
+  font-size:clamp(1.2rem,2vw,1.5rem);
+  font-weight:800;
+  color:#111D16;
+  letter-spacing:-.02em;
+}
+.wm-deals-head p{
+  margin:0;
+  font-size:.88rem;
+  color:#5A6E62;
+}
+.wm-deals-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(265px,1fr));
+  gap:16px;
+}
+.wm-deal-card{
+  display:flex;
+  flex-direction:column;
+  background:#FAFDFB;
+  border:1px solid #DCE7DF;
+  border-radius:14px;
+  overflow:hidden;
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+.wm-deal-card:hover{
+  transform:translateY(-2px);
+  border-color:#9CC8AC;
+  box-shadow:0 12px 26px rgba(17,24,20,.07);
+}
+.wm-deal-thumb{
+  aspect-ratio:4/3;
+  background:#ECF4EE;
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+.wm-deal-thumb img{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  display:block;
+}
+.wm-deal-body{
+  padding:14px;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  flex:1;
+}
+.wm-deal-meta{
+  margin:0;
+  font-size:.76rem;
+  font-weight:600;
+  color:#15803D;
+  font-variant-numeric:tabular-nums;
+}
+.wm-deal-body h3{
+  margin:0;
+  font-size:1rem;
+  font-weight:700;
+  color:#111D16;
+  line-height:1.3;
+}
+.wm-deal-headline{
+  margin:0;
+  font-size:.84rem;
+  color:#4B6053;
+}
+.wm-deal-price-row{
+  display:flex;
+  align-items:baseline;
+  gap:10px;
+  margin-top:4px;
+  font-variant-numeric:tabular-nums;
+}
+.wm-deal-price-row strong{
+  font-size:1.12rem;
+  font-weight:800;
+  color:#0F4C28;
+}
+.wm-deal-price-row .wm-price-old{
+  font-size:.86rem;
+  color:#7A8A80;
+  text-decoration:line-through;
+}
+.wm-deal-price-row .wm-deal-off{
+  font-size:.78rem;
+  font-weight:700;
+  color:#15803D;
+  margin-left:auto;
+}
+.wm-deal-actions{
+  display:flex;
+  gap:8px;
+  margin-top:auto;
+  padding-top:10px;
+}
+.wm-deal-actions .btn{flex:1;justify-content:center;white-space:nowrap}
+.wm-deal-empty-banner{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+  padding:16px 18px;
+  border-radius:12px;
+  background:#F4FAF6;
+  border:1px dashed #BDD6C5;
+}
+.wm-deal-empty-banner strong{display:block;font-size:.95rem;color:#123522;margin-bottom:2px}
+.wm-deal-empty-banner span{font-size:.84rem;color:#52685B}
+
+/* ================================================================
+   Seller Deal Promotion Form & Anti-Fraud Trust Strip
+   ================================================================ */
+.wm-admin-pay-box{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding:14px 16px;
+  border-radius:12px;
+  background:#F2F8F4;
+  border:1px solid #CFE3D5;
+  margin-bottom:16px;
+}
+.wm-admin-pay-box strong{display:block;font-size:.95rem;color:#103820;font-variant-numeric:tabular-nums}
+.wm-admin-pay-box small{font-size:.8rem;color:#4C6355}
+.wm-deal-plan-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  margin-bottom:14px;
+}
+.wm-deal-plan-card{
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  padding:14px;
+  border-radius:12px;
+  border:1px solid #D2E0D6;
+  background:#FFFFFF;
+  cursor:pointer;
+  transition:border-color .16s ease,background .16s ease;
+}
+.wm-deal-plan-card.is-active{
+  border-color:#15803D;
+  background:#F1FAF4;
+}
+.wm-deal-plan-card input{margin-top:3px;accent-color:#15803D}
+.wm-deal-plan-card strong{display:block;font-size:.92rem;color:#122419}
+.wm-deal-plan-card small{display:block;font-size:.8rem;color:#52665A;margin-top:2px;font-variant-numeric:tabular-nums}
+.wm-sm-deals-list{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  margin-top:16px;
+}
+.wm-deal-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:12px 14px;
+  border-radius:12px;
+  background:#F8FBF9;
+  border:1px solid #DCE7DF;
+}
+.wm-deal-item strong{font-size:.92rem;color:#122419}
+.wm-deal-item small{display:block;font-size:.79rem;color:#566A5E;font-variant-numeric:tabular-nums}
+.wm-fraud-strip{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  gap:16px;
+  padding:20px 22px;
+  margin:22px 0;
+  border-radius:16px;
+  background:#FFFFFF;
+  border:1px solid #DCE7DF;
+}
+.wm-fraud-item strong{
+  display:block;
+  font-size:.9rem;
+  color:#123320;
+  margin-bottom:3px;
+}
+.wm-fraud-item p{
+  margin:0;
+  font-size:.82rem;
+  line-height:1.45;
+  color:#556A5D;
+}
+.wm-reseller-script{
+  margin-top:12px;
+  padding:12px;
+  border-radius:12px;
+  background:#F4F9F5;
+  border:1px solid #D5E4DA;
+  font-size:.83rem;
+  color:#20382A;
+  white-space:pre-wrap;
+}
+@media (max-width:640px){
+  .wm-deal-plan-grid{grid-template-columns:1fr}
+  .wm-deals-section{padding:16px}
+}

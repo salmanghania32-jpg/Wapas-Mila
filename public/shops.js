@@ -200,6 +200,98 @@ async function openShopModal(shopId) {
   }
 }
 
+function formatRemaining(ms) {
+  const num = Math.max(0, Number(ms) || 0);
+  const totalMins = Math.floor(num / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  if (days >= 1) return `${days}d ${hours}h left`;
+  if (hours >= 1) return `${hours}h left`;
+  return `${Math.max(1, totalMins)}m left`;
+}
+
+function renderDealCard(deal) {
+  const imgNode = safeHref(deal.imageUrl)
+    ? h("img", { src: deal.imageUrl, alt: deal.productTitle || deal.headline, loading: "lazy", referrerpolicy: "no-referrer" })
+    : h("div", { class: "wm-shop-ph-icon" }, String(deal.category || "D").slice(0, 1).toUpperCase());
+
+  const planLabel = deal.planId === "DEAL_7D" ? "Weekly Sale" : "Today’s Deal";
+  const checkoutProd = {
+    id: deal.productId,
+    title: deal.productTitle,
+    category: deal.category,
+    price: deal.dealPrice,
+    originalPrice: deal.originalPrice,
+    imageUrl: deal.imageUrl,
+    shopId: deal.shopId,
+    shopName: deal.shopName,
+    shopCity: deal.shopCity,
+    shopWhatsapp: deal.shopWhatsapp,
+    shopDeliveryFee: deal.deliveryFee,
+    shopFreeDeliveryMin: deal.freeDeliveryMin,
+    shopEasypaisaNumber: deal.shopEasypaisaNumber,
+    shopEasypaisaTitle: deal.shopEasypaisaTitle,
+    shopJazzcashNumber: deal.shopJazzcashNumber,
+    shopJazzcashTitle: deal.shopJazzcashTitle,
+    shopBankName: deal.shopBankName,
+    shopBankAccountTitle: deal.shopBankAccountTitle,
+    shopBankAccountNumber: deal.shopBankAccountNumber
+  };
+
+  const waHref = waOrderHref(
+    deal.shopWhatsapp,
+    `Assalam-o-Alaikum ${deal.shopName}, I saw your ${planLabel} on Wapas Mila: "${deal.productTitle}" at ${fmtPkr(deal.dealPrice)} (${deal.discountPct}% off).`
+  );
+
+  return h("article", { class: "wm-deal-card" },
+    h("div", { class: "wm-deal-thumb" }, imgNode),
+    h("div", { class: "wm-deal-body" },
+      h("p", { class: "wm-deal-meta", text: [planLabel, formatRemaining(deal.remainingMs), deal.shopVerified ? "Verified Shop" : null].filter(Boolean).join(" · ") }),
+      h("h3", { text: deal.productTitle }),
+      deal.headline ? h("p", { class: "wm-deal-headline", text: deal.headline }) : null,
+      h("p", { class: "wm-shop-sub", text: `${deal.shopName} · ${deal.shopCity}` }),
+      h("div", { class: "wm-deal-price-row" },
+        h("strong", { text: fmtPkr(deal.dealPrice) }),
+        h("span", { class: "wm-price-old", text: fmtPkr(deal.originalPrice) }),
+        h("span", { class: "wm-deal-off", text: `${deal.discountPct}% OFF` })
+      ),
+      h("div", { class: "wm-deal-actions" },
+        h("button", { class: "btn btn-sm wm-btn-buy", type: "button", onclick: () => openCheckout(checkoutProd) }, "Grab Deal"),
+        waHref ? h("a", { class: "btn btn-sm btn-whatsapp", href: waHref, target: "_blank", rel: "noopener noreferrer" }, "WhatsApp") : null
+      )
+    )
+  );
+}
+
+async function loadDeals() {
+  const grid = $("#mktDealsGrid");
+  if (!grid) return;
+  const city = $("#mktCityInput")?.value.trim() || "";
+  const qs = city ? `?city=${encodeURIComponent(city)}` : "";
+  try {
+    const res = await fetch(`/api/public/deals${qs}`);
+    const data = await res.json();
+    const deals = Array.isArray(data.deals) ? data.deals : [];
+    if (!deals.length) {
+      grid.style.display = "block";
+      grid.replaceChildren(
+        h("div", { class: "wm-deal-empty-banner" },
+          h("div", {},
+            h("strong", { text: "No live flash deals right now — want your offer pinned here?" }),
+            h("span", { text: "Shopkeepers can promote a Today’s Deal (24 Hours · Rs. 300) or Weekly Sale (7 Days · Rs. 1,500) after Admin payment verification." })
+          ),
+          h("a", { class: "btn btn-sm", href: "shop-manager.html#smDealsSection" }, "Promote a Deal")
+        )
+      );
+      return;
+    }
+    grid.style.display = "";
+    grid.replaceChildren(...deals.map(renderDealCard));
+  } catch {
+    grid.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Could not load today’s deals right now." }));
+  }
+}
+
 async function loadMarketplace() {
   const city = $("#mktCityInput")?.value.trim() || "";
   const category = $("#mktCategorySelect")?.value || "";
@@ -208,6 +300,7 @@ async function loadMarketplace() {
   if (city) qs.set("city", city);
   if (category) qs.set("category", category);
   if (search) qs.set("search", search);
+  loadDeals();
 
   try {
     const [shopsRes, prodsRes] = await Promise.all([

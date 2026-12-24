@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=57">
+<link rel="stylesheet" href="style.css?v=59">
 <script src="welcome-init.js?v=8"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -477,7 +477,7 @@
       <div class="home-side-sep" role="separator"></div>
       <span class="wm-side-section-label">General</span>
 
-      <a class="home-side-link mobile-only-side-link" href="#portal" data-mobile-nav="portal">
+      <a class="home-side-link mobile-only-side-link" href="#mobilePortalSection" data-mobile-nav="portal">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M10 17h4"/></svg>
         <span>Quick Sign In</span>
       </a>
@@ -551,79 +551,79 @@
           </nav>
         </div>
       </section>
-      <section class="home-hero" aria-labelledby="heroTitle">
+      <section class="home-hero home-hero-clean" aria-labelledby="heroTitle">
         <div class="hero-ambient" aria-hidden="true"></div>
-        <div class="section-shell hero-grid">
-          <div class="hero-copy">
-            <span class="eyebrow hero-animate hero-animate-1">Wapas Mila · Lost &amp; Found · Buy &amp; Shop · Partners</span>
-            <h1 id="heroTitle" class="hero-animate hero-animate-2">Find, Buy &amp; Grow<br>with <em>Wapas Mila.</em></h1>
+        <div class="section-shell hero-grid-clean">
+          <div class="hero-copy hero-copy-clean">
+            <span class="eyebrow hero-animate hero-animate-1">Pakistan’s Trusted Community &amp; Local Market</span>
+            <h1 id="heroTitle" class="hero-animate hero-animate-2">Find, Buy &amp; Grow with <em>Wapas Mila.</em></h1>
             <p class="hero-tagline hero-animate hero-animate-2">Amanat bhi wapas, karobar bhi asaan — har ghar ka bharosa, har shehar ki shaan!</p>
-            <p class="hero-description hero-animate hero-animate-3">Recover lost, found, or stolen items safely; shop verified local stores with Cash on Delivery &amp; online payment; or launch your own shop and reseller network across Pakistan.</p>
+            <p class="hero-description hero-animate hero-animate-3">Recover lost, found, or stolen items safely; shop verified local stores with Cash on Delivery &amp; online payment; or launch your own free shop and reseller network.</p>
             <div class="hero-auth-panel hero-animate hero-animate-3" id="heroAuthPanel">
               <div class="hero-member-status" id="heroMemberStatus" hidden></div>
             </div>
-            <div class="wm-hub-launcher is-locked hero-animate hero-animate-4" id="heroHubActions" aria-label="Choose a Wapas Mila portal">
-              <button class="wm-hub-btn wm-hub-btn-lf" id="openLfHubBtn" type="button" data-hub-open="lf" aria-haspopup="dialog">
-                <span class="wm-hub-top">
-                  <span class="wm-hub-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><circle cx="12" cy="11.5" r="2.5"/></svg>
-                  </span>
-                  <span class="wm-hub-state" aria-hidden="true">
-                    <svg class="wm-ico-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-                    <svg class="wm-ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
-                  </span>
+          </div>
+
+          <div class="wm-hub-launcher wm-hub-launcher-wide is-locked hero-animate hero-animate-4" id="heroHubActions" aria-label="Choose a Wapas Mila portal">
+            <button class="wm-hub-btn wm-hub-btn-lf" id="openLfHubBtn" type="button" data-hub-open="lf" aria-haspopup="dialog">
+              <span class="wm-hub-top">
+                <span class="wm-hub-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><circle cx="12" cy="11.5" r="2.5"/></svg>
                 </span>
-                <span class="wm-hub-copy">
-                  <strong>Lost &amp; Found</strong>
-                  <small>Lost, found &amp; theft alerts</small>
+                <span class="wm-hub-state" aria-hidden="true">
+                  <svg class="wm-ico-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                  <svg class="wm-ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
                 </span>
-                <span class="wm-hub-cta" data-cta-locked="Sign in to open" data-cta-open="Open hub →">Sign in to open</span>
-              </button>
-              <button class="wm-hub-btn wm-hub-btn-buy" id="openBuyHubBtn" type="button" data-hub-open="buy" aria-haspopup="dialog">
-                <span class="wm-hub-top">
-                  <span class="wm-hub-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7h15l-1.5 8.5a2 2 0 0 1-2 1.5H9a2 2 0 0 1-2-1.6L5 4H2"/><circle cx="9.5" cy="20" r="1.4"/><circle cx="17.5" cy="20" r="1.4"/></svg>
-                  </span>
-                  <span class="wm-hub-state" aria-hidden="true">
-                    <svg class="wm-ico-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-                    <svg class="wm-ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
-                  </span>
+              </span>
+              <span class="wm-hub-copy">
+                <strong>Lost &amp; Found</strong>
+                <small>Report lost wallets, CNICs, phones, bikes &amp; theft alerts with safe private chat.</small>
+              </span>
+              <span class="wm-hub-cta" data-cta-locked="Sign in to open" data-cta-open="Open hub →">Sign in to open</span>
+            </button>
+            <button class="wm-hub-btn wm-hub-btn-buy" id="openBuyHubBtn" type="button" data-hub-open="buy" aria-haspopup="dialog">
+              <span class="wm-hub-top">
+                <span class="wm-hub-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7h15l-1.5 8.5a2 2 0 0 1-2 1.5H9a2 2 0 0 1-2-1.6L5 4H2"/><circle cx="9.5" cy="20" r="1.4"/><circle cx="17.5" cy="20" r="1.4"/></svg>
                 </span>
-                <span class="wm-hub-copy">
-                  <strong>Buy &amp; Shop</strong>
-                  <small>Verified shops &amp; products</small>
+                <span class="wm-hub-state" aria-hidden="true">
+                  <svg class="wm-ico-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                  <svg class="wm-ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
                 </span>
-                <span class="wm-hub-cta" data-cta-locked="Sign in to buy" data-cta-open="Start shopping →">Sign in to buy</span>
-              </button>
-              <button class="wm-hub-btn wm-hub-btn-shops" id="openShopsHubBtn" type="button" data-hub-open="shops" aria-haspopup="dialog">
-                <span class="wm-hub-top">
-                  <span class="wm-hub-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>
-                  </span>
-                  <span class="wm-hub-state" aria-hidden="true">
-                    <svg class="wm-ico-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-                    <svg class="wm-ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
-                  </span>
+              </span>
+              <span class="wm-hub-copy">
+                <strong>Buy &amp; Shop</strong>
+                <small>Today’s Deals, weekly sales &amp; local stores with Cash on Delivery and online payment.</small>
+              </span>
+              <span class="wm-hub-cta" data-cta-locked="Sign in to buy" data-cta-open="Start shopping →">Sign in to buy</span>
+            </button>
+            <button class="wm-hub-btn wm-hub-btn-shops" id="openShopsHubBtn" type="button" data-hub-open="shops" aria-haspopup="dialog">
+              <span class="wm-hub-top">
+                <span class="wm-hub-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>
                 </span>
-                <span class="wm-hub-copy">
-                  <strong>Shops &amp; Partners</strong>
-                  <small>My shop, resellers &amp; earn</small>
+                <span class="wm-hub-state" aria-hidden="true">
+                  <svg class="wm-ico-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                  <svg class="wm-ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
                 </span>
-                <span class="wm-hub-cta" data-cta-locked="Sign in to open" data-cta-open="Manage portal →">Sign in to open</span>
-              </button>
-            </div>
-            <p class="wm-hub-note hero-animate hero-animate-4" id="heroHubNote">Tap any card above to Login, Create Account, and unlock all features.</p>
-            <ul class="hero-proof hero-animate hero-animate-4">
-              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg> Admin-approved members</li>
-              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Private in-app chat</li>
-              <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg> Moderated listings</li>
-            </ul>
-            <div class="hero-live-stats hero-animate hero-animate-4" id="homeShowcaseStats">
+              </span>
+              <span class="wm-hub-copy">
+                <strong>Shops &amp; Partners</strong>
+                <small>Open a Rs. 0 commission online shop, promote deals, or earn as a verified reseller.</small>
+              </span>
+              <span class="wm-hub-cta" data-cta-locked="Sign in to open" data-cta-open="Manage portal →">Sign in to open</span>
+            </button>
+          </div>
+
+          <p class="wm-hub-note wm-hub-note-center hero-animate hero-animate-4" id="heroHubNote">Tap any card above to Login, Create Account, and unlock all features.</p>
+
+          <div class="wm-hero-meta-row hero-animate hero-animate-4">
+            <div class="hero-live-stats" id="homeShowcaseStats">
               <div class="hero-stat"><strong id="statActivePosts">Verified</strong><span id="statLabelPosts">Member Approval</span></div>
               <div class="hero-stat"><strong id="statVerifiedReturns">100%</strong><span id="statLabelReturns">Moderated Chat</span></div>
               <div class="hero-stat" id="statCitiesCard"><strong id="statEnabledCities">0</strong><span id="statLabelCities">Active Locations</span></div>
             </div>
-            <div class="hero-open-for hero-animate hero-animate-4" id="heroOpenForBar" aria-label="Open community locations">
+            <div class="hero-open-for" id="heroOpenForBar" aria-label="Open community locations">
               <div class="hero-open-for-main">
                 <span class="hero-open-for-label">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
@@ -634,9 +634,20 @@
               <div id="heroOpenForActions" class="hero-open-for-actions" hidden></div>
             </div>
           </div>
-          <div class="hero-visual hero-animate hero-animate-visual" id="heroShowcase">
-            <div class="hero-photo-frame hero-photo-showcase">
-              <img class="photo hero-photo-img" id="heroWelcomeImg" referrerpolicy="no-referrer" width="960" height="640" alt="Wapas Mila daily community welcome scene" fetchpriority="high" decoding="async">
+
+          <ul class="hero-proof hero-proof-center hero-animate hero-animate-4">
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg> Admin-approved members</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> Private in-app chat</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg> Anti-fraud TID checks</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="wm-welcome-band" aria-label="Daily community welcome showcase">
+        <div class="section-shell">
+          <div class="hero-visual wm-welcome-wide" id="heroShowcase">
+            <div class="hero-photo-frame hero-photo-showcase wm-welcome-frame">
+              <img class="photo hero-photo-img" id="heroWelcomeImg" referrerpolicy="no-referrer" width="1280" height="560" alt="Wapas Mila daily community welcome scene" fetchpriority="high" decoding="async">
               <script src="welcome-apply.js?v=1"></script>
               <div class="hero-photo-scrim" aria-hidden="true"></div>
               <div class="hero-photo-controls" data-nosnippet>
@@ -664,23 +675,17 @@
         </div>
       </section>
 
-      <section class="search-band" aria-label="Search lost and found items">
+      <section class="section wm-home-deals-band" id="homeDealsBand" aria-labelledby="homeDealsTitle" hidden>
         <div class="section-shell">
-          <form class="home-search" id="homeSearchForm">
-            <label for="homeSearch">Search Lost &amp; Found Items</label>
-            <div class="home-search-row home-search-row-3">
-              <input id="homeSearch" name="search" maxlength="80" placeholder="Search anything — wallet, bike, cow, generator, phone, Shorkot" autocomplete="off">
-              <select id="homeSearchType" aria-label="Filter by post type">
-                <option value="">All (Lost, Found &amp; Stolen)</option>
-                <option value="LOST">Lost Items</option>
-                <option value="FOUND">Found Items</option>
-                <option value="STOLEN">Stolen / Theft Alerts</option>
-              </select>
-              <button class="btn btn-lg" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg> Search Items</button>
+          <div class="section-head-row">
+            <div class="section-head" style="margin-bottom:0">
+              <span class="section-kicker">Verified Flash Offers</span>
+              <h2 id="homeDealsTitle">Today’s Deals &amp; Weekly Sales</h2>
+              <p>Admin-verified discounts from local shops pinned right at the top.</p>
             </div>
-            <p class="search-hint">Approved, email-verified members can view full item photos, match suggestions and private chat.</p>
-            <div id="msg" class="alert" hidden></div>
-          </form>
+            <a class="btn btn-outline btn-sm" href="shops.html#mktDealsSection">View All Deals →</a>
+          </div>
+          <div id="homeDealsGrid" class="wm-deals-grid" data-nosnippet></div>
         </div>
       </section>
 
@@ -1100,6 +1105,6 @@
 <script src="welcome-intro.js?v=9" defer></script>
 <script src="site.js?v=9" defer></script>
 <script type="module" src="support-composer.js?v=1"></script>
-<script type="module" src="app.js?v=22"></script>
+<script type="module" src="app.js?v=24"></script>
 </body>
 </html>

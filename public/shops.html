@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=54">
+<link rel="stylesheet" href="style.css?v=59">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <title>Verified Local Shops &amp; Bazaar — Wapas Mila</title>
@@ -46,6 +46,39 @@
       <div><strong id="mktShopCount">0</strong><span>Verified Shops</span></div>
       <div><strong id="mktProdCount">0</strong><span>Live Products</span></div>
       <div><strong>COD + Online</strong><span>Easy Checkout</span></div>
+    </div>
+  </section>
+
+  <section class="wm-deals-section" id="mktDealsSection" aria-labelledby="mktDealsHeading">
+    <div class="wm-deals-head">
+      <div>
+        <span class="section-kicker">Featured Promotions · Admin Verified</span>
+        <h2 id="mktDealsHeading">Today’s Deals &amp; Weekly Sales</h2>
+        <p>Verified 24-hour and 7-day offers pinned at the top of Buy &amp; Shop with server-locked sale pricing.</p>
+      </div>
+      <a class="btn btn-outline btn-sm" href="shop-manager.html#smDealsSection">Promote Your Deal →</a>
+    </div>
+    <div id="mktDealsGrid" class="wm-deals-grid">
+      <p class="wm-mkt-empty">Loading today’s verified deals…</p>
+    </div>
+  </section>
+
+  <section class="wm-fraud-strip" aria-label="Buyer protection safeguards">
+    <div class="wm-fraud-item">
+      <strong>Admin-Approved Sellers</strong>
+      <p>Every live shop and paid deal is reviewed before appearing to buyers.</p>
+    </div>
+    <div class="wm-fraud-item">
+      <strong>Duplicate TID Protection</strong>
+      <p>Transaction IDs can never be reused across fake orders or deal requests.</p>
+    </div>
+    <div class="wm-fraud-item">
+      <strong>Locked Sale Pricing</strong>
+      <p>Active 24-hour and weekly deal prices are verified directly on our server.</p>
+    </div>
+    <div class="wm-fraud-item">
+      <strong>COD &amp; Zero Commission</strong>
+      <p>Order directly with Cash on Delivery, Easypaisa, JazzCash, or Bank transfer.</p>
     </div>
   </section>
 
@@ -216,7 +249,7 @@
 </footer>
 
 <script src="site.js?v=8" defer></script>
-<script type="module" src="shops.js?v=6"></script>
+<script type="module" src="shops.js?v=7"></script>
 <script type="module" src="pwa.js"></script>
 </body>
 </html>
