@@ -517,6 +517,15 @@ async function loadResellerWorkspace() {
     $("#rwWalletLine").textContent = `${data.reseller.city || ""} · Payout: ${data.reseller.payoutMethod || "EASYPAISA"} (${data.reseller.payoutNumber || ""})`;
     $("#myRefCodeText").textContent = currentCode;
 
+    const uniqueRefUrl = `${location.origin}${data.reseller.referralLinkPath || `/shops.html?ref=${encodeURIComponent(currentCode)}`}`;
+    const shopInviteUrl = `${location.origin}${data.reseller.shopInvitePath || `/shop-manager.html?ref=${encodeURIComponent(currentCode)}`}`;
+    if ($("#rwRefLinkInput")) $("#rwRefLinkInput").value = uniqueRefUrl;
+    if ($("#rwShopInviteInput")) $("#rwShopInviteInput").value = shopInviteUrl;
+    if ($("#rwWaShareLinkBtn")) {
+      const waText = `Assalam-o-Alaikum! Wapas Mila Buy Anything se verified products order karein (COD / Easypaisa / JazzCash):\n${uniqueRefUrl}\nReferral Code: ${currentCode}`;
+      $("#rwWaShareLinkBtn").href = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+    }
+
     $("#kpiAvailable").textContent = fmtPkr(avail);
     $("#kpiPending").textContent = fmtPkr(w.pendingCommission);
     $("#kpiEarned").textContent = fmtPkr(w.totalEarned);
@@ -575,10 +584,21 @@ function renderPartnerGate(p) {
     $("#pwTitle").textContent = p.shopName || p.name || "Partner Workspace";
     $("#pwSubtitle").textContent = `${p.city}${p.area ? ` · ${p.area}` : ""} · Listed live in the Wapas Mila Approved Partners Directory`;
     $("#pwRoleBadge").textContent = p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point";
+    const pCode = p.partnerCode || "";
+    const pRefUrl = pCode ? `${location.origin}${p.referralLinkPath || `/shops.html?ref=${encodeURIComponent(pCode)}`}` : `${location.origin}/partners.html`;
+    const pInviteUrl = pCode ? `${location.origin}${p.shopInvitePath || `/shop-manager.html?ref=${encodeURIComponent(pCode)}`}` : `${location.origin}${p.directoryLinkPath || `/partners.html`}`;
+    if ($("#pwPartnerCodeText")) $("#pwPartnerCodeText").textContent = pCode || "ACTIVE";
+    if ($("#pwRefLinkInput")) $("#pwRefLinkInput").value = pRefUrl;
+    if ($("#pwDirLinkInput")) $("#pwDirLinkInput").value = pInviteUrl;
+    if ($("#pwWaShareBtn")) {
+      const waText = `Assalam-o-Alaikum! Main Wapas Mila ka Verified ${p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point"} hoon (${p.city}).\nApni shop FREE online karein ya verified shopping karein:\n${pRefUrl}\nPartner Code: ${pCode}`;
+      $("#pwWaShareBtn").href = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+    }
     $("#pwHours").value = p.operatingHours || "9:00 AM – 9:00 PM";
     $("#pwAddress").value = p.address || "";
     $("#pwNote").value = p.message || "";
     $("#pwProfileMeta").replaceChildren(
+      detailBox("Partner Code", pCode || "Active"),
       detailBox("Full Name", p.name),
       detailBox("WhatsApp", p.whatsapp),
       detailBox("City", p.city),
@@ -664,37 +684,78 @@ $("#copyRefPitchBtn")?.addEventListener("click", () => {
   copyText(pitch, "WhatsApp pitch copied!");
 });
 
+$("#rwCopyUniqueLinkBtn")?.addEventListener("click", () => {
+  const val = $("#rwRefLinkInput")?.value;
+  if (val) copyText(val, "Unique referral link copied!");
+});
+$("#rwCopyShopInviteBtn")?.addEventListener("click", () => {
+  const val = $("#rwShopInviteInput")?.value;
+  if (val) copyText(val, "Shop invite referral link copied!");
+});
+$("#pwCopyCodeBtn")?.addEventListener("click", () => {
+  const val = currentPartner?.partnerCode || $("#pwPartnerCodeText")?.textContent || "";
+  if (val) copyText(val, `Partner code ${val} copied!`);
+});
+$("#pwCopyRefLinkBtn")?.addEventListener("click", () => {
+  const val = $("#pwRefLinkInput")?.value;
+  if (val) copyText(val, "Unique partner referral link copied!");
+});
+$("#pwCopyDirLinkBtn")?.addEventListener("click", () => {
+  const val = $("#pwDirLinkInput")?.value;
+  if (val) copyText(val, "Partner shop-invite link copied!");
+});
+
 $("#resellerApplyForm")?.addEventListener("submit", async e => {
   e.preventDefault();
-  if (!currentUser) { location.href = "login.html?next=partners.html"; return; }
+  showInlineMsg("#resellerFormMsg", "");
+  if (!currentUser) {
+    showInlineMsg("#resellerFormMsg", "Please log in first to submit your reseller application.", "error");
+    location.href = "login.html?next=partners.html";
+    return;
+  }
+  const fullName = $("#resFullName").value.trim();
+  const phone = $("#resPhone").value.trim();
+  const city = $("#resCity").value.trim();
+  const payoutMethod = $("#resPayoutMethod").value;
+  const payoutTitle = $("#resPayoutTitle").value.trim();
+  const payoutNumber = $("#resPayoutNumber").value.trim();
+  if (fullName.length < 2) { showInlineMsg("#resellerFormMsg", "Please enter your Full Name.", "error"); $("#resFullName").focus(); return; }
+  if (phone.replace(/\D/g, "").length < 10) { showInlineMsg("#resellerFormMsg", "Please enter a valid Pakistani WhatsApp / phone number (e.g. 03001234567).", "error"); $("#resPhone").focus(); return; }
+  if (city.length < 2) { showInlineMsg("#resellerFormMsg", "Please enter your City name.", "error"); $("#resCity").focus(); return; }
+  if (payoutTitle.length < 2) { showInlineMsg("#resellerFormMsg", "Please enter your Payout Account Title.", "error"); $("#resPayoutTitle").focus(); return; }
+  if (payoutNumber.length < 6) { showInlineMsg("#resellerFormMsg", "Please enter a valid Payout Account Number or IBAN.", "error"); $("#resPayoutNumber").focus(); return; }
+
   const btn = $("#resellerSubmitBtn");
+  const origText = btn.textContent;
   btn.disabled = true;
+  btn.textContent = "Submitting...";
   try {
     const data = await apiAuth("/api/resellers/join", "POST", {
-      fullName: $("#resFullName").value.trim(),
-      phone: $("#resPhone").value.trim(),
-      city: $("#resCity").value.trim(),
+      fullName,
+      phone,
+      city,
       area: $("#resArea").value.trim(),
-      payoutMethod: $("#resPayoutMethod").value,
-      payoutTitle: $("#resPayoutTitle").value.trim(),
-      payoutNumber: $("#resPayoutNumber").value.trim(),
+      payoutMethod,
+      payoutTitle,
+      payoutNumber,
       promotionChannel: $("#resChannel").value,
       note: $("#resNote").value.trim()
     });
     editingReseller = false;
     currentReseller = data.reseller;
     currentCode = data.reseller.code;
-    showMsg(
-      data.reseller.status === "APPROVED"
-        ? "Reseller details updated!"
-        : `Reseller application submitted (Code: ${data.reseller.code})! Admin approval ke baad aapka Reseller Workspace unlock ho jayega.`,
-      "success"
-    );
+    const okText = data.reseller.status === "APPROVED"
+      ? "Reseller details updated!"
+      : `Reseller application submitted (Code: ${data.reseller.code})! Admin approval ke baad aapka unique link aur Reseller Workspace unlock ho jayega.`;
+    showMsg(okText, "success");
+    showInlineMsg("#resellerFormMsg", okText, "success");
     await loadMyPartnerStatus();
   } catch (err) {
     showMsg(err.message, "error");
+    showInlineMsg("#resellerFormMsg", err.message, "error");
   } finally {
     btn.disabled = false;
+    btn.textContent = origText;
   }
 });
 
@@ -720,29 +781,48 @@ $("#rwWithdrawForm")?.addEventListener("submit", async e => {
 
 $("#partnerForm")?.addEventListener("submit", async e => {
   e.preventDefault();
-  if (!currentUser) { location.href = "login.html?next=partners.html#partner"; return; }
+  showInlineMsg("#partnerFormMsg", "");
+  if (!currentUser) {
+    showInlineMsg("#partnerFormMsg", "Please log in first to submit your partner application.", "error");
+    location.href = "login.html?next=partners.html#partner";
+    return;
+  }
+  const name = $("#partName").value.trim();
+  const city = $("#partCity").value.trim();
+  const whatsapp = $("#partWhatsapp").value.trim();
+  if (name.length < 2) { showInlineMsg("#partnerFormMsg", "Please enter your Full Name.", "error"); $("#partName").focus(); return; }
+  if (city.length < 2) { showInlineMsg("#partnerFormMsg", "Please enter your City name.", "error"); $("#partCity").focus(); return; }
+  if (whatsapp.replace(/\D/g, "").length < 10) { showInlineMsg("#partnerFormMsg", "Please enter a valid Pakistani WhatsApp number (e.g. 03001234567).", "error"); $("#partWhatsapp").focus(); return; }
+
   const btn = $("#partnerSubmitBtn");
+  const origText = btn.textContent;
   btn.disabled = true;
+  btn.textContent = "Submitting...";
   try {
-    await apiAuth("/api/partners/apply", "POST", {
+    const data = await apiAuth("/api/partners/apply", "POST", {
       role: $("#partRole").value,
-      name: $("#partName").value.trim(),
+      name,
       shopName: $("#partShopName").value.trim(),
-      city: $("#partCity").value.trim(),
+      city,
       area: $("#partArea").value.trim(),
-      whatsapp: $("#partWhatsapp").value.trim(),
+      whatsapp,
       operatingHours: $("#partHours").value.trim(),
       address: $("#partAddress").value.trim(),
       message: $("#partMessage").value.trim()
     });
     editingPartner = false;
-    showMsg("Partner application submitted! Admin approval ke baad aapka Partner Workspace unlock ho jayega.", "success");
+    const pCode = data.partner?.partnerCode ? ` (Code: ${data.partner.partnerCode})` : "";
+    const okText = `Partner application submitted${pCode}! Admin approval ke baad aapka unique link aur Partner Workspace unlock ho jayega.`;
+    showMsg(okText, "success");
+    showInlineMsg("#partnerFormMsg", okText, "success");
     $("#partnerForm").reset();
     await loadMyPartnerStatus();
   } catch (err) {
     showMsg(err.message, "error");
+    showInlineMsg("#partnerFormMsg", err.message, "error");
   } finally {
     btn.disabled = false;
+    btn.textContent = origText;
   }
 });
 

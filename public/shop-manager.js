@@ -111,6 +111,7 @@ function showFormMsg(text, kind = "error") {
   el.hidden = false;
   el.className = `alert wm-sm-inline-msg ${kind === "error" ? "alert-error" : kind === "info" ? "alert-info" : "alert-success"}`;
   el.textContent = text;
+  el.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function confirmModal(title, text, okText = "Delete") {
@@ -1445,6 +1446,19 @@ $("#smDealForm")?.addEventListener("submit", async e => {
   }
 });
 
+function captureShopReferralCode() {
+  try {
+    const params = new URLSearchParams(location.search);
+    const refParam = (params.get("ref") || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20);
+    if (refParam) sessionStorage.setItem("wm_pending_ref_code", refParam);
+    const saved = refParam || sessionStorage.getItem("wm_pending_ref_code") || "";
+    const input = $("#smShopReferral");
+    if (input && saved && !input.value.trim()) input.value = saved;
+  } catch { /* ignore storage errors */ }
+}
+
+captureShopReferralCode();
+
 onAuthStateChanged(auth, user => {
   currentUser = user;
   const loginBtn = $("#smLoginBtn");
@@ -1453,5 +1467,7 @@ onAuthStateChanged(auth, user => {
   if (newShopBtn) newShopBtn.hidden = !user;
   $("#smAuthNotice").hidden = Boolean(user);
   $("#smWorkspace").hidden = !user;
-  if (user) loadMyShops();
+  if (user) {
+    loadMyShops().finally(() => captureShopReferralCode());
+  }
 });

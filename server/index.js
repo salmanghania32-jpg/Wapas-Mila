@@ -5840,6 +5840,17 @@ async function generateUniqueReferralCode(nameSeed = "") {
   return `WM-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
+async function generateUniquePartnerCode(nameSeed = "") {
+  const cleanSeed = String(nameSeed || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3) || "PT";
+  for (let i = 0; i < 6; i++) {
+    const suffix = randomBytes(2).toString("hex").toUpperCase();
+    const candidate = `WM-P${cleanSeed}${suffix}`;
+    const snap = await adminDb.collection(PARTNERS_COLLECTION).where("partnerCode", "==", candidate).limit(1).get();
+    if (snap.empty) return candidate;
+  }
+  return `WM-P${randomBytes(3).toString("hex").toUpperCase()}`;
+}
+
 async function createShopReferralCommission({ shopId, shopData, kind, amount, description }) {
   const code = normalizeReferralCode(shopData.referralCodeUsed);
   if (!code) return;
@@ -6425,19 +6436,44 @@ app.get("/api/my/partner-status", requireSignedIn, async (req, res) => {
       computeResellerWallet(uid)
     ]);
     const resellerRaw = resSnap.exists ? resSnap.data() : null;
+    let resellerCode = resellerRaw?.code || "";
+    if (resellerRaw && !resellerCode) {
+      resellerCode = await generateUniqueReferralCode(resellerRaw.displayName || "WM");
+      await adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`).update({ code: resellerCode }).catch(() => {});
+    }
+    const resellerStatus = resellerRaw
+      ? (resellerRaw.status === "ACTIVE" ? "APPROVED" : (resellerRaw.status || "PENDING_ADMIN"))
+      : "";
     const reseller = resellerRaw ? {
       ...resellerRaw,
+      code: resellerCode,
       // Treat legacy ACTIVE accounts as APPROVED for backward compatibility
-      status: resellerRaw.status === "ACTIVE" ? "APPROVED" : (resellerRaw.status || "PENDING_ADMIN"),
+      status: resellerStatus,
+      referralLinkPath: resellerStatus === "APPROVED" && resellerCode ? `/shops.html?ref=${encodeURIComponent(resellerCode)}` : "",
+      shopInvitePath: resellerStatus === "APPROVED" && resellerCode ? `/shop-manager.html?ref=${encodeURIComponent(resellerCode)}` : "",
       createdAt: toMs(resellerRaw.createdAt),
       updatedAt: toMs(resellerRaw.updatedAt)
     } : null;
-    const partner = partSnap.empty ? null : {
-      id: partSnap.docs[0].id,
-      ...partSnap.docs[0].data(),
-      createdAt: toMs(partSnap.docs[0].data().createdAt),
-      updatedAt: toMs(partSnap.docs[0].data().updatedAt)
-    };
+    let partner = null;
+    if (!partSnap.empty) {
+      const pDoc = partSnap.docs[0];
+      const pData = pDoc.data();
+      let partnerCode = pData.partnerCode || "";
+      if (pData.status === "APPROVED" && !partnerCode) {
+        partnerCode = await generateUniquePartnerCode(pData.shopName || pData.name || "PT");
+        await pDoc.ref.update({ partnerCode }).catch(() => {});
+      }
+      partner = {
+        id: pDoc.id,
+        ...pData,
+        partnerCode,
+        referralLinkPath: pData.status === "APPROVED" && partnerCode ? `/shops.html?ref=${encodeURIComponent(partnerCode)}` : "",
+        shopInvitePath: pData.status === "APPROVED" && partnerCode ? `/shop-manager.html?ref=${encodeURIComponent(partnerCode)}` : "",
+        directoryLinkPath: pData.status === "APPROVED" ? `/partners.html?partner=${encodeURIComponent(pDoc.id)}` : "",
+        createdAt: toMs(pData.createdAt),
+        updatedAt: toMs(pData.updatedAt)
+      };
+    }
     let referredShops = [];
     if (reseller?.code) {
       const rs = await adminDb.collection(SHOPS_COLLECTION).where("referralCodeUsed", "==", reseller.code).limit(50).get();
@@ -6616,7 +6652,14 @@ app.get("/api/reseller/workspace", requireSignedIn, async (req, res) => {
     res.json({
       ok: true,
       approved: true,
-      reseller: { ...r, status, createdAt: toMs(r.createdAt), updatedAt: toMs(r.updatedAt) },
+      reseller: {
+        ...r,
+        status,
+        referralLinkPath: `/shops.html?ref=${encodeURIComponent(r.code)}`,
+        shopInvitePath: `/shop-manager.html?ref=${encodeURIComponent(r.code)}`,
+        createdAt: toMs(r.createdAt),
+        updatedAt: toMs(r.updatedAt)
+      },
       wallet: walletData.wallet,
       products,
       links: walletData.links,
@@ -6771,9 +6814,13 @@ app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req
       return res.status(409).json({ error: "You already have a pending partner application under Admin review." });
     }
     const partnerId = existing.empty ? `prt_${randomBytes(8).toString("hex")}` : existing.docs[0].id;
+    const partnerCode = (!existing.empty && existing.docs[0].data().partnerCode)
+      ? existing.docs[0].data().partnerCode
+      : await generateUniquePartnerCode(shopName || name || "PT");
     const now = Timestamp.now();
     const record = {
       uid, role, name, shopName, city, area, address, operatingHours, whatsapp, message,
+      partnerCode,
       email: String(req.authUser.email || "").slice(0, 254),
       status: "PENDING_ADMIN",
       adminNote: "",
@@ -6934,19 +6981,23 @@ app.post("/api/admin/resellers/:uid/:action", requireAdmin, async (req, res) => 
     const statusMap = { approve: "APPROVED", reject: "REJECTED", suspend: "SUSPENDED" };
     const status = statusMap[action];
     if (!status) return res.status(400).json({ error: "Invalid action." });
-    await ref.update({ status, adminNote, updatedAt: Timestamp.now() });
+    let nextCode = data.code || "";
+    if (status === "APPROVED" && !nextCode) {
+      nextCode = await generateUniqueReferralCode(data.displayName || "WM");
+    }
+    await ref.update({ status, adminNote, ...(nextCode ? { code: nextCode } : {}), updatedAt: Timestamp.now() });
     await adminDb.collection("notifications").add({
       uid,
       type: "RESELLER_STATUS",
       title: status === "APPROVED" ? "Reseller Workspace Approved!" : `Reseller Account ${status}`,
       message: status === "APPROVED"
-        ? `Your referral code (${data.code}) is now active! Open your Reseller Workspace to share products, set your price margin, and withdraw at Rs. 1,000.`
+        ? `Your unique referral code (${nextCode}) and referral link are now active on your Reseller Dashboard! Share products, set your price margin, and withdraw at Rs. 1,000.`
         : `Your reseller account status is now ${status}.${adminNote ? ` Note: ${adminNote}` : ""}`,
       read: false,
       createdAt: Timestamp.now()
     }).catch(() => {});
-    await writeLog(req.admin, `RESELLER_${status}`, "reseller", uid, `${data.displayName || ""} (${data.code || ""})`);
-    res.json({ ok: true, status });
+    await writeLog(req.admin, `RESELLER_${status}`, "reseller", uid, `${data.displayName || ""} (${nextCode || ""})`);
+    res.json({ ok: true, status, code: nextCode });
   } catch (e) {
     console.error("admin reseller action error:", e);
     res.status(500).json({ error: "Could not update reseller." });
@@ -7016,21 +7067,25 @@ app.post("/api/admin/partners/:id/:action", requireAdmin, async (req, res) => {
     if (action !== "approve" && action !== "reject") return res.status(400).json({ error: "Invalid action." });
     const status = action === "approve" ? "APPROVED" : "REJECTED";
     const adminNote = cleanText(req.body?.note, 0, 250) || "";
-    await ref.update({ status, adminNote, updatedAt: Timestamp.now() });
+    let partnerCode = data.partnerCode || "";
+    if (action === "approve" && !partnerCode) {
+      partnerCode = await generateUniquePartnerCode(data.shopName || data.name || "PT");
+    }
+    await ref.update({ status, adminNote, ...(partnerCode ? { partnerCode } : {}), updatedAt: Timestamp.now() });
     if (data.uid) {
       await adminDb.collection("notifications").add({
         uid: data.uid,
         type: "PARTNER_STATUS",
         title: action === "approve" ? "Partner Application Approved!" : "Partner Application Update",
         message: action === "approve"
-          ? `Welcome! Your ${data.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point"} status in ${data.city} is now active.`
+          ? `Welcome! Your ${data.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point"} workspace in ${data.city} is active. Your unique Partner Code is ${partnerCode}.`
           : `Your partner application could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`,
         read: false,
         createdAt: Timestamp.now()
       }).catch(() => {});
     }
-    await writeLog(req.admin, `PARTNER_${status}`, "partner", id, `${data.name || ""} (${data.city || ""})`);
-    res.json({ ok: true, status });
+    await writeLog(req.admin, `PARTNER_${status}`, "partner", id, `${data.name || ""} (${data.city || ""} · ${partnerCode || ""})`);
+    res.json({ ok: true, status, partnerCode });
   } catch (e) {
     console.error("admin partner action error:", e);
     res.status(500).json({ error: "Could not update partner application." });

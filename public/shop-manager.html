@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=71">
+<link rel="stylesheet" href="style.css?v=76">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -191,7 +191,13 @@
           </div>
         </div>
 
-        <form id="smShopForm" class="wm-partner-form">
+        <div class="wm-sm-quicksteps" aria-label="Quick shop setup steps">
+          <span class="is-on"><b>1</b> Shop Info</span>
+          <span><b>2</b> Logo</span>
+          <span><b>3</b> Delivery &amp; Pay</span>
+        </div>
+
+        <form id="smShopForm" class="wm-partner-form" novalidate>
           <div class="wm-form-2col">
             <div class="field"><label for="smShopName">Shop Name *</label><input id="smShopName" required minlength="2" maxlength="80" placeholder="e.g. Al-Madina Mobiles"></div>
             <div class="field"><label for="smShopCategory">Category *</label>
@@ -210,10 +216,14 @@
                 <option value="Other">Other</option>
               </select>
             </div>
+          </div>
+          <div class="wm-form-2col wm-mobile-2col">
             <div class="field"><label for="smShopCity">City *</label><input id="smShopCity" required minlength="2" maxlength="60" placeholder="e.g. Shorkot"></div>
-            <div class="field"><label for="smShopArea">Area / Bazaar (optional)</label><input id="smShopArea" maxlength="100" placeholder="e.g. Main Bazaar, Cantt Road"></div>
-            <div class="field"><label for="smShopWhatsapp">WhatsApp Number *</label><input id="smShopWhatsapp" required inputmode="tel" placeholder="03001234567"></div>
-            <div class="field"><label for="smShopTiming">Shop Timing (optional)</label><input id="smShopTiming" maxlength="80" placeholder="9:00 AM – 9:00 PM"></div>
+            <div class="field"><label for="smShopArea">Area / Bazaar</label><input id="smShopArea" maxlength="100" placeholder="Main Bazaar"></div>
+          </div>
+          <div class="wm-form-2col wm-mobile-2col">
+            <div class="field"><label for="smShopWhatsapp">WhatsApp *</label><input id="smShopWhatsapp" required inputmode="tel" placeholder="03001234567"></div>
+            <div class="field"><label for="smShopTiming">Timing</label><input id="smShopTiming" maxlength="80" placeholder="9 AM – 9 PM"></div>
           </div>
           <div class="field">
             <label for="smShopDesc">Short Description (optional)</label>
@@ -315,18 +325,18 @@
           <!-- DELIVERY & OPTIONAL PAYMENT ACCOUNTS -->
           <div class="wm-sm-settings-box">
             <div class="wm-sm-settings-head">
-              <h3>Delivery Charges &amp; Payment Accounts (All Optional)</h3>
-              <small>Sab online accounts bilkul <strong>optional</strong> hain — sirf 1 account lagana chahein (Easypaisa, JazzCash, ya Bank/SadaPay) to wohi fill karein, ya sab khali chor kar sirf Cash on Delivery (COD) rakhein.</small>
+              <h3>Delivery &amp; Payment Accounts <small class="wm-opt-tag">Optional</small></h3>
+              <small>Only fill the accounts you accept — leave blank for Cash on Delivery (COD) only.</small>
             </div>
-            <div class="wm-form-2col">
-              <div class="field"><label for="smShopDeliveryFee">Delivery Charge (PKR)</label><input id="smShopDeliveryFee" type="number" min="0" max="20000" value="150" placeholder="0 = Free delivery"></div>
-              <div class="field"><label for="smShopFreeDeliveryMin">Free Delivery Above (PKR)</label><input id="smShopFreeDeliveryMin" type="number" min="0" max="1000000" value="3000" placeholder="0 = No auto-free limit"></div>
+            <div class="wm-form-2col wm-mobile-2col">
+              <div class="field"><label for="smShopDeliveryFee">Delivery Fee (Rs.)</label><input id="smShopDeliveryFee" type="number" min="0" max="20000" value="150" placeholder="0 = Free"></div>
+              <div class="field"><label for="smShopFreeDeliveryMin">Free Above (Rs.)</label><input id="smShopFreeDeliveryMin" type="number" min="0" max="1000000" value="3000" placeholder="0 = No limit"></div>
             </div>
 
             <div class="wm-pay-chips-row" role="group" aria-label="Optional online payment methods">
-              <button type="button" class="wm-pay-chip is-open" data-pay-toggle="easypaisa"><span class="wm-chip-dot"></span><span>Easypaisa (Optional)</span></button>
-              <button type="button" class="wm-pay-chip" data-pay-toggle="jazzcash"><span class="wm-chip-dot"></span><span>JazzCash (Optional)</span></button>
-              <button type="button" class="wm-pay-chip" data-pay-toggle="bank"><span class="wm-chip-dot"></span><span>Bank / SadaPay / NayaPay (Optional)</span></button>
+              <button type="button" class="wm-pay-chip is-open" data-pay-toggle="easypaisa"><span class="wm-chip-dot"></span><span>Easypaisa</span></button>
+              <button type="button" class="wm-pay-chip" data-pay-toggle="jazzcash"><span class="wm-chip-dot"></span><span>JazzCash</span></button>
+              <button type="button" class="wm-pay-chip" data-pay-toggle="bank"><span class="wm-chip-dot"></span><span>Bank / SadaPay</span></button>
             </div>
 
             <div class="wm-pay-group" data-pay-panel="easypaisa">
@@ -334,9 +344,9 @@
                 <strong>Easypaisa Account</strong>
                 <small>Leave blank to hide Easypaisa at checkout</small>
               </div>
-              <div class="wm-form-2col">
-                <div class="field"><label for="smShopEasypaisaNum">Easypaisa Number (optional)</label><input id="smShopEasypaisaNum" inputmode="tel" maxlength="30" placeholder="03001234567"></div>
-                <div class="field"><label for="smShopEasypaisaTitle">Easypaisa Account Name (optional)</label><input id="smShopEasypaisaTitle" maxlength="80" placeholder="e.g. Muhammad Ali"></div>
+              <div class="wm-form-2col wm-mobile-2col">
+                <div class="field"><label for="smShopEasypaisaNum">Number</label><input id="smShopEasypaisaNum" inputmode="tel" maxlength="30" placeholder="03001234567"></div>
+                <div class="field"><label for="smShopEasypaisaTitle">Account Name</label><input id="smShopEasypaisaTitle" maxlength="80" placeholder="Muhammad Ali"></div>
               </div>
             </div>
 
@@ -345,9 +355,9 @@
                 <strong>JazzCash Account</strong>
                 <small>Leave blank to hide JazzCash at checkout</small>
               </div>
-              <div class="wm-form-2col">
-                <div class="field"><label for="smShopJazzcashNum">JazzCash Number (optional)</label><input id="smShopJazzcashNum" inputmode="tel" maxlength="30" placeholder="03011234567"></div>
-                <div class="field"><label for="smShopJazzcashTitle">JazzCash Account Name (optional)</label><input id="smShopJazzcashTitle" maxlength="80" placeholder="e.g. Muhammad Ali"></div>
+              <div class="wm-form-2col wm-mobile-2col">
+                <div class="field"><label for="smShopJazzcashNum">Number</label><input id="smShopJazzcashNum" inputmode="tel" maxlength="30" placeholder="03011234567"></div>
+                <div class="field"><label for="smShopJazzcashTitle">Account Name</label><input id="smShopJazzcashTitle" maxlength="80" placeholder="Muhammad Ali"></div>
               </div>
             </div>
 
@@ -356,11 +366,11 @@
                 <strong>Bank / SadaPay / NayaPay</strong>
                 <small>Leave blank to hide Bank Transfer at checkout</small>
               </div>
-              <div class="wm-form-2col">
-                <div class="field"><label for="smShopBankName">Bank / SadaPay / NayaPay Name (optional)</label><input id="smShopBankName" maxlength="80" placeholder="e.g. Meezan Bank / SadaPay"></div>
-                <div class="field"><label for="smShopBankTitle">Bank Account Title (optional)</label><input id="smShopBankTitle" maxlength="80" placeholder="Account holder full name"></div>
+              <div class="wm-form-2col wm-mobile-2col">
+                <div class="field"><label for="smShopBankName">Bank / App</label><input id="smShopBankName" maxlength="80" placeholder="Meezan / SadaPay"></div>
+                <div class="field"><label for="smShopBankTitle">Account Title</label><input id="smShopBankTitle" maxlength="80" placeholder="Full name"></div>
               </div>
-              <div class="field"><label for="smShopBankNumber">Bank Account # / IBAN (optional)</label><input id="smShopBankNumber" maxlength="60" placeholder="e.g. PK00MEZN0001234567890123"></div>
+              <div class="field"><label for="smShopBankNumber">Account # / IBAN</label><input id="smShopBankNumber" maxlength="60" placeholder="PK00MEZN0001234567890123"></div>
             </div>
           </div>
 
@@ -605,7 +615,7 @@
 </footer>
 
 <script src="site.js?v=12" defer></script>
-<script type="module" src="shop-manager.js?v=5"></script>
+<script type="module" src="shop-manager.js?v=6"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

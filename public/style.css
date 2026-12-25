@@ -11487,9 +11487,746 @@ html[lang="ur"] body.admin .admin-settings-arrow{
   }
 }
 
+/* ---------- Live Bazaar Empty Card — Compact Mobile Fit & Button Contrast ---------- */
+.btn.wm-deals-ghost-btn {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F1FAF4 100%) !important;
+  border: 1.5px solid #8CC6A2 !important;
+  color: #14532D !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 0 #C7E3D1,
+    0 6px 14px -10px rgba(15, 41, 26, 0.2) !important;
+}
+.btn.wm-deals-ghost-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #EFFAF2 0%, #DCF4E4 100%) !important;
+  border-color: #15803D !important;
+  color: #0D3B20 !important;
+}
+.wm-deals-empty-card {
+  gap: 16px;
+}
+@media (max-width: 760px) {
+  body[data-page="home"] #homeDealsGrid {
+    padding-top: 2px !important;
+  }
+  body[data-page="home"] #homeDealsGrid > .wm-deals-empty-card,
+  .wm-deals-empty-card {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 12px !important;
+    padding: 14px 14px 14px 18px !important;
+    border-radius: 16px !important;
+    min-height: 0 !important;
+  }
+  .wm-deals-empty-copy {
+    flex: none !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+  .wm-deals-empty-badge {
+    padding: 3px 9px !important;
+    font-size: 0.66rem !important;
+    letter-spacing: 0.06em !important;
+    margin-bottom: 6px !important;
+  }
+  .wm-deals-empty-copy h3 {
+    font-size: 1.02rem !important;
+    line-height: 1.28 !important;
+    margin: 0 0 4px !important;
+  }
+  .wm-deals-empty-copy p {
+    font-size: 0.82rem !important;
+    line-height: 1.42 !important;
+  }
+  .wm-deals-empty-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+  .wm-deals-empty-actions .wm-buy-cta-btn,
+  .wm-deals-empty-actions .wm-deals-ghost-btn {
+    width: 100% !important;
+    min-height: 40px !important;
+    padding: 8px 10px !important;
+    font-size: 0.8rem !important;
+    line-height: 1.2 !important;
+    border-radius: 12px !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+  }
+  .wm-deals-all-btn {
+    min-height: 38px !important;
+    padding: 8px 14px !important;
+    font-size: 0.84rem !important;
+  }
+}
+@media (max-width: 340px) {
+  .wm-deals-empty-actions {
+    grid-template-columns: 1fr !important;
+  }
+}
 
+/* ================================================================
+   Mobile-First Commerce Upgrade (Amazon / Alibaba / Daraz Ease)
+   Applies cleanly to Shop Manager, Buy Anything & Partners
+   ================================================================ */
+.wm-opt-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ECFDF5;
+  border: 1px solid #BBF7D0;
+  color: #166534;
+  font-size: 0.68rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.wm-sm-quicksteps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 5px;
+  border-radius: 12px;
+  background: #F1F8F3;
+  border: 1px solid #D5E6DA;
+}
+.wm-sm-quicksteps span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 6px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #3B5B48;
+  white-space: nowrap;
+}
+.wm-sm-quicksteps span b {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 1px solid #B7DAC3;
+  color: #15803D;
+  font-size: 0.68rem;
+  flex: none;
+}
+.wm-sm-quicksteps span.is-on {
+  background: #FFFFFF;
+  color: #14532D;
+  box-shadow: 0 2px 6px rgba(15, 41, 26, 0.08);
+}
+.wm-sm-quicksteps span.is-on b {
+  background: #15803D;
+  border-color: #15803D;
+  color: #FFFFFF;
+}
 
+@media (max-width: 760px) {
+  /* 1. Clear the floating + Post circle on ALL pages */
+  body.has-wm-app-nav {
+    padding-bottom: calc(114px + env(safe-area-inset-bottom)) !important;
+  }
+  body.has-wm-app-nav .wm-mkt-page {
+    padding-bottom: 24px !important;
+  }
 
+  /* 2. Compact 2-col paired fields on phones (halves vertical scrolling!) */
+  .wm-form-2col.wm-mobile-2col {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .wm-form-2col.wm-mobile-2col .field {
+    min-width: 0;
+    margin-bottom: 6px !important;
+  }
+  .wm-form-2col.wm-mobile-2col label {
+    font-size: 0.76rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wm-form-2col.wm-mobile-2col input,
+  .wm-form-2col.wm-mobile-2col select {
+    padding: 8px 10px !important;
+    min-height: 40px !important;
+    font-size: 14px !important;
+    border-radius: 10px !important;
+  }
 
+  /* 3. Crisp 3-across payment method segmented toggle in Shop Manager */
+  .wm-pay-chips-row {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    margin: 10px 0 10px !important;
+  }
+  .wm-pay-chip {
+    justify-content: center !important;
+    padding: 9px 6px !important;
+    font-size: 0.74rem !important;
+    line-height: 1.15 !important;
+    border-radius: 10px !important;
+    text-align: center !important;
+    gap: 5px !important;
+    min-height: 38px !important;
+  }
+  .wm-pay-chip .wm-chip-dot {
+    width: 6px !important;
+    height: 6px !important;
+    flex: none !important;
+  }
+  .wm-pay-group {
+    padding: 12px !important;
+    border-radius: 12px !important;
+  }
+  .wm-pay-group-head {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 2px !important;
+    margin-bottom: 8px !important;
+  }
+  .wm-pay-group-head strong {
+    font-size: 0.86rem !important;
+  }
+  .wm-pay-group-head small {
+    font-size: 0.72rem !important;
+    line-height: 1.3 !important;
+  }
 
+  /* 4. Full-width crisp submit buttons on mobile forms */
+  #smShopForm .wm-sm-actions,
+  #smShopSaveBtn,
+  #resellerSubmitBtn,
+  #partnerSubmitBtn {
+    width: 100% !important;
+  }
+  #smShopSaveBtn,
+  #resellerSubmitBtn,
+  #partnerSubmitBtn {
+    min-height: 46px !important;
+    border-radius: 14px !important;
+    font-size: 0.92rem !important;
+    font-weight: 800 !important;
+  }
+
+  /* 5. Compact Today's Deals banner on Buy Anything (shops.html) */
+  .wm-deals-section {
+    padding: 12px !important;
+    border-radius: 16px !important;
+    margin-bottom: 12px !important;
+  }
+  .wm-deals-head {
+    margin-bottom: 8px !important;
+  }
+  .wm-deals-head h2 {
+    font-size: 1.08rem !important;
+    line-height: 1.2 !important;
+    margin: 2px 0 3px !important;
+  }
+  .wm-deals-head p {
+    font-size: 0.78rem !important;
+    line-height: 1.35 !important;
+  }
+  .wm-deal-empty-banner {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 10px !important;
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+  }
+  .wm-deal-empty-banner .wm-deal-empty-text {
+    min-width: 0;
+    flex: 1;
+  }
+  .wm-deal-empty-banner strong {
+    font-size: 0.82rem !important;
+    line-height: 1.25 !important;
+    margin-bottom: 2px !important;
+  }
+  .wm-deal-empty-banner span {
+    display: block;
+    font-size: 0.72rem !important;
+    line-height: 1.3 !important;
+  }
+  .wm-deal-empty-banner .btn {
+    flex: none !important;
+    min-height: 36px !important;
+    padding: 6px 12px !important;
+    font-size: 0.76rem !important;
+    border-radius: 10px !important;
+    white-space: nowrap !important;
+  }
+
+  /* 6. Compact 2x2 Alibaba-style trust grid on Buy Anything & Partners */
+  .wm-fraud-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    padding: 10px !important;
+    margin: 12px 0 !important;
+    border-radius: 14px !important;
+  }
+  .wm-fraud-item {
+    padding: 8px 10px !important;
+    border-radius: 10px !important;
+    background: #F6FBF7;
+    border: 1px solid #DFEDE3;
+  }
+  .wm-fraud-item strong {
+    font-size: 0.76rem !important;
+    line-height: 1.25 !important;
+    margin-bottom: 2px !important;
+  }
+  .wm-fraud-item p {
+    font-size: 0.69rem !important;
+    line-height: 1.3 !important;
+  }
+
+  /* 7. Alibaba-style full-width 2-tab switchers (Shops/Products & Reseller/Partner) */
+  .wm-mkt-tabs,
+  .wm-ws-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    width: 100% !important;
+    gap: 5px !important;
+    padding: 4px !important;
+    margin: 0 0 12px !important;
+    border-radius: 12px !important;
+  }
+  .wm-mkt-tab,
+  .wm-ws-tab {
+    justify-content: center !important;
+    padding: 9px 8px !important;
+    font-size: 0.8rem !important;
+    border-radius: 9px !important;
+    white-space: nowrap !important;
+  }
+
+  /* 8. Compact Search + Filter bar on Buy Anything */
+  .wm-mkt-filter-bar {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+  }
+  #mktSearchInput,
+  .wm-mkt-filter-bar button[type="submit"] {
+    grid-column: 1 / -1 !important;
+  }
+  .wm-mkt-filter-bar button[type="submit"] {
+    min-height: 38px !important;
+    border-radius: 10px !important;
+    font-size: 0.84rem !important;
+  }
+
+  /* 9. Tighter cards on Shop Manager & Partners */
+  .wm-sm-card,
+  .wm-ws-gate-card {
+    padding: 14px !important;
+    border-radius: 16px !important;
+  }
+  .wm-sm-settings-box {
+    padding: 12px !important;
+    border-radius: 14px !important;
+  }
+  .wm-sm-card-head h2,
+  .wm-ws-gate-head h2 {
+    font-size: 1.08rem !important;
+    line-height: 1.25 !important;
+  }
+  .wm-sm-card-head .hint,
+  .wm-ws-gate-head p {
+    font-size: 0.78rem !important;
+    line-height: 1.38 !important;
+  }
+  .wm-sm-subnav {
+    display: flex !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    gap: 6px !important;
+    padding-bottom: 4px !important;
+    flex-wrap: nowrap !important;
+  }
+  .wm-sm-subnav-btn {
+    flex: none !important;
+    white-space: nowrap !important;
+    padding: 8px 12px !important;
+    font-size: 0.78rem !important;
+  }
+}
+
+/* ================================================================
+   Mobile Overflow Fix + Single-Row Portal Header Fix
+   Unique Referral Link Cards + Dual Admin Dashboard Switcher
+   ================================================================ */
+.wm-opt-tag {
+  display: inline-flex !important;
+  width: auto !important;
+  flex: 0 0 auto !important;
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  /* Prevent #smSubNav or wide children from blowing out main CSS grid track */
+  main.section-shell.wm-mkt-page,
+  .wm-mkt-page {
+    grid-template-columns: minmax(0, 1fr) !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  #smWorkspace,
+  #smWorkspace > *,
+  .wm-sm-layout,
+  .wm-sm-card,
+  .wm-sm-settings-box,
+  .wm-sm-tabs,
+  #smSubNav,
+  .wm-partner-form,
+  .wm-ws-gate-card,
+  .wm-ws-panel {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  #smSubNav {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  .wm-sm-card-head {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .wm-sm-card-head > div {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  .wm-sm-settings-box h3,
+  .wm-sm-card p,
+  .wm-sm-card label,
+  .wm-logo-studio-card * {
+    max-width: 100% !important;
+    word-wrap: break-word;
+  }
+  .wm-logo-studio-head {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  /* Keep top portal header (Back | Brand | Login/Sign Up) strictly on 1 crisp row */
+  .wm-portal-nav {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 8px 10px !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+  .wm-portal-nav .wm-header-back {
+    flex: 0 0 30px !important;
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    padding: 0 !important;
+  }
+  .wm-portal-nav .brand {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    overflow: hidden !important;
+    gap: 5px !important;
+    white-space: nowrap !important;
+  }
+  .wm-portal-nav .wm-logo-ring {
+    width: 28px !important;
+    height: 28px !important;
+    flex: 0 0 28px !important;
+  }
+  .wm-portal-nav .wm-brand-lockup,
+  body.has-wm-app-nav header.nav.wm-portal-nav .brand > .wm-brand-lockup {
+    font-size: 13.5px !important;
+    flex: 0 0 auto !important;
+  }
+  .wm-portal-nav .wm-portal-sub-brand,
+  body.has-wm-app-nav header.nav.wm-portal-nav .brand > .wm-portal-sub-brand {
+    display: block !important;
+    flex: 1 1 auto !important;
+    margin-left: 0 !important;
+    font-size: 11px !important;
+    padding-left: 6px !important;
+    border-left-width: 1.5px !important;
+    letter-spacing: 0.01em !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    min-width: 0 !important;
+  }
+  .wm-portal-nav .nav-actions {
+    position: static !important;
+    flex: 0 0 auto !important;
+    margin-left: auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+    transform: none !important;
+  }
+  .wm-portal-nav .nav-actions .btn,
+  .wm-portal-nav .nav-actions a {
+    padding: 6px 8px !important;
+    min-height: 29px !important;
+    font-size: 11px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+  }
+  body.has-wm-app-nav .wm-mkt-hero-actions .btn {
+    white-space: nowrap !important;
+    padding: 10px 12px !important;
+    font-size: 0.78rem !important;
+  }
+  /* Tighten oversized gap inside logged-out auth gate card */
+  .wm-auth-cta-bar {
+    gap: 14px !important;
+    min-height: 0 !important;
+  }
+}
+
+/* Unique Referral Link Card (Reseller & Partner Dashboards) */
+.wm-unique-link-card {
+  margin: 14px 0 18px;
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #F0FDF4 0%, #FFFFFF 100%);
+  border: 1.5px solid #BBF7D0;
+  box-shadow: 0 8px 24px -18px rgba(21, 128, 61, 0.35);
+}
+.wm-ul-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.wm-ul-head h3 {
+  margin: 2px 0 0;
+  font-size: 1.02rem;
+  color: #14532D;
+}
+.wm-ul-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.wm-ul-row label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #166534;
+  margin-bottom: 5px;
+}
+.wm-ul-input-wrap {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.wm-ul-input-wrap input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid #BBF7D0;
+  background: #FFFFFF;
+  color: #14532D;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.76rem;
+}
+.wm-ul-input-wrap .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 8px 12px;
+  min-height: 36px;
+  border-radius: 10px;
+}
+@media (max-width: 760px) {
+  .wm-ul-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .wm-unique-link-card {
+    padding: 12px;
+  }
+  .wm-ul-input-wrap {
+    flex-wrap: wrap;
+  }
+  .wm-ul-input-wrap input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .wm-ul-input-wrap .btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}
+
+/* Dual Admin Dashboard Switcher (Lost & Found | Shops & All) */
+.admin-mode-side-switch,
+.admin-mode-top-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.admin-mode-side-switch {
+  margin: 10px 0 12px;
+}
+.admin-mode-top-switch {
+  background: #EEF7F1;
+  border-color: #C9E2D2;
+}
+.admin-mode-pill {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.admin-mode-side-switch .admin-mode-pill {
+  color: rgba(255, 255, 255, 0.78);
+}
+.admin-mode-side-switch .admin-mode-pill.is-active {
+  background: #FFFFFF;
+  color: #14532D;
+}
+.admin-mode-top-switch .admin-mode-pill {
+  color: #365744;
+}
+.admin-mode-top-switch .admin-mode-pill.is-active {
+  background: #15803D;
+  color: #FFFFFF;
+}
+
+.admin-mode-chooser {
+  padding: 28px 18px 40px;
+  max-width: 900px;
+  margin: 0 auto;
+}
+.admin-chooser-head {
+  text-align: center;
+  margin-bottom: 24px;
+}
+.admin-chooser-head h2 {
+  font-size: 1.7rem;
+  margin: 6px 0 8px;
+  color: #0F291A;
+}
+.admin-chooser-head p {
+  margin: 0 auto;
+  max-width: 520px;
+  color: #4F6B5A;
+  font-size: 0.94rem;
+}
+.admin-chooser-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.admin-chooser-card {
+  appearance: none;
+  text-align: left;
+  padding: 26px 24px;
+  border-radius: 20px;
+  border: 1.5px solid #D1E7D8;
+  background: #FFFFFF;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 14px 30px -22px rgba(9, 36, 21, 0.35);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.admin-chooser-card:hover {
+  transform: translateY(-2px);
+  border-color: #15803D;
+  box-shadow: 0 20px 36px -22px rgba(21, 128, 61, 0.42);
+}
+.admin-chooser-card.is-shops {
+  background: linear-gradient(145deg, #0D351E 0%, #15803D 100%);
+  border-color: rgba(167, 243, 208, 0.35);
+  color: #FFFFFF;
+}
+.admin-chooser-ico {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: #ECFDF5;
+  color: #15803D;
+}
+.admin-chooser-card.is-shops .admin-chooser-ico {
+  background: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+}
+.admin-chooser-card h3 {
+  margin: 4px 0 0;
+  font-size: 1.24rem;
+  color: #0F291A;
+}
+.admin-chooser-card.is-shops h3 {
+  color: #FFFFFF;
+}
+.admin-chooser-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: #4A6555;
+  flex: 1;
+}
+.admin-chooser-card.is-shops p {
+  color: rgba(255, 255, 255, 0.86);
+}
+.admin-chooser-cta {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: #15803D;
+}
+.admin-chooser-card.is-shops .admin-chooser-cta {
+  color: #DCFCE7;
+}
+@media (max-width: 720px) {
+  .admin-chooser-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-mode-top-switch {
+    display: none;
+  }
+  .admin-chooser-card {
+    padding: 20px 18px;
+  }
+}
 

@@ -400,11 +400,11 @@ async function loadDeals() {
       grid.style.display = "block";
       grid.replaceChildren(
         h("div", { class: "wm-deal-empty-banner" },
-          h("div", {},
-            h("strong", { text: "No live flash deals right now — want your offer pinned here?" }),
-            h("span", { text: "Shopkeepers can promote a Today’s Deal (24 Hours · Rs. 300) or Weekly Sale (7 Days · Rs. 1,500) after Admin payment verification." })
+          h("div", { class: "wm-deal-empty-text" },
+            h("strong", { text: "No live flash deals right now" }),
+            h("span", { text: "Pin your 24h (Rs. 300) or 7d (Rs. 1,500) offer first." })
           ),
-          h("a", { class: "btn btn-sm", href: "shop-manager.html#smDealsSection" }, "Promote a Deal")
+          h("a", { class: "btn btn-sm", href: "shop-manager.html#smDealsSection" }, "Promote Deal")
         )
       );
       return;

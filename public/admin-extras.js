@@ -1575,7 +1575,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           h("div", { class: "admin-contact-top" },
             h("div", {},
               h("strong", {}, `${p.shopName || p.name} (${p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover"})`),
-              h("p", { class: "hint" }, `${p.name} · ${p.area ? `${p.area}, ` : ""}${p.city} · WhatsApp: ${p.whatsapp}${p.operatingHours ? ` · ${p.operatingHours}` : ""}`)
+              h("p", { class: "hint" }, `${p.partnerCode ? `Code: ${p.partnerCode} · ` : ""}${p.name} · ${p.area ? `${p.area}, ` : ""}${p.city} · WhatsApp: ${p.whatsapp}${p.operatingHours ? ` · ${p.operatingHours}` : ""}`)
             ),
             h("span", { class: `badge ${cls}` }, p.status)
           ),

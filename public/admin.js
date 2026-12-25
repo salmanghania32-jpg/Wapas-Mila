@@ -586,6 +586,13 @@ function openAdminTab(tabName) {
     ? SETTINGS_SUB_TABS.get(tabName)
     : (btn?.querySelector(".admin-tab-label")?.textContent || btn?.textContent || "Overview");
   if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = titleText.replace(/^\d+\.\s*/, "");
+  const chooser = document.getElementById("adminModeChooser");
+  if (chooser) chooser.hidden = true;
+  if (tabName === "shops" || tabName === "partners" || tabName === "payments") {
+    if (typeof activeAdminMode !== "undefined" && activeAdminMode !== "shops") setAdminMode("shops", false);
+  } else if (["overview", "users", "approvals", "lost", "found", "returned", "reports"].includes(tabName)) {
+    if (typeof activeAdminMode !== "undefined" && activeAdminMode !== "lf") setAdminMode("lf", false);
+  }
   closeAdminMenu();
   window.scrollTo({ top: 0, behavior: "instant" });
 }
@@ -598,6 +605,39 @@ document.querySelectorAll(".sidebar .tab[data-tab]").forEach(btn => btn.addEvent
 document.querySelectorAll("[data-jump-tab]").forEach(btn => btn.addEventListener("click", () => {
   openAdminTab(btn.dataset.jumpTab);
 }));
+
+let activeAdminMode = "lf";
+
+function showAdminModeChooser() {
+  const chooser = document.getElementById("adminModeChooser");
+  document.querySelectorAll(".admin-main > section").forEach(s => { s.hidden = s !== chooser; });
+  if (chooser) chooser.hidden = false;
+  const backBar = $("#adminSettingsBackBar");
+  if (backBar) backBar.hidden = true;
+  if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = "Choose Dashboard";
+  document.querySelectorAll(".sidebar .tab").forEach(b => b.classList.remove("active"));
+  closeAdminMenu();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+function setAdminMode(mode, openDefaultTab = true) {
+  activeAdminMode = mode === "shops" ? "shops" : "lf";
+  document.body.dataset.adminMode = activeAdminMode;
+  document.querySelectorAll("[data-set-admin-mode]").forEach(btn => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-set-admin-mode") === activeAdminMode);
+  });
+  document.querySelectorAll("#adminSidebar [data-admin-mode]").forEach(el => {
+    el.hidden = el.getAttribute("data-admin-mode") !== activeAdminMode;
+  });
+  if (openDefaultTab) {
+    openAdminTab(activeAdminMode === "shops" ? "shops" : "overview");
+  }
+}
+
+document.querySelectorAll("[data-set-admin-mode]").forEach(btn => {
+  btn.addEventListener("click", () => setAdminMode(btn.getAttribute("data-set-admin-mode"), true));
+});
+$("#adminSwitchHubBtn")?.addEventListener("click", showAdminModeChooser);
 
 function enterDashboard(unlockUntil) {
   currentUnlockUntil = unlockUntil;
@@ -612,6 +652,8 @@ function enterDashboard(unlockUntil) {
   refreshAdminAvatars();
   clearTimeout(lockTimer);
   lockTimer = setTimeout(() => { toast("Admin session expired. Please unlock again.", true); signOut(auth); }, Math.max(1000, unlockUntil - Date.now()));
+  setAdminMode("lf", false);
+  showAdminModeChooser();
   refreshAll();
 }
 

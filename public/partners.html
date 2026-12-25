@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=71">
+<link rel="stylesheet" href="style.css?v=76">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -169,7 +169,7 @@
         </div>
       </div>
 
-      <form id="resellerApplyForm" class="wm-partner-form">
+      <form id="resellerApplyForm" class="wm-partner-form" novalidate>
         <div class="wm-form-2col">
           <div class="field">
             <label for="resFullName">Full Name *</label>
@@ -180,17 +180,17 @@
             <input id="resPhone" required inputmode="tel" placeholder="03001234567">
           </div>
         </div>
-        <div class="wm-form-2col">
+        <div class="wm-form-2col wm-mobile-2col">
           <div class="field">
             <label for="resCity">City *</label>
-            <input id="resCity" required maxlength="60" placeholder="e.g. Shorkot">
+            <input id="resCity" required maxlength="60" placeholder="Shorkot">
           </div>
           <div class="field">
-            <label for="resArea">Area / Town (optional)</label>
-            <input id="resArea" maxlength="100" placeholder="e.g. Main Bazaar / Model Town">
+            <label for="resArea">Area / Town</label>
+            <input id="resArea" maxlength="100" placeholder="Main Bazaar">
           </div>
         </div>
-        <div class="wm-form-2col">
+        <div class="wm-form-2col wm-mobile-2col">
           <div class="field">
             <label for="resPayoutMethod">Payout Method *</label>
             <select id="resPayoutMethod" required>
@@ -198,12 +198,12 @@
               <option value="JAZZCASH">JazzCash</option>
               <option value="SADAPAY">SadaPay</option>
               <option value="NAYAPAY">NayaPay</option>
-              <option value="BANK">Bank Account / IBAN</option>
+              <option value="BANK">Bank / IBAN</option>
             </select>
           </div>
           <div class="field">
-            <label for="resPayoutTitle">Account Holder Title *</label>
-            <input id="resPayoutTitle" required maxlength="80" placeholder="Exact name on account">
+            <label for="resPayoutTitle">Account Title *</label>
+            <input id="resPayoutTitle" required maxlength="80" placeholder="Account name">
           </div>
         </div>
         <div class="wm-form-2col">
@@ -227,6 +227,7 @@
           <label for="resNote">Short Experience Note (optional)</label>
           <textarea id="resNote" rows="2" maxlength="500" placeholder="Briefly describe how you plan to share products and bring genuine orders..."></textarea>
         </div>
+        <div id="resellerFormMsg" class="alert" hidden role="status" style="margin:6px 0"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <button type="submit" class="btn" id="resellerSubmitBtn">Submit Reseller Application</button>
           <button type="button" class="btn btn-outline" id="cancelResellerEditBtn" hidden>Cancel Edit</button>
@@ -249,8 +250,36 @@
             <strong id="myRefCodeText">WM-XXXX</strong>
           </div>
           <button type="button" class="btn btn-sm" style="background:#FFFFFF;color:#14532D" id="copyRefCodeBtn">Copy Code</button>
-          <button type="button" class="btn btn-sm btn-outline" style="color:#FFFFFF;border-color:rgba(255,255,255,.45)" id="copyRefLinkBtn">Copy Store Link</button>
-          <button type="button" class="btn btn-sm btn-outline" style="color:#FFFFFF;border-color:rgba(255,255,255,.45)" id="copyRefPitchBtn">Copy Pitch</button>
+          <button type="button" class="btn btn-sm btn-outline" style="background:rgba(255,255,255,.16);color:#FFFFFF;border-color:rgba(255,255,255,.48)" id="copyRefLinkBtn">Copy Store Link</button>
+          <button type="button" class="btn btn-sm btn-outline" style="background:rgba(255,255,255,.16);color:#FFFFFF;border-color:rgba(255,255,255,.48)" id="copyRefPitchBtn">Copy Pitch</button>
+        </div>
+      </div>
+
+      <!-- Unique Reseller Referral Links Box -->
+      <div class="wm-unique-link-card" id="rwUniqueLinksCard">
+        <div class="wm-ul-head">
+          <div>
+            <span class="section-kicker">Your Unique Referral Links</span>
+            <h3>Share &amp; Earn Automatically</h3>
+          </div>
+          <span class="wm-ws-status-chip is-approved">Active</span>
+        </div>
+        <div class="wm-ul-grid">
+          <div class="wm-ul-row">
+            <label for="rwRefLinkInput">Bazaar &amp; Buyer Referral Link</label>
+            <div class="wm-ul-input-wrap">
+              <input id="rwRefLinkInput" type="text" readonly value="">
+              <button type="button" class="btn btn-sm" id="rwCopyUniqueLinkBtn">Copy</button>
+              <a class="btn btn-outline btn-sm" id="rwWaShareLinkBtn" target="_blank" rel="noopener noreferrer" href="#">WhatsApp</a>
+            </div>
+          </div>
+          <div class="wm-ul-row">
+            <label for="rwShopInviteInput">Invite Local Shop Link (Auto-fills your code)</label>
+            <div class="wm-ul-input-wrap">
+              <input id="rwShopInviteInput" type="text" readonly value="">
+              <button type="button" class="btn btn-sm" id="rwCopyShopInviteBtn">Copy</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -367,7 +396,7 @@
           <p>Become a verified local handover spot or onboard local businesses in your city. Every partner is reviewed by Admin to prevent fraud and protect buyers and sellers.</p>
         </div>
       </div>
-      <form id="partnerForm" class="wm-partner-form">
+      <form id="partnerForm" class="wm-partner-form" novalidate>
         <div class="field">
           <label for="partRole">Partner Role *</label>
           <select id="partRole">
@@ -385,24 +414,24 @@
             <input id="partShopName" maxlength="80" placeholder="e.g. Al-Madina Mobiles">
           </div>
         </div>
-        <div class="wm-form-2col">
+        <div class="wm-form-2col wm-mobile-2col">
           <div class="field">
             <label for="partCity">City *</label>
-            <input id="partCity" required maxlength="60" placeholder="e.g. Shorkot">
+            <input id="partCity" required maxlength="60" placeholder="Shorkot">
           </div>
           <div class="field">
             <label for="partArea">Area / Bazaar</label>
-            <input id="partArea" maxlength="100" placeholder="e.g. Main Bazaar">
+            <input id="partArea" maxlength="100" placeholder="Main Bazaar">
           </div>
         </div>
-        <div class="wm-form-2col">
+        <div class="wm-form-2col wm-mobile-2col">
           <div class="field">
-            <label for="partWhatsapp">WhatsApp Number *</label>
+            <label for="partWhatsapp">WhatsApp *</label>
             <input id="partWhatsapp" required inputmode="tel" placeholder="03001234567">
           </div>
           <div class="field">
-            <label for="partHours">Operating Hours</label>
-            <input id="partHours" maxlength="80" placeholder="9:00 AM – 9:00 PM" value="9:00 AM – 9:00 PM">
+            <label for="partHours">Hours</label>
+            <input id="partHours" maxlength="80" placeholder="9 AM – 9 PM" value="9:00 AM – 9:00 PM">
           </div>
         </div>
         <div class="field">
@@ -413,6 +442,7 @@
           <label for="partMessage">Short Note</label>
           <textarea id="partMessage" rows="3" maxlength="600" placeholder="Tell us about your shop visibility or how many local businesses you can onboard..."></textarea>
         </div>
+        <div id="partnerFormMsg" class="alert" hidden role="status" style="margin:6px 0"></div>
         <button type="submit" class="btn" id="partnerSubmitBtn">Submit Partner Application</button>
       </form>
     </div>
@@ -426,6 +456,34 @@
           <p id="pwSubtitle">Listed live in the Wapas Mila Approved Partners Directory</p>
         </div>
         <span class="wm-ws-status-chip" id="pwRoleBadge" style="background:#FFFFFF;color:#14532D">Safe Handover Point</span>
+      </div>
+
+      <!-- Unique Partner Referral Link & Code Card -->
+      <div class="wm-unique-link-card" id="pwUniqueLinkCard">
+        <div class="wm-ul-head">
+          <div>
+            <span class="section-kicker">Your Unique Partner Link &amp; Code</span>
+            <h3>Code: <span id="pwPartnerCodeText">WM-PXXXX</span></h3>
+          </div>
+          <button type="button" class="btn btn-sm" id="pwCopyCodeBtn">Copy Code</button>
+        </div>
+        <div class="wm-ul-grid">
+          <div class="wm-ul-row">
+            <label for="pwRefLinkInput">Unique Partner Referral Link (Bazaar &amp; Shops)</label>
+            <div class="wm-ul-input-wrap">
+              <input id="pwRefLinkInput" type="text" readonly value="">
+              <button type="button" class="btn btn-sm" id="pwCopyRefLinkBtn">Copy</button>
+              <a class="btn btn-outline btn-sm" id="pwWaShareBtn" target="_blank" rel="noopener noreferrer" href="#">WhatsApp</a>
+            </div>
+          </div>
+          <div class="wm-ul-row">
+            <label for="pwDirLinkInput">Your Verified Shop-Invite / Directory Link</label>
+            <div class="wm-ul-input-wrap">
+              <input id="pwDirLinkInput" type="text" readonly value="">
+              <button type="button" class="btn btn-sm" id="pwCopyDirLinkBtn">Copy</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="wm-pw-grid">
@@ -484,7 +542,7 @@
 </footer>
 
 <script src="site.js?v=12" defer></script>
-<script type="module" src="partners.js?v=4"></script>
+<script type="module" src="partners.js?v=5"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>
