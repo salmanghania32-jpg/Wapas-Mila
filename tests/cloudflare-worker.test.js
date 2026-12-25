@@ -31,8 +31,8 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 98);
-  assert.equal(apiRouteInventory.length, 97);
+  assert.equal(body.migratedRoutes.length, 146);
+  assert.equal(apiRouteInventory.length, 145);
   assert.ok(body.migratedRoutes.includes("POST /api/posts/:id/photos/:index"));
   assert.ok(body.migratedRoutes.includes("DELETE /api/admin/posts/:id"));
   assert.ok(body.migratedRoutes.includes("GET /api/admin/settings"));
@@ -57,6 +57,16 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.ok(body.migratedRoutes.includes("POST /api/attachments/:id/scan"));
   assert.ok(body.migratedRoutes.includes("POST /api/location/verify"));
   assert.ok(body.migratedRoutes.includes("POST /api/admin/reports/:id/:action"));
+  assert.ok(body.migratedRoutes.includes("POST /api/shops"));
+  assert.ok(body.migratedRoutes.includes("GET /api/my/shops"));
+  assert.ok(body.migratedRoutes.includes("POST /api/resellers/join"));
+  assert.ok(body.migratedRoutes.includes("GET /api/reseller/workspace"));
+  assert.ok(body.migratedRoutes.includes("POST /api/partners/apply"));
+  assert.ok(body.migratedRoutes.includes("POST /api/deals"));
+  assert.ok(body.migratedRoutes.includes("POST /api/orders"));
+  assert.ok(body.migratedRoutes.includes("GET /api/public/earn-highlights"));
+  assert.ok(body.migratedRoutes.includes("POST /api/payments/verify-and-submit"));
+  assert.ok(body.migratedRoutes.includes("GET /api/admin/payment-requests"));
 });
 
 test("Worker app returns JSON 404 for unknown API routes", async () => {

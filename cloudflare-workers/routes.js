@@ -49,6 +49,7 @@ import {
 } from "./workspace-logic.js";
 import { unreadCount } from "../public/chat-receipts.js";
 import { fetchDailyOnlineWelcomePhotos } from "../public/welcome-feed.js";
+import { registerMarketplaceRoutes } from "./marketplace-routes.js";
 
 const POST_TYPES = ["LOST", "FOUND", "STOLEN"];
 const CATEGORIES = [
@@ -58,6 +59,7 @@ const CATEGORIES = [
 ];
 const POST_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_BODY_BYTES = 300 * 1024;
+const MAX_UPLOAD_BODY_BYTES = 4 * 1024 * 1024;
 const { scrypt } = scryptModule;
 const attempts = new Map();
 const ownerCache = new WeakMap();
@@ -141,7 +143,7 @@ function routeParams(pathname, route) {
       }
       if (!decoded || decoded.includes("/") || decoded.includes("..")) return null;
       if (key === "chatId" && !CHAT_ID.test(decoded)) return null;
-      if ((key === "id" || key === "uid" || key === "postId") && !POST_ID.test(decoded)) return null;
+      if (["id", "uid", "postId", "mediaId", "shopId", "productId", "linkId", "dealId", "orderId"].includes(key) && !POST_ID.test(decoded)) return null;
       params[key] = decoded;
     } else if (expected[index] !== actual[index]) {
       return null;
@@ -418,11 +420,11 @@ function stripUnsafeKeysWorker(value, depth = 0) {
   return value;
 }
 
-async function parseBody(request) {
+async function parseBody(request, maxBytes = MAX_BODY_BYTES) {
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > MAX_BODY_BYTES) return { error: apiError("Request body is too large.", 413) };
+  if (contentLength > maxBytes) return { error: apiError("Request body is too large.", 413) };
   const raw = await request.text();
-  if (utf8.encode(raw).length > MAX_BODY_BYTES) return { error: apiError("Request body is too large.", 413) };
+  if (utf8.encode(raw).length > maxBytes) return { error: apiError("Request body is too large.", 413) };
   if (!raw) return { body: {} };
   try {
     return { body: stripUnsafeKeysWorker(JSON.parse(raw)) };
@@ -553,6 +555,7 @@ async function verifySignedIn(request, db) {
     authUser: {
       uid: decoded.uid,
       email: decoded.email || profile?.email || "",
+      emailVerified: decoded.email_verified === true,
       displayName: profile?.fullName || decoded.name || decoded.email || "Wapas Mila Member",
       profile
     }
@@ -5095,6 +5098,22 @@ register("GET", "/api/public/welcome-photos", "public", async () => {
   }
 });
 
+registerMarketplaceRoutes({
+  register,
+  json,
+  apiError,
+  text,
+  toMillis,
+  readDocument,
+  writeLog,
+  fieldFilter,
+  uidFromDocument,
+  POST_ID,
+  rateLimit,
+  cleanError,
+  getOwner
+});
+
 const adapterCache = new WeakMap();
 
 function getAdapter(env) {
@@ -5203,7 +5222,17 @@ export async function handleRequest(request, env = {}, options = {}) {
   }
   let parsed = { body: {} };
   if (request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
-    parsed = await parseBody(request);
+    const isMediaUpload = (
+      (request.method === "POST" || request.method === "PUT")
+      && (
+        url.pathname === "/api/shops"
+        || url.pathname.startsWith("/api/shops/")
+        || url.pathname.startsWith("/api/products/")
+        || url.pathname === "/api/deals"
+        || url.pathname === "/api/payments/verify-and-submit"
+      )
+    );
+    parsed = await parseBody(request, isMediaUpload ? MAX_UPLOAD_BODY_BYTES : MAX_BODY_BYTES);
     if (parsed.error) return applyHeaders(parsed.error, request, env);
   }
   const db = options.adapter || getAdapter(env);

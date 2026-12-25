@@ -1,0 +1,3143 @@
+import {
+  FirestoreFieldValue,
+  FirestoreTimestamp
+} from "./firebase-rest.js";
+
+const SHOPS_COLLECTION = "shops";
+const SHOP_PRODUCTS_COLLECTION = "shop_products";
+const SHOP_MEDIA_COLLECTION = "shop_media";
+const SHOP_ORDERS_COLLECTION = "shop_orders";
+const SHOP_REVIEWS_COLLECTION = "shop_reviews";
+const PARTNERS_COLLECTION = "partners";
+const RESELLERS_COLLECTION = "resellers";
+const RESELLER_LINKS_COLLECTION = "reseller_links";
+const RESELLER_WITHDRAWALS_COLLECTION = "reseller_withdrawals";
+const COMMISSIONS_COLLECTION = "referral_commissions";
+const DEALS_COLLECTION = "featured_deals";
+const PAYMENTS_COLLECTION = "payment_requests";
+const PAYMENT_SHOTS_COLLECTION = "payment_screenshots";
+const EARN_HIGHLIGHTS_COLLECTION = "earn_highlights";
+
+const STANDARD_DELIVERY_FEE = 150;
+const FREE_DELIVERY_THRESHOLD = 3000;
+const MIN_WITHDRAWAL_PKR = 1000;
+
+const EARN_PLANS = Object.freeze([
+  {
+    id: "URGENT_24H",
+    name: "Urgent Boost Post (24 Hours)",
+    price: 150,
+    durationHours: 24,
+    kind: "URGENT",
+    badge: "Most Popular",
+    summary: "Pin your Lost, Found or Stolen post at the top of the public feed for 24 hours so nearby people see it first."
+  },
+  {
+    id: "URGENT_72H",
+    name: "Urgent Boost Post (72 Hours)",
+    price: 300,
+    durationHours: 72,
+    kind: "URGENT",
+    badge: "Best Reach",
+    summary: "Keep your urgent post highlighted for 3 full days with priority city visibility."
+  },
+  {
+    id: "SHOP_SPONSOR",
+    name: "Local Shop Sponsor / Safe Handover Point",
+    price: 2000,
+    durationHours: 24 * 30,
+    kind: "SPONSOR",
+    badge: "Monthly",
+    summary: "Feature your shop, mobile center, pharmacy or cafe as an Official Wapas Mila Safe Handover Point in your city."
+  },
+  {
+    id: "QR_TAG",
+    name: "QR Safety Tag Sticker (Pre-Order)",
+    price: 150,
+    durationHours: 0,
+    kind: "QR_TAG",
+    badge: "Pre-Order",
+    summary: "Order a waterproof QR sticker for bikes, wallets, keys or bags so honest finders can contact you safely."
+  }
+]);
+const EARN_PLAN_MAP = new Map(EARN_PLANS.map(p => [p.id, p]));
+
+const PAYMENT_AI_TOOL_PATTERNS = [
+  { regex: /\bmidjourney\b/i, kind: "AI_GENERATED", label: "Midjourney" },
+  { regex: /\bdall[\s·-]*e\b/i, kind: "AI_GENERATED", label: "DALL-E" },
+  { regex: /\bstable[\s_-]*diffusion\b/i, kind: "AI_GENERATED", label: "Stable Diffusion" },
+  { regex: /\bcomfyui\b/i, kind: "AI_GENERATED", label: "ComfyUI" },
+  { regex: /\bautomatic1111\b/i, kind: "AI_GENERATED", label: "Automatic1111" },
+  { regex: /\badobe[\s_-]*firefly\b/i, kind: "AI_GENERATED", label: "Adobe Firefly" },
+  { regex: /\bimagen\b/i, kind: "AI_GENERATED", label: "Imagen" },
+  { regex: /\bsynthid\b/i, kind: "AI_GENERATED", label: "SynthID" },
+  { regex: /\bleonardo\.?ai\b/i, kind: "AI_GENERATED", label: "Leonardo AI" },
+  { regex: /\bideogram\b/i, kind: "AI_GENERATED", label: "Ideogram" },
+  { regex: /\bai[\s_-]*generated\b/i, kind: "AI_GENERATED", label: "AI-generated marker" },
+  { regex: /\baigc\b/i, kind: "AI_GENERATED", label: "AIGC marker" },
+  { regex: /\bgemini\b.{0,40}\b(generat|imagen|synth|google ai)\b/i, kind: "AI_GENERATED", label: "Gemini generated image marker" },
+  { regex: /\bc2pa\b.{0,80}\b(trainedalgorithmicmedia|ai|generat)\b/i, kind: "AI_GENERATED", label: "C2PA AI provenance marker" },
+  { regex: /\badobe[\s_-]*photoshop\b/i, kind: "EDITED", label: "Adobe Photoshop" },
+  { regex: /\bphotopea\b/i, kind: "EDITED", label: "Photopea" },
+  { regex: /\bcanva\b/i, kind: "EDITED", label: "Canva" },
+  { regex: /\bgimp\b/i, kind: "EDITED", label: "GIMP" },
+  { regex: /\bpicsart\b/i, kind: "EDITED", label: "PicsArt" },
+  { regex: /\bpixelmator\b/i, kind: "EDITED", label: "Pixelmator" },
+  { regex: /\bsnapseed\b/i, kind: "EDITED", label: "Snapseed" },
+  { regex: /\bcoreldraw\b/i, kind: "EDITED", label: "CorelDRAW" },
+  { regex: /\bfigma\b/i, kind: "EDITED", label: "Figma" },
+  { regex: /\bfake[\s_-]*receipt\b/i, kind: "EDITED", label: "Fake receipt editor marker" }
+];
+
+function normalizePaymentTid(raw) {
+  return String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 40);
+}
+
+function bytesToAscii(bytes, start, end) {
+  let out = "";
+  const stop = Math.min(end, bytes.length);
+  for (let i = Math.max(0, start); i < stop; i++) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+}
+
+function bytesToPrintable(bytes, start, end) {
+  let out = "";
+  const stop = Math.min(end, bytes.length);
+  let lastSpace = true;
+  for (let i = Math.max(0, start); i < stop; i++) {
+    const c = bytes[i];
+    if (c >= 0x20 && c <= 0x7e) {
+      out += String.fromCharCode(c);
+      lastSpace = false;
+    } else if (!lastSpace) {
+      out += " ";
+      lastSpace = true;
+    }
+  }
+  return out.trim();
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const arr = new Uint8Array(digest);
+  let out = "";
+  for (let i = 0; i < arr.length; i++) {
+    out += arr[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function extractImageMetadataStringsWeb(bytes, mimeType) {
+  const chunks = [];
+  const pushSlice = (start, end) => {
+    if (end <= start) return;
+    const printable = bytesToPrintable(bytes, start, end);
+    if (printable.length >= 4) chunks.push(printable);
+  };
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  if (mimeType === "image/png") {
+    let offset = 8;
+    while (offset + 8 <= bytes.length && chunks.length < 80) {
+      const length = view.getUint32(offset, false);
+      const type = bytesToAscii(bytes, offset + 4, offset + 8);
+      const dataStart = offset + 8;
+      const dataEnd = dataStart + length;
+      if (dataEnd > bytes.length) break;
+      if (type === "tEXt" || type === "iTXt" || type === "eXIf") {
+        pushSlice(dataStart, Math.min(dataEnd, dataStart + 32768));
+      }
+      if (type === "IEND") break;
+      offset = dataEnd + 4;
+    }
+  } else if (mimeType === "image/jpeg") {
+    let offset = 2;
+    while (offset + 4 <= bytes.length && chunks.length < 80) {
+      if (bytes[offset] !== 0xff) break;
+      const marker = bytes[offset + 1];
+      if (marker === 0xda || marker === 0xd9) break;
+      if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) {
+        offset += 2;
+        continue;
+      }
+      const segLen = view.getUint16(offset + 2, false);
+      if (segLen < 2 || offset + 2 + segLen > bytes.length) break;
+      if ((marker >= 0xe1 && marker <= 0xef) || marker === 0xfe) {
+        pushSlice(offset + 4, Math.min(offset + 2 + segLen, offset + 4 + 32768));
+      }
+      offset += 2 + segLen;
+    }
+  } else if (mimeType === "image/webp") {
+    let offset = 12;
+    while (offset + 8 <= bytes.length && chunks.length < 80) {
+      const fourcc = bytesToAscii(bytes, offset, offset + 4);
+      const size = view.getUint32(offset + 4, true);
+      const dataStart = offset + 8;
+      const dataEnd = dataStart + size;
+      if (dataEnd > bytes.length) break;
+      if (fourcc === "EXIF" || fourcc === "XMP ") {
+        pushSlice(dataStart, Math.min(dataEnd, dataStart + 32768));
+      }
+      offset = dataEnd + (size % 2);
+    }
+  }
+
+  pushSlice(0, Math.min(16384, bytes.length));
+  if (bytes.length > 24576) pushSlice(bytes.length - 8192, bytes.length);
+  return chunks.join(" ").slice(0, 65536);
+}
+
+async function inspectPaymentScreenshotBytes(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 8 * 1024) {
+    return { ok: false, blocked: true, verdict: "NOT_A_RECEIPT", reason: "Screenshot file is too small or corrupted. Please upload a clear payment receipt image (at least 8 KB)." };
+  }
+  if (bytes.length > 2.6 * 1024 * 1024) {
+    return { ok: false, blocked: true, verdict: "INVALID_SIZE", reason: "Screenshot is too large (max 2.5 MB). Please upload the original screenshot directly." };
+  }
+  const format = detectImageFormatFromMagic(bytes);
+  if (!format) {
+    return { ok: false, blocked: true, verdict: "NOT_A_RECEIPT", reason: "Only real JPG, PNG, or WebP screenshots are allowed." };
+  }
+  const sha256 = await sha256Hex(bytes);
+  const metadataText = extractImageMetadataStringsWeb(bytes, format.mimeType);
+  for (const rule of PAYMENT_AI_TOOL_PATTERNS) {
+    if (rule.regex.test(metadataText)) {
+      return {
+        ok: false,
+        blocked: true,
+        verdict: rule.kind,
+        flagTool: rule.label,
+        mimeType: format.mimeType,
+        sha256,
+        reason: rule.kind === "AI_GENERATED"
+          ? `Blocked: This image appears to be AI-generated (${rule.label} signature detected). Only genuine SadaPay screenshots are accepted.`
+          : `Blocked: This screenshot shows signs of editing software (${rule.label} detected). Please upload the original unedited screenshot from your wallet app.`
+      };
+    }
+  }
+  return {
+    ok: true,
+    blocked: false,
+    mimeType: format.mimeType,
+    ext: format.ext,
+    sizeBytes: bytes.length,
+    sha256
+  };
+}
+
+function parsePaymentDataUrlWeb(dataUrl) {
+  const str = String(dataUrl || "").trim();
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(str);
+  if (!match) return null;
+  const declaredMime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const b64 = match[2].replace(/\s+/g, "");
+  if (!b64 || b64.length > 3.6 * 1024 * 1024) return null;
+  try {
+    const bytes = base64ToUint8Array(b64);
+    if (!bytes.length) return null;
+    return { declaredMime, base64: b64, bytes };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyScreenshotWithGeminiWeb(env, base64, mimeType, expected) {
+  const apiKey = String(env?.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    return {
+      aiChecked: false,
+      verdict: "BASIC_PASSED",
+      confidence: 0,
+      reasons: ["Automated AI visual scanner is awaiting GEMINI_API_KEY configuration. Basic file, metadata, and duplicate checks passed."],
+      detectedRecipient: "",
+      detectedNumber: "",
+      detectedAmount: 0,
+      detectedTid: ""
+    };
+  }
+
+  const prompt = [
+    "You are a strict payment receipt fraud and AI-image forensic verifier for Wapas Mila in Pakistan.",
+    "Inspect this uploaded payment screenshot carefully.",
+    `Expected recipient name: ${SADAPAY_DETAILS.accountName}`,
+    `Expected recipient wallet/account: ${SADAPAY_DETAILS.method} ${SADAPAY_DETAILS.number} (last 4 digits ${SADAPAY_DETAILS.lastFour})`,
+    `Expected minimum amount (PKR): ${expected.amount}`,
+    `User-entered Transaction ID (TID): ${expected.tid}`,
+    "Check for:",
+    "1) Signs of AI-generated image (garbled text, weird fonts, distorted icons, glossy synthetic phone mockups, wrong currency symbols, inconsistent Urdu/English glyphs, fake status bar icons).",
+    "2) Signs of photo editing or tampering (misaligned digits in amount/date/TID, mismatched font weights or background rectangles behind numbers, pasted text, cropped/blurry edited patches, Canva/Photoshop layout).",
+    "3) Whether it is genuinely a Pakistani mobile banking/wallet payment confirmation screenshot (SadaPay, EasyPaisa, JazzCash, NayaPay, Raast, or Pakistani bank app).",
+    "4) Whether the recipient name, number (if shown), amount, and Transaction ID match or conflict.",
+    "Set verdict strictly to one of: AUTHENTIC, SUSPICIOUS, AI_GENERATED, EDITED, NOT_A_RECEIPT.",
+    "Only use AUTHENTIC if it clearly looks like a genuine, unedited Pakistani payment receipt with no AI or tampering signs and no conflicting amount/recipient.",
+    "Be conservative: if unsure or visually tampered, choose SUSPICIOUS or EDITED."
+  ].join("\n");
+
+  try {
+    const geminiRes = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+        "User-Agent": "aistudio-build"
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { inlineData: { mimeType, data: base64 } },
+              { text: prompt }
+            ]
+          }
+        ],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              verdict: {
+                type: "STRING",
+                enum: ["AUTHENTIC", "SUSPICIOUS", "AI_GENERATED", "EDITED", "NOT_A_RECEIPT"]
+              },
+              confidence: { type: "NUMBER" },
+              reasons: {
+                type: "ARRAY",
+                items: { type: "STRING" }
+              },
+              detectedRecipient: { type: "STRING" },
+              detectedNumber: { type: "STRING" },
+              detectedAmount: { type: "NUMBER" },
+              detectedTid: { type: "STRING" }
+            },
+            required: ["verdict", "confidence", "reasons"]
+          }
+        }
+      })
+    });
+    if (!geminiRes.ok) throw new Error(`Gemini HTTP ${geminiRes.status}`);
+    const payload = await geminiRes.json().catch(() => ({}));
+    const raw = String(payload?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+    const parsed = JSON.parse(raw);
+    const allowedVerdicts = new Set(["AUTHENTIC", "SUSPICIOUS", "AI_GENERATED", "EDITED", "NOT_A_RECEIPT"]);
+    const verdict = allowedVerdicts.has(parsed?.verdict) ? parsed.verdict : "SUSPICIOUS";
+    const confidence = Math.max(0, Math.min(1, Number(parsed?.confidence) || 0));
+    const reasons = Array.isArray(parsed?.reasons)
+      ? parsed.reasons.slice(0, 4).map(r => String(r || "").slice(0, 180)).filter(Boolean)
+      : [];
+    return {
+      aiChecked: true,
+      verdict,
+      confidence,
+      reasons,
+      detectedRecipient: String(parsed?.detectedRecipient || "").slice(0, 100),
+      detectedNumber: String(parsed?.detectedNumber || "").slice(0, 40),
+      detectedAmount: Number.isFinite(Number(parsed?.detectedAmount)) ? Math.max(0, Math.round(Number(parsed.detectedAmount))) : 0,
+      detectedTid: String(parsed?.detectedTid || "").slice(0, 64)
+    };
+  } catch {
+    return {
+      aiChecked: false,
+      verdict: "BASIC_PASSED",
+      confidence: 0,
+      reasons: ["AI visual verifier could not respond right now; basic file, metadata, and duplicate checks passed. Admin will verify directly in SadaPay."],
+      detectedRecipient: "",
+      detectedNumber: "",
+      detectedAmount: 0,
+      detectedTid: ""
+    };
+  }
+}
+
+const SADAPAY_DETAILS = Object.freeze({
+  method: "SadaPay",
+  number: "03017088369",
+  displayNumber: "0301 7088369",
+  accountName: "Salman Ghani",
+  lastFour: "8369"
+});
+
+const SHOP_CATEGORIES = new Set([
+  "Mobile & Electronics", "Clothing & Fashion", "Grocery & General", "Food & Bakery",
+  "Pharmacy & Health", "Bikes & Auto", "Books & Stationery", "Home & Hardware",
+  "Beauty & Salon", "Agriculture & Livestock", "Services & Repair",
+  "Mobile & Tech", "Clothes & Fashion", "Electronics & Repair", "Hardware & Tools",
+  "Stationery & Books", "Bakery & Food", "Auto & Bike Parts", "Jewellery & Watches",
+  "Home & Furniture", "Agriculture & Seeds", "Other"
+]);
+
+const PAYOUT_METHODS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "NAYAPAY", "BANK"]);
+const ORDER_STATUSES = new Set(["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]);
+const PAYMENT_METHODS = new Set(["COD", "ONLINE_EASYPAISA", "ONLINE_JAZZCASH", "ONLINE_BANK"]);
+const DEAL_PAYMENT_METHODS = new Set(["SADAPAY", "EASYPAISA", "JAZZCASH", "BANK"]);
+
+const DEAL_PLANS = Object.freeze([
+  { id: "DEAL_24H", name: "Today's Deal (24 Hours)", shortLabel: "24 Hours", price: 300, durationHours: 24, badge: "Today's Deal" },
+  { id: "DEAL_7D", name: "Weekly Flash Sale (7 Days)", shortLabel: "7 Days", price: 1500, durationHours: 168, badge: "Weekly Sale" }
+]);
+const DEAL_PLAN_MAP = new Map(DEAL_PLANS.map(p => [p.id, p]));
+
+const MAX_MEDIA_BYTES = Math.floor(1.8 * 1024 * 1024);
+
+function randomHex(byteCount) {
+  const bytes = new Uint8Array(byteCount);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function normalizePkWhatsapp(raw) {
+  let digits = String(raw || "").replace(/\D/g, "");
+  if (digits.startsWith("0092")) digits = digits.slice(2);
+  if (digits.startsWith("9203") && digits.length === 13) digits = `92${digits.slice(3)}`;
+  if (/^923\d{9}$/.test(digits)) return digits;
+  if (/^03\d{9}$/.test(digits)) return `92${digits.slice(1)}`;
+  if (/^3\d{9}$/.test(digits)) return `92${digits}`;
+  return "";
+}
+
+function normalizeReferralCode(raw) {
+  return String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20);
+}
+
+function normalizeTid(raw) {
+  return String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function cleanMoneySetting(raw, fallback, maxVal) {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.min(maxVal, n);
+}
+
+function base64ToUint8Array(base64) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function parseImageDataUrl(dataUrl) {
+  const s = String(dataUrl || "").trim();
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(s);
+  if (!match) return null;
+  const base64 = match[2].replace(/\s+/g, "");
+  if (!base64) return null;
+  try {
+    const bytes = base64ToUint8Array(base64);
+    if (!bytes.length) return null;
+    return { mimeType: match[1].toLowerCase().replace("image/jpg", "image/jpeg"), base64, bytes };
+  } catch {
+    return null;
+  }
+}
+
+function detectImageFormatFromMagic(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { mimeType: "image/jpeg", ext: "jpg" };
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
+    return { mimeType: "image/png", ext: "png" };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return { mimeType: "image/webp", ext: "webp" };
+  }
+  return null;
+}
+
+function extractShopCheckoutConfig(d = {}) {
+  return {
+    deliveryFee: cleanMoneySetting(d.deliveryFee, STANDARD_DELIVERY_FEE, 20000),
+    freeDeliveryMin: cleanMoneySetting(d.freeDeliveryMin, FREE_DELIVERY_THRESHOLD, 1000000),
+    easypaisaNumber: String(d.easypaisaNumber || "").trim().slice(0, 30),
+    easypaisaTitle: String(d.easypaisaTitle || "").trim().slice(0, 80),
+    jazzcashNumber: String(d.jazzcashNumber || "").trim().slice(0, 30),
+    jazzcashTitle: String(d.jazzcashTitle || "").trim().slice(0, 80),
+    bankName: String(d.bankName || "").trim().slice(0, 80),
+    bankAccountTitle: String(d.bankAccountTitle || "").trim().slice(0, 80),
+    bankAccountNumber: String(d.bankAccountNumber || "").trim().slice(0, 60)
+  };
+}
+
+function attachShopToProduct(pd, sd) {
+  const cfg = extractShopCheckoutConfig(sd);
+  return {
+    ...pd,
+    shopName: sd.name,
+    shopCity: sd.city,
+    shopWhatsapp: sd.whatsapp,
+    shopVerified: true,
+    shopDeliveryFee: cfg.deliveryFee,
+    shopFreeDeliveryMin: cfg.freeDeliveryMin,
+    shopEasypaisaNumber: cfg.easypaisaNumber,
+    shopEasypaisaTitle: cfg.easypaisaTitle,
+    shopJazzcashNumber: cfg.jazzcashNumber,
+    shopJazzcashTitle: cfg.jazzcashTitle,
+    shopBankName: cfg.bankName,
+    shopBankAccountTitle: cfg.bankAccountTitle,
+    shopBankAccountNumber: cfg.bankAccountNumber
+  };
+}
+
+function docToData(doc) {
+  return doc ? (doc.fields || {}) : null;
+}
+
+function safeTimestampMs(value, toMillis) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return toMillis(value) || 0;
+}
+
+export function registerMarketplaceRoutes(helpers) {
+  const {
+    register,
+    json,
+    apiError,
+    text,
+    toMillis,
+    readDocument,
+    writeLog,
+    fieldFilter,
+    uidFromDocument,
+    POST_ID,
+    rateLimit,
+    cleanError,
+    getOwner
+  } = helpers;
+
+  const tsMs = value => safeTimestampMs(value, toMillis);
+
+  async function isOwnerOrAdmin(authUser, db, env) {
+    if (!authUser?.uid) return false;
+    try {
+      const owner = await getOwner(db, env);
+      return Boolean(owner && owner.uid === authUser.uid && authUser.emailVerified === true);
+    } catch {
+      return false;
+    }
+  }
+
+  function serializeShop(id, d = {}, includePrivate = false) {
+    const cfg = extractShopCheckoutConfig(d);
+    return {
+      id,
+      ownerUid: includePrivate ? (d.ownerUid || "") : "",
+      ownerName: d.ownerName || "",
+      name: d.name || "",
+      category: d.category || "Other",
+      city: d.city || "",
+      area: d.area || "",
+      whatsapp: d.whatsapp || "",
+      timing: d.timing || "",
+      description: d.description || "",
+      coverMediaId: d.coverMediaId || "",
+      coverUrl: d.coverMediaId ? `/api/public/media/${d.coverMediaId}` : "",
+      logoMediaId: d.logoMediaId || "",
+      logoUrl: d.logoMediaId ? `/api/public/media/${d.logoMediaId}` : "",
+      isHandoverPoint: Boolean(d.isHandoverPoint),
+      planTier: d.planTier || "FREE",
+      featured: Boolean(d.featured),
+      verified: d.status === "APPROVED",
+      status: d.status || "PENDING_ADMIN",
+      productCount: Number(d.productCount) || 0,
+      ratingAvg: Math.max(0, Math.min(5, Math.round((Number(d.ratingAvg) || 0) * 10) / 10)),
+      ratingCount: Math.max(0, Math.round(Number(d.ratingCount) || 0)),
+      deliveryFee: cfg.deliveryFee,
+      freeDeliveryMin: cfg.freeDeliveryMin,
+      easypaisaNumber: cfg.easypaisaNumber,
+      easypaisaTitle: cfg.easypaisaTitle,
+      jazzcashNumber: cfg.jazzcashNumber,
+      jazzcashTitle: cfg.jazzcashTitle,
+      bankName: cfg.bankName,
+      bankAccountTitle: cfg.bankAccountTitle,
+      bankAccountNumber: cfg.bankAccountNumber,
+      referralCodeUsed: includePrivate ? (d.referralCodeUsed || "") : "",
+      adminNote: includePrivate ? (d.adminNote || "") : "",
+      createdAt: tsMs(d.createdAt),
+      updatedAt: tsMs(d.updatedAt)
+    };
+  }
+
+  function serializeProduct(id, d = {}) {
+    return {
+      id,
+      shopId: d.shopId || "",
+      shopName: d.shopName || "",
+      shopCity: d.shopCity || "",
+      shopWhatsapp: d.shopWhatsapp || "",
+      shopVerified: Boolean(d.shopVerified),
+      shopDeliveryFee: cleanMoneySetting(d.shopDeliveryFee, STANDARD_DELIVERY_FEE, 20000),
+      shopFreeDeliveryMin: cleanMoneySetting(d.shopFreeDeliveryMin, FREE_DELIVERY_THRESHOLD, 1000000),
+      shopEasypaisaNumber: String(d.shopEasypaisaNumber || ""),
+      shopEasypaisaTitle: String(d.shopEasypaisaTitle || ""),
+      shopJazzcashNumber: String(d.shopJazzcashNumber || ""),
+      shopJazzcashTitle: String(d.shopJazzcashTitle || ""),
+      shopBankName: String(d.shopBankName || ""),
+      shopBankAccountTitle: String(d.shopBankAccountTitle || ""),
+      shopBankAccountNumber: String(d.shopBankAccountNumber || ""),
+      title: d.title || "",
+      price: Number(d.price) || 0,
+      originalPrice: Number(d.originalPrice) || 0,
+      category: d.category || "Other",
+      stockStatus: d.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK",
+      description: d.description || "",
+      imageMediaId: d.imageMediaId || "",
+      imageUrl: d.imageMediaId ? `/api/public/media/${d.imageMediaId}` : "",
+      resellerBonus: Number(d.resellerBonus) || 0,
+      createdAt: tsMs(d.createdAt),
+      updatedAt: tsMs(d.updatedAt)
+    };
+  }
+
+  function serializeOrder(id, data = {}) {
+    return {
+      id,
+      orderCode: String(data.orderCode || ""),
+      status: String(data.status || "PENDING"),
+      paymentMethod: String(data.paymentMethod || "COD"),
+      paymentStatus: String(data.paymentStatus || "COD_DUE"),
+      paymentRef: String(data.paymentRef || ""),
+      quantity: Number(data.quantity) || 1,
+      unitPrice: Number(data.unitPrice) || 0,
+      subtotal: Number(data.subtotal) || 0,
+      deliveryFee: Number(data.deliveryFee) || 0,
+      totalAmount: Number(data.totalAmount) || 0,
+      productId: String(data.productId || ""),
+      productTitle: String(data.productTitle || ""),
+      productImageUrl: data.productImageUrl || "",
+      shopId: String(data.shopId || ""),
+      shopName: String(data.shopName || ""),
+      shopCity: String(data.shopCity || ""),
+      shopWhatsapp: String(data.shopWhatsapp || ""),
+      buyerUid: String(data.buyerUid || ""),
+      buyerName: String(data.buyerName || ""),
+      buyerPhone: String(data.buyerPhone || ""),
+      city: String(data.city || ""),
+      area: String(data.area || ""),
+      address: String(data.address || ""),
+      landmark: String(data.landmark || ""),
+      orderNote: String(data.orderNote || ""),
+      referralCode: String(data.referralCode || ""),
+      createdAt: tsMs(data.createdAt),
+      updatedAt: tsMs(data.updatedAt)
+    };
+  }
+
+  function isDealCurrentlyActive(deal, nowMs = Date.now()) {
+    if (!deal || deal.status !== "APPROVED") return false;
+    const start = tsMs(deal.startsAt);
+    const end = tsMs(deal.expiresAt);
+    return start <= nowMs && end > nowMs;
+  }
+
+  function serializeDeal(id, data = {}, includePrivate = false, nowMs = Date.now()) {
+    const startsAt = tsMs(data.startsAt);
+    const expiresAt = tsMs(data.expiresAt);
+    const orig = Math.max(0, Math.round(Number(data.originalPrice) || 0));
+    const sale = Math.max(0, Math.round(Number(data.dealPrice) || 0));
+    const discountPct = orig > sale && orig > 0 ? Math.round(((orig - sale) / orig) * 100) : 0;
+    const active = isDealCurrentlyActive(data, nowMs);
+    const base = {
+      id,
+      planId: String(data.planId || "DEAL_24H"),
+      planName: String(data.planName || "Today's Deal (24 Hours)"),
+      durationHours: Number(data.durationHours) || 24,
+      feeAmount: Number(data.feeAmount) || 300,
+      headline: String(data.headline || "").slice(0, 90),
+      productId: String(data.productId || ""),
+      productTitle: String(data.productTitle || ""),
+      category: String(data.category || "Other"),
+      imageUrl: data.productImageMediaId ? `/api/public/media/${encodeURIComponent(data.productImageMediaId)}` : "",
+      originalPrice: orig,
+      dealPrice: sale,
+      discountPct,
+      shopId: String(data.shopId || ""),
+      shopName: String(data.shopName || ""),
+      shopCity: String(data.shopCity || ""),
+      shopWhatsapp: String(data.shopWhatsapp || ""),
+      shopVerified: data.shopVerified === true,
+      isHandoverPoint: data.isHandoverPoint === true,
+      deliveryFee: cleanMoneySetting(data.deliveryFee, STANDARD_DELIVERY_FEE, 20000),
+      freeDeliveryMin: cleanMoneySetting(data.freeDeliveryMin, FREE_DELIVERY_THRESHOLD, 1000000),
+      shopEasypaisaNumber: String(data.shopEasypaisaNumber || ""),
+      shopEasypaisaTitle: String(data.shopEasypaisaTitle || ""),
+      shopJazzcashNumber: String(data.shopJazzcashNumber || ""),
+      shopJazzcashTitle: String(data.shopJazzcashTitle || ""),
+      shopBankName: String(data.shopBankName || ""),
+      shopBankAccountTitle: String(data.shopBankAccountTitle || ""),
+      shopBankAccountNumber: String(data.shopBankAccountNumber || ""),
+      status: String(data.status || "PENDING_ADMIN"),
+      active,
+      startsAt,
+      expiresAt,
+      remainingMs: active ? Math.max(0, expiresAt - nowMs) : 0,
+      createdAt: tsMs(data.createdAt)
+    };
+    if (includePrivate) {
+      return {
+        ...base,
+        ownerUid: String(data.ownerUid || ""),
+        ownerName: String(data.ownerName || ""),
+        ownerEmail: String(data.ownerEmail || ""),
+        paymentMethod: String(data.paymentMethod || "SADAPAY"),
+        paymentRef: String(data.paymentRef || ""),
+        hasProof: Boolean(data.hasProof),
+        adminNote: String(data.adminNote || ""),
+        fraudFlags: Array.isArray(data.fraudFlags) ? data.fraudFlags : []
+      };
+    }
+    return base;
+  }
+
+  async function saveShopMediaImage(db, ownerUid, dataUrl) {
+    const parsed = parseImageDataUrl(dataUrl);
+    if (!parsed) return { error: "Only JPG, PNG, or WebP images are allowed." };
+    if (parsed.bytes.length > MAX_MEDIA_BYTES) {
+      return { error: "Image is too large (max 1.8 MB). Please use a smaller photo." };
+    }
+    const format = detectImageFormatFromMagic(parsed.bytes);
+    if (!format) return { error: "Invalid image file content. Please upload a real JPG, PNG, or WebP image." };
+    const mediaId = `med_${randomHex(10)}`;
+    await db.setDocument(`${SHOP_MEDIA_COLLECTION}/${mediaId}`, {
+      ownerUid,
+      mimeType: format.mimeType,
+      base64: parsed.base64,
+      sizeBytes: parsed.bytes.length,
+      createdAt: FirestoreFieldValue.serverTimestamp()
+    });
+    return { mediaId, url: `/api/public/media/${mediaId}` };
+  }
+
+  async function generateUniqueReferralCode(db, nameSeed = "") {
+    const cleanSeed = String(nameSeed || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4) || "WM";
+    for (let i = 0; i < 6; i++) {
+      const candidate = `WM-${cleanSeed}${randomHex(2).toUpperCase()}`;
+      const rows = await db.queryCollection(RESELLERS_COLLECTION, {
+        filters: [fieldFilter("code", candidate)],
+        limit: 1
+      });
+      if (!rows.length) return candidate;
+    }
+    return `WM-${randomHex(3).toUpperCase()}`;
+  }
+
+  async function generateUniquePartnerCode(db, nameSeed = "") {
+    const cleanSeed = String(nameSeed || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3) || "PT";
+    for (let i = 0; i < 6; i++) {
+      const candidate = `WM-P${cleanSeed}${randomHex(2).toUpperCase()}`;
+      const rows = await db.queryCollection(PARTNERS_COLLECTION, {
+        filters: [fieldFilter("partnerCode", candidate)],
+        limit: 1
+      });
+      if (!rows.length) return candidate;
+    }
+    return `WM-P${randomHex(3).toUpperCase()}`;
+  }
+
+  async function createShopReferralCommission(db, { shopId, shopData, kind, amount, description }) {
+    const code = normalizeReferralCode(shopData.referralCodeUsed);
+    if (!code) return;
+    const rows = await db.queryCollection(RESELLERS_COLLECTION, {
+      filters: [fieldFilter("code", code)],
+      limit: 1
+    });
+    if (!rows.length) return;
+    const reseller = docToData(rows[0]);
+    if (!reseller?.uid || reseller.uid === shopData.ownerUid) return;
+    const commId = `com_${shopId}_${kind}`;
+    const existing = await db.getDocument(`${COMMISSIONS_COLLECTION}/${commId}`);
+    if (existing) return;
+    await db.setDocument(`${COMMISSIONS_COLLECTION}/${commId}`, {
+      resellerUid: reseller.uid,
+      resellerName: reseller.displayName || "",
+      resellerCode: code,
+      payoutNumber: reseller.payoutNumber || "",
+      shopId,
+      shopName: shopData.name || "",
+      kind,
+      amount: Number(amount) || 0,
+      description: String(description || "").slice(0, 200),
+      status: "APPROVED",
+      createdAt: FirestoreFieldValue.serverTimestamp()
+    });
+  }
+
+  async function computeResellerWallet(db, uid) {
+    const [commRows, wRows, linkRows] = await Promise.all([
+      db.queryCollection(COMMISSIONS_COLLECTION, { filters: [fieldFilter("resellerUid", uid)], limit: 300 }),
+      db.queryCollection(RESELLER_WITHDRAWALS_COLLECTION, { filters: [fieldFilter("resellerUid", uid)], limit: 150 }),
+      db.queryCollection(RESELLER_LINKS_COLLECTION, { filters: [fieldFilter("resellerUid", uid)], limit: 200 })
+    ]);
+    const commissions = commRows
+      .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt) }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const withdrawals = wRows
+      .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), paidAt: tsMs(d.fields?.paidAt) }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const links = linkRows
+      .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), updatedAt: tsMs(d.fields?.updatedAt) }))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+
+    const pendingCommission = commissions
+      .filter(c => c.status === "PENDING")
+      .reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const approvedEarned = commissions
+      .filter(c => c.status === "APPROVED" || c.status === "PAID")
+      .reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const legacyPaid = commissions
+      .filter(c => c.status === "PAID")
+      .reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const withdrawnPaid = withdrawals
+      .filter(w => w.status === "PAID")
+      .reduce((s, w) => s + Math.max(0, Number(w.amount) || 0), 0);
+    const reservedWithdrawals = withdrawals
+      .filter(w => w.status === "PENDING_ADMIN")
+      .reduce((s, w) => s + Math.max(0, Number(w.amount) || 0), 0);
+
+    const availableBalance = Math.max(0, approvedEarned - legacyPaid - withdrawnPaid - reservedWithdrawals);
+    const totalWithdrawn = legacyPaid + withdrawnPaid;
+    const totalOrdersGenerated = commissions.filter(c => c.kind === "ORDER_REFERRAL" && c.status !== "CANCELLED").length;
+
+    return {
+      commissions,
+      withdrawals,
+      links,
+      wallet: {
+        minWithdraw: MIN_WITHDRAWAL_PKR,
+        totalEarned: approvedEarned,
+        pendingCommission,
+        availableBalance,
+        reservedWithdrawals,
+        totalWithdrawn,
+        totalProductsShared: links.length,
+        totalOrdersGenerated
+      }
+    };
+  }
+
+  async function isDuplicateTid(db, tidNorm, excludeDealId = "") {
+    if (!tidNorm || tidNorm.length < 5) return false;
+    try {
+      const [dealRows, payRows] = await Promise.all([
+        db.queryCollection(DEALS_COLLECTION, { filters: [fieldFilter("tidNormalized", tidNorm)], limit: 5 }),
+        db.queryCollection(PAYMENTS_COLLECTION, { limit: 200 })
+      ]);
+      if (dealRows.some(d => uidFromDocument(d) !== excludeDealId && d.fields?.status !== "REJECTED")) return true;
+      if (payRows.some(d => normalizeTid(d.fields?.tid) === tidNorm && d.fields?.status !== "REJECTED")) return true;
+    } catch { /* fail soft only if query unavailable */ }
+    return false;
+  }
+
+  async function addNotification(db, payload) {
+    try {
+      await db.addDocument("notifications", {
+        ...payload,
+        read: false,
+        createdAt: FirestoreFieldValue.serverTimestamp()
+      });
+    } catch { /* non-fatal */ }
+  }
+
+  // ---------- Public Endpoints ----------
+
+  register("GET", "/api/public/media/:mediaId", "public", async ({ params, db }) => {
+    try {
+      const mediaId = String(params.mediaId || "");
+      if (!POST_ID.test(mediaId)) return new Response("Invalid media id", { status: 400 });
+      const media = await readDocument(db, `${SHOP_MEDIA_COLLECTION}/${mediaId}`);
+      if (!media) return new Response("Not found", { status: 404 });
+      const mime = ["image/jpeg", "image/png", "image/webp"].includes(media.mimeType) ? media.mimeType : "image/jpeg";
+      const bytes = base64ToUint8Array(String(media.base64 || ""));
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": mime,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "public, max-age=86400"
+        }
+      });
+    } catch (e) {
+      cleanError(e, "Public media");
+      return new Response("Unavailable", { status: 500 });
+    }
+  });
+
+  register("GET", "/api/public/shops", "public", async ({ url, db }) => {
+    try {
+      const city = String(url.searchParams.get("city") || "").trim().toLowerCase();
+      const category = String(url.searchParams.get("category") || "").trim().toLowerCase();
+      const search = String(url.searchParams.get("search") || "").trim().toLowerCase();
+      const rows = await db.queryCollection(SHOPS_COLLECTION, { limit: 150 });
+      const shops = rows
+        .map(d => serializeShop(uidFromDocument(d), d.fields, false))
+        .filter(s => s.status === "APPROVED")
+        .filter(s => (!city || s.city.toLowerCase().includes(city)))
+        .filter(s => (!category || s.category.toLowerCase() === category))
+        .filter(s => (!search || `${s.name} ${s.category} ${s.city} ${s.area} ${s.description}`.toLowerCase().includes(search)))
+        .sort((a, b) => {
+          if (b.featured !== a.featured) return Number(b.featured) - Number(a.featured);
+          if ((b.planTier === "PRO") !== (a.planTier === "PRO")) return Number(b.planTier === "PRO") - Number(a.planTier === "PRO");
+          return b.createdAt - a.createdAt;
+        });
+      return json({ ok: true, shops, categories: [...SHOP_CATEGORIES] });
+    } catch (e) {
+      cleanError(e, "Public shops");
+      return json({ ok: true, shops: [], categories: [...SHOP_CATEGORIES] });
+    }
+  });
+
+  register("GET", "/api/public/shops/:shopId", "public", async ({ params, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      if (shopData.status !== "APPROVED") return apiError("Shop is not live yet.", 404);
+      const prodRows = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 100
+      });
+      const products = prodRows
+        .map(d => serializeProduct(uidFromDocument(d), attachShopToProduct(d.fields, shopData)))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, shop: serializeShop(shopId, shopData, false), products });
+    } catch (e) {
+      cleanError(e, "Public shop detail");
+      return apiError("Could not load shop.");
+    }
+  });
+
+  register("GET", "/api/public/products", "public", async ({ url, db }) => {
+    try {
+      const city = String(url.searchParams.get("city") || "").trim().toLowerCase();
+      const search = String(url.searchParams.get("search") || "").trim().toLowerCase();
+      const limitN = Math.min(60, Math.max(1, Number(url.searchParams.get("limit")) || 24));
+      const [shopRows, prodRows] = await Promise.all([
+        db.queryCollection(SHOPS_COLLECTION, { limit: 150 }),
+        db.queryCollection(SHOP_PRODUCTS_COLLECTION, { limit: 200 })
+      ]);
+      const approvedShops = new Map();
+      shopRows.forEach(d => {
+        if (d.fields?.status === "APPROVED") approvedShops.set(uidFromDocument(d), d.fields);
+      });
+      const products = prodRows
+        .map(d => {
+          const pd = d.fields || {};
+          const sd = approvedShops.get(pd.shopId);
+          if (!sd) return null;
+          return serializeProduct(uidFromDocument(d), attachShopToProduct(pd, sd));
+        })
+        .filter(Boolean)
+        .filter(p => (!city || p.shopCity.toLowerCase().includes(city)))
+        .filter(p => (!search || `${p.title} ${p.description} ${p.category} ${p.shopName} ${p.shopCity}`.toLowerCase().includes(search)))
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, limitN);
+      return json({ ok: true, products });
+    } catch (e) {
+      cleanError(e, "Public products");
+      return json({ ok: true, products: [] });
+    }
+  });
+
+  register("GET", "/api/public/partners", "public", async ({ url, db }) => {
+    try {
+      const city = String(url.searchParams.get("city") || "").trim().toLowerCase();
+      const rows = await db.queryCollection(PARTNERS_COLLECTION, { limit: 100 });
+      const partners = rows
+        .map(d => {
+          const m = d.fields || {};
+          return {
+            id: uidFromDocument(d),
+            role: m.role || "SAFE_HANDOVER",
+            name: m.name || "",
+            shopName: m.shopName || "",
+            city: m.city || "",
+            area: m.area || "",
+            status: m.status || "PENDING_ADMIN",
+            createdAt: tsMs(m.createdAt)
+          };
+        })
+        .filter(p => p.status === "APPROVED")
+        .filter(p => (!city || p.city.toLowerCase().includes(city)))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, partners });
+    } catch (e) {
+      cleanError(e, "Public partners");
+      return json({ ok: true, partners: [] });
+    }
+  });
+
+  register("GET", "/api/public/home-marketplace", "public", async ({ db }) => {
+    try {
+      const [shopRows, prodRows, partnerRows] = await Promise.all([
+        db.queryCollection(SHOPS_COLLECTION, { limit: 100 }),
+        db.queryCollection(SHOP_PRODUCTS_COLLECTION, { limit: 120 }),
+        db.queryCollection(PARTNERS_COLLECTION, { limit: 100 })
+      ]);
+      const approvedMap = new Map();
+      const shops = shopRows
+        .map(d => {
+          const sd = d.fields || {};
+          const id = uidFromDocument(d);
+          if (sd.status === "APPROVED") approvedMap.set(id, sd);
+          return serializeShop(id, sd, false);
+        })
+        .filter(s => s.status === "APPROVED")
+        .sort((a, b) => (Number(b.featured) - Number(a.featured)) || (b.createdAt - a.createdAt));
+
+      const products = prodRows
+        .map(d => {
+          const pd = d.fields || {};
+          const sd = approvedMap.get(pd.shopId);
+          if (!sd) return null;
+          return serializeProduct(uidFromDocument(d), attachShopToProduct(pd, sd));
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.createdAt - a.createdAt);
+
+      const partnerCount = partnerRows.filter(d => d.fields?.status === "APPROVED").length;
+      return json({
+        ok: true,
+        counts: { shops: shops.length, products: products.length, partners: partnerCount },
+        shops: shops.slice(0, 4),
+        products: products.slice(0, 4)
+      });
+    } catch (e) {
+      cleanError(e, "Home marketplace");
+      return json({ ok: true, counts: { shops: 0, products: 0, partners: 0 }, shops: [], products: [] });
+    }
+  });
+
+  register("GET", "/api/public/deals", "public", async ({ url, db }) => {
+    try {
+      const city = String(url.searchParams.get("city") || "").trim().toLowerCase();
+      const nowMs = Date.now();
+      const rows = await db.queryCollection(DEALS_COLLECTION, { limit: 100 });
+      let deals = rows
+        .map(d => serializeDeal(uidFromDocument(d), d.fields, false, nowMs))
+        .filter(d => d.active);
+      if (city) deals = deals.filter(d => d.shopCity.toLowerCase().includes(city));
+      deals.sort((a, b) => {
+        if (a.planId !== b.planId) return a.planId === "DEAL_24H" ? -1 : 1;
+        return b.discountPct - a.discountPct || a.expiresAt - b.expiresAt;
+      });
+      return json({ ok: true, deals, plans: DEAL_PLANS });
+    } catch (e) {
+      cleanError(e, "Public deals");
+      return json({ ok: true, deals: [], plans: DEAL_PLANS });
+    }
+  });
+
+  register("GET", "/api/public/shops/:shopId/reviews", "public", async ({ params, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const rows = await db.queryCollection(SHOP_REVIEWS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 100
+      });
+      const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+      let sum = 0;
+      const reviews = rows.map(d => {
+        const r = d.fields || {};
+        const stars = Math.min(5, Math.max(1, Math.round(Number(r.stars) || 0)));
+        distribution[stars] = (distribution[stars] || 0) + 1;
+        sum += stars;
+        return {
+          id: uidFromDocument(d),
+          stars,
+          comment: String(r.comment || ""),
+          reviewerName: String(r.reviewerName || "Buyer"),
+          createdAt: tsMs(r.updatedAt || r.createdAt)
+        };
+      }).sort((a, b) => b.createdAt - a.createdAt);
+      const totalReviews = reviews.length;
+      const avgRating = totalReviews ? Math.round((sum / totalReviews) * 10) / 10 : 0;
+      return json({ ok: true, avgRating, totalReviews, distribution, reviews: reviews.slice(0, 25) });
+    } catch (e) {
+      cleanError(e, "Public shop reviews");
+      return json({ ok: true, avgRating: 0, totalReviews: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }, reviews: [] });
+    }
+  });
+
+  // ---------- Member: Shops & Products CRUD ----------
+
+  register("GET", "/api/my/shops", "auth", async ({ authUser, db }) => {
+    try {
+      const rows = await db.queryCollection(SHOPS_COLLECTION, {
+        filters: [fieldFilter("ownerUid", authUser.uid)],
+        limit: 20
+      });
+      const shops = rows
+        .map(d => serializeShop(uidFromDocument(d), d.fields, true))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, shops, categories: [...SHOP_CATEGORIES] });
+    } catch (e) {
+      cleanError(e, "My shops");
+      return apiError("Could not load your shops.");
+    }
+  });
+
+  register("POST", "/api/shops", "auth", async ({ authUser, body, db }) => {
+    try {
+      const uid = authUser.uid;
+      const existing = await db.queryCollection(SHOPS_COLLECTION, {
+        filters: [fieldFilter("ownerUid", uid)],
+        limit: 10
+      });
+      if (existing.length >= 5) {
+        return apiError("You can manage up to 5 shops per account.", 400);
+      }
+      const name = text(body?.name, 2, 80);
+      const category = SHOP_CATEGORIES.has(body?.category) ? body.category : "Other";
+      const city = text(body?.city, 2, 60);
+      const area = text(body?.area, 0, 100) || "";
+      const whatsapp = normalizePkWhatsapp(body?.whatsapp);
+      const timing = text(body?.timing, 0, 80) || "9:00 AM – 9:00 PM";
+      const description = text(body?.description, 0, 600) || "";
+      const isHandoverPoint = Boolean(body?.isHandoverPoint);
+      const referralCodeUsed = normalizeReferralCode(body?.referralCode);
+      const cfg = extractShopCheckoutConfig({
+        deliveryFee: body?.deliveryFee,
+        freeDeliveryMin: body?.freeDeliveryMin,
+        easypaisaNumber: text(body?.easypaisaNumber, 0, 30) || "",
+        easypaisaTitle: text(body?.easypaisaTitle, 0, 80) || "",
+        jazzcashNumber: text(body?.jazzcashNumber, 0, 30) || "",
+        jazzcashTitle: text(body?.jazzcashTitle, 0, 80) || "",
+        bankName: text(body?.bankName, 0, 80) || "",
+        bankAccountTitle: text(body?.bankAccountTitle, 0, 80) || "",
+        bankAccountNumber: text(body?.bankAccountNumber, 0, 60) || ""
+      });
+      if (!name) return apiError("Please enter a valid Shop Name (2 to 80 characters).", 400);
+      if (!city) return apiError("Please enter your City name (at least 2 characters).", 400);
+      if (!whatsapp) {
+        return apiError("Please enter a valid Pakistani WhatsApp number (e.g. 03001234567 or +923001234567).", 400);
+      }
+      let coverMediaId = "";
+      if (body?.coverImageDataUrl) {
+        const saved = await saveShopMediaImage(db, uid, body.coverImageDataUrl);
+        if (saved.error) return apiError(saved.error, 400);
+        coverMediaId = saved.mediaId;
+      }
+      let logoMediaId = "";
+      if (body?.logoImageDataUrl) {
+        const savedLogo = await saveShopMediaImage(db, uid, body.logoImageDataUrl);
+        if (savedLogo.error) return apiError(`Shop logo: ${savedLogo.error}`, 400);
+        logoMediaId = savedLogo.mediaId;
+      }
+      const shopId = `shop_${randomHex(8)}`;
+      const nowMs = Date.now();
+      const nowTs = FirestoreTimestamp.fromMillis(nowMs);
+      const record = {
+        ownerUid: uid,
+        ownerName: String(authUser.displayName || "").slice(0, 100),
+        ownerEmail: String(authUser.email || "").slice(0, 254),
+        name, category, city, area, whatsapp, timing, description,
+        coverMediaId,
+        logoMediaId,
+        isHandoverPoint,
+        ...cfg,
+        planTier: "FREE",
+        featured: false,
+        status: "PENDING_ADMIN",
+        productCount: 0,
+        ratingAvg: 0,
+        ratingCount: 0,
+        referralCodeUsed,
+        adminNote: "",
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${SHOPS_COLLECTION}/${shopId}`, record);
+      return json({ ok: true, shop: serializeShop(shopId, record, true) }, 201);
+    } catch (e) {
+      cleanError(e, "Create shop");
+      return apiError("Could not create shop right now. Please try again.");
+    }
+  });
+
+  register("PUT", "/api/shops/:shopId", "auth", async ({ authUser, params, body, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const current = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!current) return apiError("Shop not found.", 404);
+      if (current.ownerUid !== authUser.uid) return apiError("You can only edit your own shop.", 403);
+      const name = text(body?.name, 2, 80);
+      const category = SHOP_CATEGORIES.has(body?.category) ? body.category : current.category;
+      const city = text(body?.city, 2, 60);
+      const area = text(body?.area, 0, 100) || "";
+      const whatsapp = normalizePkWhatsapp(body?.whatsapp);
+      const timing = text(body?.timing, 0, 80) || "9:00 AM – 9:00 PM";
+      const description = text(body?.description, 0, 600) || "";
+      const isHandoverPoint = Boolean(body?.isHandoverPoint);
+      if (!name) return apiError("Please enter a valid Shop Name (2 to 80 characters).", 400);
+      if (!city) return apiError("Please enter your City name.", 400);
+      if (!whatsapp) return apiError("Please enter a valid Pakistani WhatsApp number (e.g. 03001234567).", 400);
+
+      let coverMediaId = current.coverMediaId || "";
+      if (body?.removeCover) {
+        if (coverMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${coverMediaId}`).catch(() => {});
+        coverMediaId = "";
+      } else if (body?.coverImageDataUrl) {
+        const saved = await saveShopMediaImage(db, authUser.uid, body.coverImageDataUrl);
+        if (saved.error) return apiError(saved.error, 400);
+        if (coverMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${coverMediaId}`).catch(() => {});
+        coverMediaId = saved.mediaId;
+      }
+      let logoMediaId = current.logoMediaId || "";
+      if (body?.removeLogo) {
+        if (logoMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${logoMediaId}`).catch(() => {});
+        logoMediaId = "";
+      } else if (body?.logoImageDataUrl) {
+        const savedLogo = await saveShopMediaImage(db, authUser.uid, body.logoImageDataUrl);
+        if (savedLogo.error) return apiError(`Shop logo: ${savedLogo.error}`, 400);
+        if (logoMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${logoMediaId}`).catch(() => {});
+        logoMediaId = savedLogo.mediaId;
+      }
+      const cfg = extractShopCheckoutConfig({
+        deliveryFee: body?.deliveryFee !== undefined ? body.deliveryFee : current.deliveryFee,
+        freeDeliveryMin: body?.freeDeliveryMin !== undefined ? body.freeDeliveryMin : current.freeDeliveryMin,
+        easypaisaNumber: body?.easypaisaNumber !== undefined ? (text(body.easypaisaNumber, 0, 30) || "") : current.easypaisaNumber,
+        easypaisaTitle: body?.easypaisaTitle !== undefined ? (text(body.easypaisaTitle, 0, 80) || "") : current.easypaisaTitle,
+        jazzcashNumber: body?.jazzcashNumber !== undefined ? (text(body.jazzcashNumber, 0, 30) || "") : current.jazzcashNumber,
+        jazzcashTitle: body?.jazzcashTitle !== undefined ? (text(body.jazzcashTitle, 0, 80) || "") : current.jazzcashTitle,
+        bankName: body?.bankName !== undefined ? (text(body.bankName, 0, 80) || "") : current.bankName,
+        bankAccountTitle: body?.bankAccountTitle !== undefined ? (text(body.bankAccountTitle, 0, 80) || "") : current.bankAccountTitle,
+        bankAccountNumber: body?.bankAccountNumber !== undefined ? (text(body.bankAccountNumber, 0, 60) || "") : current.bankAccountNumber
+      });
+      const patch = {
+        name, category, city, area, whatsapp, timing, description, isHandoverPoint,
+        ...cfg,
+        coverMediaId, logoMediaId, updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+      };
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, patch);
+      return json({ ok: true, shop: serializeShop(shopId, { ...current, ...patch }, true) });
+    } catch (e) {
+      cleanError(e, "Update shop");
+      return apiError("Could not update shop.");
+    }
+  });
+
+  register("DELETE", "/api/shops/:shopId", "auth", async ({ authUser, params, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const current = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!current) return apiError("Shop not found.", 404);
+      if (current.ownerUid !== authUser.uid) return apiError("You can only delete your own shop.", 403);
+      const prodRows = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 200
+      });
+      for (const pDoc of prodRows) {
+        if (pDoc.fields?.imageMediaId) {
+          await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${pDoc.fields.imageMediaId}`).catch(() => {});
+        }
+        await db.deleteDocument(`${SHOP_PRODUCTS_COLLECTION}/${uidFromDocument(pDoc)}`).catch(() => {});
+      }
+      if (current.coverMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${current.coverMediaId}`).catch(() => {});
+      if (current.logoMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${current.logoMediaId}`).catch(() => {});
+      await db.deleteDocument(`${SHOPS_COLLECTION}/${shopId}`);
+      return json({ ok: true });
+    } catch (e) {
+      cleanError(e, "Delete shop");
+      return apiError("Could not delete shop.");
+    }
+  });
+
+  register("GET", "/api/my/shops/:shopId/products", "auth", async ({ authUser, params, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shop) return apiError("Shop not found.", 404);
+      if (shop.ownerUid !== authUser.uid) return apiError("Access denied.", 403);
+      const prodRows = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 150
+      });
+      const products = prodRows
+        .map(d => serializeProduct(uidFromDocument(d), d.fields))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, products });
+    } catch (e) {
+      cleanError(e, "My shop products");
+      return apiError("Could not load products.");
+    }
+  });
+
+  register("POST", "/api/shops/:shopId/products", "auth", async ({ authUser, params, body, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      if (shopData.ownerUid !== authUser.uid) return apiError("You can only add products to your own shop.", 403);
+      const existingProds = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 105
+      });
+      const maxAllowed = shopData.planTier === "PRO" ? 100 : 20;
+      if (existingProds.length >= maxAllowed) {
+        return apiError(`Plan limit reached (${maxAllowed} products). Upgrade to Verified Pro for up to 100 products.`, 400);
+      }
+      const title = text(body?.title, 2, 100);
+      const price = Math.round(Number(body?.price) || 0);
+      const originalPrice = Math.max(0, Math.round(Number(body?.originalPrice) || 0));
+      const category = SHOP_CATEGORIES.has(body?.category) ? body.category : (shopData.category || "Other");
+      const stockStatus = body?.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK";
+      const description = text(body?.description, 0, 500) || "";
+      const resellerBonus = Math.max(0, Math.min(50000, Math.round(Number(body?.resellerBonus) || 0)));
+      if (!title || price <= 0 || price > 100000000) {
+        return apiError("Please enter a valid product title and price (PKR).", 400);
+      }
+      let imageMediaId = "";
+      if (body?.imageDataUrl) {
+        const saved = await saveShopMediaImage(db, authUser.uid, body.imageDataUrl);
+        if (saved.error) return apiError(saved.error, 400);
+        imageMediaId = saved.mediaId;
+      }
+      const productId = `prd_${randomHex(8)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const record = {
+        shopId,
+        ownerUid: authUser.uid,
+        title, price, originalPrice, category, stockStatus, description, resellerBonus,
+        imageMediaId,
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`, record);
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, { productCount: existingProds.length + 1, updatedAt: nowTs }).catch(() => {});
+      return json({ ok: true, product: serializeProduct(productId, record) }, 201);
+    } catch (e) {
+      cleanError(e, "Create product");
+      return apiError("Could not add product.");
+    }
+  });
+
+  register("PUT", "/api/products/:productId", "auth", async ({ authUser, params, body, db }) => {
+    try {
+      const productId = String(params.productId || "");
+      if (!POST_ID.test(productId)) return apiError("Invalid product id.", 400);
+      const current = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      if (!current) return apiError("Product not found.", 404);
+      if (current.ownerUid !== authUser.uid) return apiError("You can only edit your own products.", 403);
+      const title = text(body?.title, 2, 100);
+      const price = Math.round(Number(body?.price) || 0);
+      const originalPrice = Math.max(0, Math.round(Number(body?.originalPrice) || 0));
+      const category = SHOP_CATEGORIES.has(body?.category) ? body.category : current.category;
+      const stockStatus = body?.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK";
+      const description = text(body?.description, 0, 500) || "";
+      const resellerBonus = Math.max(0, Math.min(50000, Math.round(Number(body?.resellerBonus) || 0)));
+      if (!title || price <= 0 || price > 100000000) {
+        return apiError("Please enter a valid product title and price.", 400);
+      }
+      let imageMediaId = current.imageMediaId || "";
+      if (body?.removeImage) {
+        if (imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
+        imageMediaId = "";
+      } else if (body?.imageDataUrl) {
+        const saved = await saveShopMediaImage(db, authUser.uid, body.imageDataUrl);
+        if (saved.error) return apiError(saved.error, 400);
+        if (imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
+        imageMediaId = saved.mediaId;
+      }
+      const patch = {
+        title, price, originalPrice, category, stockStatus, description, resellerBonus,
+        imageMediaId, updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+      };
+      await db.updateDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`, patch);
+      return json({ ok: true, product: serializeProduct(productId, { ...current, ...patch }) });
+    } catch (e) {
+      cleanError(e, "Update product");
+      return apiError("Could not update product.");
+    }
+  });
+
+  register("DELETE", "/api/products/:productId", "auth", async ({ authUser, params, db }) => {
+    try {
+      const productId = String(params.productId || "");
+      if (!POST_ID.test(productId)) return apiError("Invalid product id.", 400);
+      const current = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      if (!current) return apiError("Product not found.", 404);
+      if (current.ownerUid !== authUser.uid) return apiError("You can only delete your own products.", 403);
+      if (current.imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${current.imageMediaId}`).catch(() => {});
+      await db.deleteDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      if (current.shopId) {
+        const remaining = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+          filters: [fieldFilter("shopId", current.shopId)],
+          limit: 150
+        });
+        await db.updateDocument(`${SHOPS_COLLECTION}/${current.shopId}`, {
+          productCount: remaining.length,
+          updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+        }).catch(() => {});
+      }
+      return json({ ok: true });
+    } catch (e) {
+      cleanError(e, "Delete product");
+      return apiError("Could not delete product.");
+    }
+  });
+
+  // ---------- Reseller & Partner Endpoints ----------
+
+  register("GET", "/api/my/partner-status", "auth", async ({ authUser, db }) => {
+    try {
+      const uid = authUser.uid;
+      const [resellerRaw, partRows, walletData] = await Promise.all([
+        readDocument(db, `${RESELLERS_COLLECTION}/${uid}`),
+        db.queryCollection(PARTNERS_COLLECTION, { filters: [fieldFilter("uid", uid)], limit: 5 }),
+        computeResellerWallet(db, uid)
+      ]);
+      let resellerCode = resellerRaw?.code || "";
+      if (resellerRaw && !resellerCode) {
+        resellerCode = await generateUniqueReferralCode(db, resellerRaw.displayName || "WM");
+        await db.updateDocument(`${RESELLERS_COLLECTION}/${uid}`, { code: resellerCode }).catch(() => {});
+      }
+      const resellerStatus = resellerRaw
+        ? (resellerRaw.status === "ACTIVE" ? "APPROVED" : (resellerRaw.status || "PENDING_ADMIN"))
+        : "";
+      const reseller = resellerRaw ? {
+        ...resellerRaw,
+        code: resellerCode,
+        status: resellerStatus,
+        referralLinkPath: resellerStatus === "APPROVED" && resellerCode ? `/shops.html?ref=${encodeURIComponent(resellerCode)}` : "",
+        shopInvitePath: resellerStatus === "APPROVED" && resellerCode ? `/shop-manager.html?ref=${encodeURIComponent(resellerCode)}` : "",
+        createdAt: tsMs(resellerRaw.createdAt),
+        updatedAt: tsMs(resellerRaw.updatedAt)
+      } : null;
+
+      let partner = null;
+      if (partRows.length) {
+        const pId = uidFromDocument(partRows[0]);
+        const pData = partRows[0].fields || {};
+        let partnerCode = pData.partnerCode || "";
+        if (pData.status === "APPROVED" && !partnerCode) {
+          partnerCode = await generateUniquePartnerCode(db, pData.shopName || pData.name || "PT");
+          await db.updateDocument(`${PARTNERS_COLLECTION}/${pId}`, { partnerCode }).catch(() => {});
+        }
+        partner = {
+          id: pId,
+          ...pData,
+          partnerCode,
+          referralLinkPath: pData.status === "APPROVED" && partnerCode ? `/shops.html?ref=${encodeURIComponent(partnerCode)}` : "",
+          shopInvitePath: pData.status === "APPROVED" && partnerCode ? `/shop-manager.html?ref=${encodeURIComponent(partnerCode)}` : "",
+          directoryLinkPath: pData.status === "APPROVED" ? `/partners.html?partner=${encodeURIComponent(pId)}` : "",
+          createdAt: tsMs(pData.createdAt),
+          updatedAt: tsMs(pData.updatedAt)
+        };
+      }
+
+      let referredShops = [];
+      if (reseller?.code) {
+        const rs = await db.queryCollection(SHOPS_COLLECTION, {
+          filters: [fieldFilter("referralCodeUsed", reseller.code)],
+          limit: 50
+        });
+        referredShops = rs.map(d => ({
+          id: uidFromDocument(d),
+          name: d.fields?.name,
+          city: d.fields?.city,
+          planTier: d.fields?.planTier || "FREE",
+          status: d.fields?.status
+        }));
+      }
+
+      return json({
+        ok: true,
+        reseller,
+        partner,
+        commissions: walletData.commissions,
+        withdrawals: walletData.withdrawals,
+        links: walletData.links,
+        wallet: walletData.wallet,
+        approvedBalance: walletData.wallet.availableBalance,
+        paidTotal: walletData.wallet.totalWithdrawn,
+        referredShops
+      });
+    } catch (e) {
+      cleanError(e, "Partner status");
+      return apiError("Could not load partner details.");
+    }
+  });
+
+  register("POST", "/api/resellers/join", "auth", async ({ request, env, authUser, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 10, 60 * 60 * 1000, "reseller-join");
+      if (lim) return lim;
+      const uid = authUser.uid;
+      const fullName = text(body?.fullName, 2, 80) || text(authUser.displayName, 2, 80);
+      const phone = normalizePkWhatsapp(body?.phone || body?.payoutNumber);
+      const city = text(body?.city, 2, 60);
+      const area = text(body?.area, 0, 100) || "";
+      const payoutMethodRaw = String(body?.payoutMethod || "EASYPAISA").toUpperCase();
+      const payoutMethod = PAYOUT_METHODS.has(payoutMethodRaw) ? payoutMethodRaw : "EASYPAISA";
+      const payoutTitle = text(body?.payoutTitle, 2, 80) || fullName;
+      const payoutNumberRaw = text(body?.payoutNumber, 6, 60) || "";
+      const payoutNumber = payoutMethod === "BANK"
+        ? payoutNumberRaw.replace(/\s+/g, "").toUpperCase()
+        : normalizePkWhatsapp(payoutNumberRaw);
+      const promotionChannel = text(body?.promotionChannel, 0, 80) || "WhatsApp & Social Media";
+      const note = text(body?.note, 0, 500) || "";
+
+      if (!fullName || !city) return apiError("Please enter your full name and city.", 400);
+      if (!phone) return apiError("Please enter a valid Pakistani WhatsApp/phone number (e.g. 03001234567).", 400);
+      if (!payoutNumber) return apiError("Please enter a valid payout account number (e.g. 03001234567 or IBAN).", 400);
+
+      const dupRows = await db.queryCollection(RESELLERS_COLLECTION, {
+        filters: [fieldFilter("payoutNumber", payoutNumber)],
+        limit: 5
+      });
+      if (dupRows.some(d => uidFromDocument(d) !== uid)) {
+        return apiError("This payout account number is already linked to another reseller account. Please use your own registered number.", 409);
+      }
+
+      const existing = await readDocument(db, `${RESELLERS_COLLECTION}/${uid}`);
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      if (existing) {
+        const walletChanged = existing.payoutNumber && existing.payoutNumber !== payoutNumber;
+        const currentStatus = existing.status === "ACTIVE" ? "APPROVED" : (existing.status || "PENDING_ADMIN");
+        const nextStatus = currentStatus === "REJECTED" ? "PENDING_ADMIN" : (walletChanged ? "PENDING_ADMIN" : currentStatus);
+        const patch = {
+          displayName: fullName,
+          phone, city, area, payoutMethod, payoutTitle, payoutNumber, promotionChannel, note,
+          status: nextStatus,
+          updatedAt: nowTs
+        };
+        await db.updateDocument(`${RESELLERS_COLLECTION}/${uid}`, patch);
+        return json({ ok: true, reseller: { ...existing, ...patch, createdAt: tsMs(existing.createdAt), updatedAt: tsMs(nowTs) } });
+      }
+      const code = await generateUniqueReferralCode(db, fullName);
+      const record = {
+        uid,
+        displayName: fullName,
+        email: String(authUser.email || "").slice(0, 254),
+        phone, city, area, payoutMethod, payoutTitle, payoutNumber, promotionChannel, note,
+        code,
+        status: "PENDING_ADMIN",
+        adminNote: "",
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${RESELLERS_COLLECTION}/${uid}`, record);
+      return json({ ok: true, reseller: { ...record, createdAt: tsMs(nowTs), updatedAt: tsMs(nowTs) } }, 201);
+    } catch (e) {
+      cleanError(e, "Reseller join");
+      return apiError("Could not submit reseller application.");
+    }
+  });
+
+  register("GET", "/api/reseller/workspace", "auth", async ({ authUser, db }) => {
+    try {
+      const uid = authUser.uid;
+      const r = await readDocument(db, `${RESELLERS_COLLECTION}/${uid}`);
+      if (!r) return json({ ok: true, approved: false, status: "NOT_APPLIED", minWithdraw: MIN_WITHDRAWAL_PKR });
+      const status = r.status === "ACTIVE" ? "APPROVED" : (r.status || "PENDING_ADMIN");
+      if (status !== "APPROVED") {
+        return json({ ok: true, approved: false, status, adminNote: r.adminNote || "", minWithdraw: MIN_WITHDRAWAL_PKR });
+      }
+      let code = r.code || "";
+      if (!code) {
+        code = await generateUniqueReferralCode(db, r.displayName || "WM");
+        await db.updateDocument(`${RESELLERS_COLLECTION}/${uid}`, { code }).catch(() => {});
+      }
+      const [walletData, shopRows, prodRows, referredRows] = await Promise.all([
+        computeResellerWallet(db, uid),
+        db.queryCollection(SHOPS_COLLECTION, { limit: 150 }),
+        db.queryCollection(SHOP_PRODUCTS_COLLECTION, { limit: 200 }),
+        db.queryCollection(SHOPS_COLLECTION, { filters: [fieldFilter("referralCodeUsed", code)], limit: 50 })
+      ]);
+      const approvedShops = new Map();
+      shopRows.forEach(d => {
+        if (d.fields?.status === "APPROVED") approvedShops.set(uidFromDocument(d), d.fields);
+      });
+      const linkByProd = new Map();
+      walletData.links.forEach(l => linkByProd.set(l.productId, l));
+      const products = prodRows
+        .map(d => {
+          const id = uidFromDocument(d);
+          const pd = d.fields || {};
+          const sd = approvedShops.get(pd.shopId);
+          if (!sd || pd.stockStatus === "OUT_OF_STOCK") return null;
+          const basePrice = Math.max(0, Math.round(Number(pd.price) || 0));
+          const configuredBonus = Math.max(0, Math.round(Number(pd.resellerBonus) || 0));
+          const estimatedCommission = configuredBonus > 0
+            ? Math.min(configuredBonus, Math.round(basePrice * 0.5))
+            : Math.min(2000, Math.max(20, Math.round(basePrice * 0.05)));
+          return {
+            id,
+            title: pd.title || "",
+            category: pd.category || "Other",
+            basePrice,
+            originalPrice: Number(pd.originalPrice) || 0,
+            resellerBonus: configuredBonus,
+            estimatedCommission,
+            description: pd.description || "",
+            imageUrl: pd.imageMediaId ? `/api/public/media/${encodeURIComponent(pd.imageMediaId)}` : "",
+            shopId: pd.shopId,
+            shopName: sd.name || "",
+            shopCity: sd.city || "",
+            shopWhatsapp: sd.whatsapp || "",
+            shopRatingAvg: Number(sd.ratingAvg) || 0,
+            savedLink: linkByProd.get(id) || null
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => (Number(Boolean(b.savedLink)) - Number(Boolean(a.savedLink))) || (b.estimatedCommission - a.estimatedCommission));
+
+      return json({
+        ok: true,
+        approved: true,
+        reseller: {
+          ...r,
+          code,
+          status,
+          referralLinkPath: `/shops.html?ref=${encodeURIComponent(code)}`,
+          shopInvitePath: `/shop-manager.html?ref=${encodeURIComponent(code)}`,
+          createdAt: tsMs(r.createdAt),
+          updatedAt: tsMs(r.updatedAt)
+        },
+        wallet: walletData.wallet,
+        products,
+        links: walletData.links,
+        commissions: walletData.commissions,
+        withdrawals: walletData.withdrawals,
+        referredShops: referredRows.map(d => ({
+          id: uidFromDocument(d),
+          name: d.fields?.name,
+          city: d.fields?.city,
+          planTier: d.fields?.planTier || "FREE",
+          status: d.fields?.status
+        }))
+      });
+    } catch (e) {
+      cleanError(e, "Reseller workspace");
+      return apiError("Could not load reseller workspace.");
+    }
+  });
+
+  register("POST", "/api/reseller/links", "auth", async ({ authUser, body, db }) => {
+    try {
+      const uid = authUser.uid;
+      const r = await readDocument(db, `${RESELLERS_COLLECTION}/${uid}`);
+      if (!r) return apiError("Please apply as a reseller first.", 403);
+      const status = r.status === "ACTIVE" ? "APPROVED" : r.status;
+      if (status !== "APPROVED") return apiError("Your reseller account must be approved by Admin first.", 403);
+
+      const productId = String(body?.productId || "");
+      if (!POST_ID.test(productId)) return apiError("Invalid product id.", 400);
+      const prod = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      if (!prod) return apiError("Product not found.", 404);
+      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${prod.shopId}`);
+      if (!shop || shop.status !== "APPROVED") return apiError("Shop is not currently live.", 404);
+
+      const basePrice = Math.max(1, Math.round(Number(prod.price) || 0));
+      const customPriceRaw = Math.round(Number(body?.customPrice) || basePrice);
+      if (customPriceRaw < basePrice) {
+        return apiError(`Your custom price cannot be lower than the shop price (Rs. ${basePrice.toLocaleString()}).`, 400);
+      }
+      if (customPriceRaw > basePrice * 3) {
+        return apiError("Custom price is too high (max 3x base price to protect buyers).", 400);
+      }
+      const margin = customPriceRaw - basePrice;
+      const linkId = `lnk_${uid.slice(0, 12)}_${productId}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 100);
+      const existing = await readDocument(db, `${RESELLER_LINKS_COLLECTION}/${linkId}`);
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const sharePath = `/shops.html?shop=${encodeURIComponent(prod.shopId)}&product=${encodeURIComponent(productId)}&ref=${encodeURIComponent(r.code)}&rp=${customPriceRaw}`;
+      const record = {
+        resellerUid: uid,
+        resellerCode: r.code,
+        productId,
+        productTitle: String(prod.title || "").slice(0, 120),
+        productImageUrl: prod.imageMediaId ? `/api/public/media/${encodeURIComponent(prod.imageMediaId)}` : "",
+        shopId: prod.shopId,
+        shopName: String(shop.name || "").slice(0, 100),
+        shopCity: String(shop.city || "").slice(0, 60),
+        basePrice,
+        customPrice: customPriceRaw,
+        margin,
+        sharePath,
+        ordersCount: existing ? (Number(existing.ordersCount) || 0) : 0,
+        totalSales: existing ? (Number(existing.totalSales) || 0) : 0,
+        createdAt: existing ? existing.createdAt : nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${RESELLER_LINKS_COLLECTION}/${linkId}`, record);
+      return json({
+        ok: true,
+        link: { id: linkId, ...record, createdAt: tsMs(record.createdAt), updatedAt: tsMs(nowTs) }
+      }, existing ? 200 : 201);
+    } catch (e) {
+      cleanError(e, "Save reseller link");
+      return apiError("Could not save product link.");
+    }
+  });
+
+  register("DELETE", "/api/reseller/links/:linkId", "auth", async ({ authUser, params, db }) => {
+    try {
+      const linkId = String(params.linkId || "");
+      if (!POST_ID.test(linkId)) return apiError("Invalid link id.", 400);
+      const existing = await readDocument(db, `${RESELLER_LINKS_COLLECTION}/${linkId}`);
+      if (!existing) return apiError("Link not found.", 404);
+      if (existing.resellerUid !== authUser.uid) return apiError("Access denied.", 403);
+      await db.deleteDocument(`${RESELLER_LINKS_COLLECTION}/${linkId}`);
+      return json({ ok: true });
+    } catch (e) {
+      cleanError(e, "Delete reseller link");
+      return apiError("Could not remove link.");
+    }
+  });
+
+  register("POST", "/api/reseller/withdrawals", "auth", async ({ request, env, authUser, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 8, 60 * 60 * 1000, "reseller-withdraw");
+      if (lim) return lim;
+      const uid = authUser.uid;
+      const r = await readDocument(db, `${RESELLERS_COLLECTION}/${uid}`);
+      if (!r) return apiError("Reseller account not found.", 403);
+      const status = r.status === "ACTIVE" ? "APPROVED" : r.status;
+      if (status !== "APPROVED") return apiError("Only approved resellers can request withdrawals.", 403);
+
+      const amount = Math.round(Number(body?.amount) || 0);
+      if (amount < MIN_WITHDRAWAL_PKR) {
+        return apiError(`Minimum withdrawal amount is Rs. ${MIN_WITHDRAWAL_PKR.toLocaleString()}.`, 400);
+      }
+      const { wallet } = await computeResellerWallet(db, uid);
+      if (amount > wallet.availableBalance) {
+        return apiError(`Insufficient available balance (Available: Rs. ${wallet.availableBalance.toLocaleString()}).`, 400);
+      }
+      const withdrawalId = `wdr_${randomHex(7)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const record = {
+        resellerUid: uid,
+        resellerCode: r.code || "",
+        resellerName: r.displayName || authUser.displayName || "",
+        resellerEmail: r.email || authUser.email || "",
+        amount,
+        payoutMethod: r.payoutMethod || "EASYPAISA",
+        payoutTitle: r.payoutTitle || r.displayName || "",
+        payoutNumber: r.payoutNumber || "",
+        status: "PENDING_ADMIN",
+        txRef: "",
+        adminNote: "",
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${RESELLER_WITHDRAWALS_COLLECTION}/${withdrawalId}`, record);
+      return json({ ok: true, withdrawal: { id: withdrawalId, ...record, createdAt: tsMs(nowTs) } }, 201);
+    } catch (e) {
+      cleanError(e, "Reseller withdraw");
+      return apiError("Could not submit withdrawal request.");
+    }
+  });
+
+  register("POST", "/api/partners/apply", "auth", async ({ request, env, authUser, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 6, 60 * 60 * 1000, "partner-apply");
+      if (lim) return lim;
+      const uid = authUser.uid;
+      const role = body?.role === "CITY_PARTNER" ? "CITY_PARTNER" : "SAFE_HANDOVER";
+      const name = text(body?.name, 2, 80) || authUser.displayName;
+      const shopName = text(body?.shopName, 0, 80) || "";
+      const city = text(body?.city, 2, 60);
+      const area = text(body?.area, 0, 100) || "";
+      const address = text(body?.address, 0, 200) || "";
+      const operatingHours = text(body?.operatingHours, 0, 80) || "9:00 AM – 9:00 PM";
+      const whatsapp = normalizePkWhatsapp(body?.whatsapp);
+      const message = text(body?.message, 0, 600) || "";
+      if (!city || !whatsapp) {
+        return apiError("Please enter your city and a valid Pakistani WhatsApp number.", 400);
+      }
+      const existing = await db.queryCollection(PARTNERS_COLLECTION, {
+        filters: [fieldFilter("uid", uid)],
+        limit: 3
+      });
+      if (existing.length && existing[0].fields?.status === "PENDING_ADMIN") {
+        return apiError("You already have a pending partner application under Admin review.", 409);
+      }
+      const partnerId = existing.length ? uidFromDocument(existing[0]) : `prt_${randomHex(8)}`;
+      const existingData = existing.length ? existing[0].fields : null;
+      const partnerCode = existingData?.partnerCode
+        ? existingData.partnerCode
+        : await generateUniquePartnerCode(db, shopName || name || "PT");
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const record = {
+        uid, role, name, shopName, city, area, address, operatingHours, whatsapp, message,
+        partnerCode,
+        email: String(authUser.email || "").slice(0, 254),
+        status: "PENDING_ADMIN",
+        adminNote: "",
+        createdAt: existingData ? existingData.createdAt : nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${PARTNERS_COLLECTION}/${partnerId}`, record);
+      return json({
+        ok: true,
+        partner: { id: partnerId, ...record, createdAt: tsMs(record.createdAt), updatedAt: tsMs(nowTs) }
+      }, 201);
+    } catch (e) {
+      cleanError(e, "Partner apply");
+      return apiError("Could not submit partner application.");
+    }
+  });
+
+  register("PUT", "/api/partner/workspace", "auth", async ({ authUser, body, db }) => {
+    try {
+      const uid = authUser.uid;
+      const rows = await db.queryCollection(PARTNERS_COLLECTION, {
+        filters: [fieldFilter("uid", uid)],
+        limit: 3
+      });
+      if (!rows.length) return apiError("No partner profile found.", 404);
+      const docId = uidFromDocument(rows[0]);
+      const curr = rows[0].fields || {};
+      if (curr.status !== "APPROVED") return apiError("Partner workspace unlocks after Admin approval.", 403);
+      const operatingHours = text(body?.operatingHours, 2, 80) || curr.operatingHours || "9:00 AM – 9:00 PM";
+      const address = text(body?.address, 0, 200) ?? (curr.address || "");
+      const message = text(body?.message, 0, 600) ?? (curr.message || "");
+      const patch = { operatingHours, address, message, updatedAt: FirestoreTimestamp.fromMillis(Date.now()) };
+      await db.updateDocument(`${PARTNERS_COLLECTION}/${docId}`, patch);
+      return json({
+        ok: true,
+        partner: { id: docId, ...curr, ...patch, createdAt: tsMs(curr.createdAt), updatedAt: tsMs(patch.updatedAt) }
+      });
+    } catch (e) {
+      cleanError(e, "Update partner workspace");
+      return apiError("Could not update partner profile.");
+    }
+  });
+
+  // ---------- Featured Deals ----------
+
+  register("GET", "/api/my/deals", "auth", async ({ authUser, db }) => {
+    try {
+      const rows = await db.queryCollection(DEALS_COLLECTION, {
+        filters: [fieldFilter("ownerUid", authUser.uid)],
+        limit: 60
+      });
+      const nowMs = Date.now();
+      const deals = rows
+        .map(d => serializeDeal(uidFromDocument(d), d.fields, true, nowMs))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, deals, plans: DEAL_PLANS, paymentDetails: SADAPAY_DETAILS });
+    } catch (e) {
+      cleanError(e, "My deals");
+      return apiError("Could not load your deal promotions.");
+    }
+  });
+
+  register("POST", "/api/deals", "auth", async ({ request, env, authUser, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 10, 15 * 60 * 1000, "submit-deal");
+      if (lim) return lim;
+      const uid = authUser.uid;
+      const shopId = String(body?.shopId || "");
+      const productId = String(body?.productId || "");
+      const planId = String(body?.planId || "DEAL_24H");
+      const plan = DEAL_PLAN_MAP.get(planId);
+      if (!POST_ID.test(shopId) || !POST_ID.test(productId)) {
+        return apiError("Please select a valid shop and product.", 400);
+      }
+      if (!plan) return apiError("Please select either the 24-hour or 7-day deal package.", 400);
+
+      const [shop, prod] = await Promise.all([
+        readDocument(db, `${SHOPS_COLLECTION}/${shopId}`),
+        readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`)
+      ]);
+      if (!shop) return apiError("Shop not found.", 404);
+      if (shop.ownerUid !== uid) return apiError("You can only promote deals for your own shop.", 403);
+      if (shop.status !== "APPROVED") {
+        return apiError("Your shop must be approved by Admin before submitting a paid deal.", 400);
+      }
+      if (!prod || prod.shopId !== shopId) {
+        return apiError("Selected product does not belong to this shop.", 404);
+      }
+
+      const originalPrice = Math.max(Math.round(Number(prod.originalPrice) || 0), Math.round(Number(prod.price) || 0));
+      const dealPrice = Math.round(Number(body?.dealPrice));
+      if (!Number.isFinite(dealPrice) || dealPrice < 1 || dealPrice >= originalPrice) {
+        return apiError(`Sale price must be greater than Rs. 0 and lower than Rs. ${originalPrice.toLocaleString()}.`, 400);
+      }
+      const discountPct = Math.round(((originalPrice - dealPrice) / originalPrice) * 100);
+      if (discountPct < 5 || discountPct > 90) {
+        return apiError("Deal discount must be between 5% and 90% to keep listings genuine for buyers.", 400);
+      }
+      const headline = text(body?.headline, 0, 90) || `${discountPct}% Off — ${String(prod.title || "").slice(0, 60)}`;
+      const paymentMethod = DEAL_PAYMENT_METHODS.has(body?.paymentMethod) ? body.paymentMethod : "SADAPAY";
+      const paymentRef = text(body?.paymentRef, 5, 60);
+      const tidNormalized = normalizeTid(paymentRef);
+      if (!paymentRef || tidNormalized.length < 5) {
+        return apiError("Please enter a valid payment Transaction ID (TID / Reference, at least 5 characters).", 400);
+      }
+      if (await isDuplicateTid(db, tidNormalized)) {
+        return apiError("This Transaction ID (TID) has already been submitted. Each payment can only be used once.", 409);
+      }
+
+      const dealId = `deal_${randomHex(8)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      let hasProof = false;
+      if (body?.proofDataUrl) {
+        const parsed = parseImageDataUrl(body.proofDataUrl);
+        if (!parsed) return apiError("Payment proof must be a JPG, PNG, or WebP screenshot.", 400);
+        if (parsed.bytes.length > MAX_MEDIA_BYTES) return apiError("Payment screenshot is too large (max 1.8 MB).", 400);
+        const format = detectImageFormatFromMagic(parsed.bytes);
+        if (!format) return apiError("Invalid payment screenshot file content.", 400);
+        await db.setDocument(`${PAYMENT_SHOTS_COLLECTION}/${dealId}`, {
+          uid,
+          mimeType: format.mimeType,
+          base64: parsed.base64,
+          sizeBytes: parsed.bytes.length,
+          createdAt: nowTs
+        });
+        hasProof = true;
+      }
+
+      const fraudFlags = [];
+      if (discountPct >= 70) fraudFlags.push("HIGH_DISCOUNT");
+      if (!hasProof) fraudFlags.push("NO_SCREENSHOT");
+
+      const shopCfg = extractShopCheckoutConfig(shop);
+      const record = {
+        ownerUid: uid,
+        ownerName: String(authUser.displayName || shop.ownerName || "").slice(0, 100),
+        ownerEmail: String(authUser.email || "").slice(0, 254),
+        shopId,
+        shopName: String(shop.name || "").slice(0, 100),
+        shopCity: String(shop.city || "").slice(0, 60),
+        shopWhatsapp: String(shop.whatsapp || "").slice(0, 20),
+        shopVerified: shop.status === "APPROVED",
+        isHandoverPoint: Boolean(shop.isHandoverPoint),
+        ...shopCfg,
+        productId,
+        productTitle: String(prod.title || "").slice(0, 120),
+        category: String(prod.category || shop.category || "Other").slice(0, 60),
+        productImageMediaId: String(prod.imageMediaId || ""),
+        planId: plan.id,
+        planName: plan.name,
+        durationHours: plan.durationHours,
+        feeAmount: plan.price,
+        originalPrice,
+        dealPrice,
+        headline,
+        paymentMethod,
+        paymentRef,
+        tidNormalized,
+        hasProof,
+        fraudFlags,
+        status: "PENDING_ADMIN",
+        adminNote: "",
+        startsAt: 0,
+        expiresAt: 0,
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${DEALS_COLLECTION}/${dealId}`, record);
+      return json({ ok: true, deal: serializeDeal(dealId, record, true) }, 201);
+    } catch (e) {
+      cleanError(e, "Create deal");
+      return apiError("Could not submit your deal promotion.");
+    }
+  });
+
+  // ---------- Orders, Seller Analytics & Shop Reviews ----------
+
+  register("POST", "/api/orders", "auth", async ({ request, env, authUser, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 25, 10 * 60 * 1000, "create-order");
+      if (lim) return lim;
+      const uid = authUser.uid;
+      const productId = String(body?.productId || "");
+      if (!POST_ID.test(productId)) return apiError("Invalid product selected.", 400);
+
+      const quantity = Math.floor(Number(body?.quantity));
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+        return apiError("Quantity must be between 1 and 20.", 400);
+      }
+      const buyerName = text(body?.buyerName, 2, 80);
+      const buyerPhone = normalizePkWhatsapp(body?.buyerPhone);
+      const city = text(body?.city, 2, 60);
+      const area = text(body?.area, 0, 100) || "";
+      const address = text(body?.address, 6, 260);
+      const landmark = text(body?.landmark, 0, 140) || "";
+      const orderNote = text(body?.orderNote, 0, 300) || "";
+      const paymentMethod = PAYMENT_METHODS.has(body?.paymentMethod) ? body.paymentMethod : "COD";
+      const paymentRef = text(body?.paymentRef, 0, 60) || "";
+      const paymentRefNorm = normalizeTid(paymentRef);
+      const referralCode = normalizeReferralCode(body?.referralCode);
+
+      if (!buyerName || !buyerPhone || !city || !address) {
+        return apiError("Please enter your full name, valid Pakistani mobile number, city, and complete delivery address.", 400);
+      }
+
+      if (paymentMethod !== "COD" && paymentRefNorm.length >= 5) {
+        const dupOrders = await db.queryCollection(SHOP_ORDERS_COLLECTION, {
+          filters: [fieldFilter("paymentRefNorm", paymentRefNorm)],
+          limit: 3
+        }).catch(() => []);
+        if (dupOrders.some(d => d.fields?.status !== "CANCELLED")) {
+          return apiError("This Transaction ID (TID) has already been used on another order. Please double-check your payment receipt.", 409);
+        }
+      }
+
+      const prod = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      if (!prod) return apiError("Product not found.", 404);
+      if (prod.stockStatus === "OUT_OF_STOCK") return apiError("This product is currently out of stock.", 400);
+      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${prod.shopId}`);
+      if (!shop || shop.status !== "APPROVED") return apiError("This shop is not currently accepting orders.", 404);
+
+      let unitPrice = Math.max(0, Math.round(Number(prod.price) || 0));
+      let activeDealId = "";
+      let activeDealPlan = "";
+      try {
+        const nowMs = Date.now();
+        const dealRows = await db.queryCollection(DEALS_COLLECTION, {
+          filters: [fieldFilter("productId", productId)],
+          limit: 5
+        });
+        const liveDeal = dealRows.find(d => isDealCurrentlyActive(d.fields, nowMs) && Number(d.fields?.dealPrice) > 0 && Number(d.fields?.dealPrice) < unitPrice);
+        if (liveDeal) {
+          unitPrice = Math.round(Number(liveDeal.fields.dealPrice));
+          activeDealId = uidFromDocument(liveDeal);
+          activeDealPlan = String(liveDeal.fields.planId || "");
+        }
+      } catch { /* fall back to standard product price */ }
+
+      const subtotal = unitPrice * quantity;
+      const shopCfg = extractShopCheckoutConfig(shop);
+      const deliveryFee = (shopCfg.deliveryFee === 0 || (shopCfg.freeDeliveryMin > 0 && subtotal >= shopCfg.freeDeliveryMin))
+        ? 0
+        : shopCfg.deliveryFee;
+      const totalAmount = subtotal + deliveryFee;
+
+      const orderId = `ord_${randomHex(8)}`;
+      const orderCode = `WM-${randomHex(3).toUpperCase()}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const record = {
+        orderCode,
+        status: "PENDING",
+        paymentMethod,
+        paymentStatus: paymentMethod === "COD" ? "COD_DUE" : (paymentRef ? "VERIFYING" : "AWAITING_PAYMENT"),
+        paymentRef,
+        paymentRefNorm,
+        dealId: activeDealId,
+        dealPlan: activeDealPlan,
+        quantity,
+        unitPrice,
+        subtotal,
+        deliveryFee,
+        totalAmount,
+        productId,
+        productTitle: String(prod.title || "").slice(0, 120),
+        productImageUrl: prod.imageMediaId ? `/api/public/media/${encodeURIComponent(prod.imageMediaId)}` : "",
+        shopId: prod.shopId,
+        shopOwnerUid: String(shop.ownerUid || ""),
+        shopName: String(shop.name || "").slice(0, 100),
+        shopCity: String(shop.city || "").slice(0, 60),
+        shopWhatsapp: String(shop.whatsapp || "").slice(0, 20),
+        buyerUid: uid,
+        buyerName,
+        buyerPhone,
+        city,
+        area,
+        address,
+        landmark,
+        orderNote,
+        referralCode,
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${SHOP_ORDERS_COLLECTION}/${orderId}`, record);
+
+      if (referralCode) {
+        try {
+          const rRows = await db.queryCollection(RESELLERS_COLLECTION, {
+            filters: [fieldFilter("code", referralCode)],
+            limit: 1
+          });
+          if (rRows.length) {
+            const rUid = uidFromDocument(rRows[0]);
+            const r = rRows[0].fields || {};
+            const rStatus = r.status === "ACTIVE" ? "APPROVED" : r.status;
+            if (rStatus === "APPROVED" && rUid !== uid && rUid !== shop.ownerUid) {
+              const perUnitBonus = Math.max(0, Math.round(Number(prod.resellerBonus) || 0));
+              const commissionAmt = perUnitBonus > 0
+                ? Math.min(perUnitBonus * quantity, Math.round(subtotal * 0.5))
+                : Math.min(2000, Math.max(20, Math.round(subtotal * 0.05)));
+              if (commissionAmt > 0) {
+                const commId = `com_ord_${orderId}`;
+                await db.setDocument(`${COMMISSIONS_COLLECTION}/${commId}`, {
+                  kind: "ORDER_REFERRAL",
+                  orderId,
+                  orderCode,
+                  productId,
+                  productTitle: record.productTitle,
+                  shopId: prod.shopId,
+                  shopName: record.shopName,
+                  resellerUid: rUid,
+                  resellerCode: r.code || referralCode,
+                  resellerName: r.displayName || "",
+                  payoutNumber: r.payoutNumber || "",
+                  amount: commissionAmt,
+                  description: `Order ${orderCode}: ${record.productTitle} × ${quantity}`,
+                  status: "PENDING",
+                  createdAt: nowTs
+                });
+                const linkId = `lnk_${rUid.slice(0, 12)}_${productId}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 100);
+                const linkDoc = await readDocument(db, `${RESELLER_LINKS_COLLECTION}/${linkId}`).catch(() => null);
+                if (linkDoc) {
+                  await db.updateDocument(`${RESELLER_LINKS_COLLECTION}/${linkId}`, {
+                    ordersCount: (Number(linkDoc.ordersCount) || 0) + 1,
+                    totalSales: (Number(linkDoc.totalSales) || 0) + subtotal,
+                    updatedAt: nowTs
+                  }).catch(() => {});
+                }
+                await addNotification(db, {
+                  uid: rUid,
+                  type: "REFERRAL_ORDER_PENDING",
+                  title: `Referral Order ${orderCode}: Rs. ${commissionAmt.toLocaleString()} Pending`,
+                  message: `Someone ordered ${quantity}× ${record.productTitle} using your link! Rs. ${commissionAmt.toLocaleString()} moves to your Available Balance when delivered.`
+                });
+              }
+            }
+          }
+        } catch { /* non-fatal */ }
+      }
+
+      if (shop.ownerUid) {
+        await addNotification(db, {
+          uid: shop.ownerUid,
+          type: "NEW_SHOP_ORDER",
+          title: `New Order ${orderCode}: Rs. ${totalAmount.toLocaleString()}`,
+          message: `${buyerName} (${city}) ordered ${quantity}× ${record.productTitle} via ${paymentMethod === "COD" ? "Cash on Delivery" : paymentMethod.replace("ONLINE_", "")}.`
+        });
+      }
+
+      return json({ ok: true, order: serializeOrder(orderId, record) }, 201);
+    } catch (e) {
+      cleanError(e, "Create order");
+      return apiError("Could not place order right now. Please try again.");
+    }
+  });
+
+  register("GET", "/api/my/orders", "auth", async ({ authUser, db }) => {
+    try {
+      const rows = await db.queryCollection(SHOP_ORDERS_COLLECTION, {
+        filters: [fieldFilter("buyerUid", authUser.uid)],
+        limit: 60
+      });
+      const orders = rows
+        .map(d => serializeOrder(uidFromDocument(d), d.fields))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, orders });
+    } catch (e) {
+      cleanError(e, "My orders");
+      return apiError("Could not load your orders.");
+    }
+  });
+
+  register("GET", "/api/my/shops/:shopId/orders", "auth", async ({ authUser, params, db, env }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shop) return apiError("Shop not found.", 404);
+      const adminOk = await isOwnerOrAdmin(authUser, db, env);
+      if (shop.ownerUid !== authUser.uid && !adminOk) {
+        return apiError("Not authorized to view orders for this shop.", 403);
+      }
+      const rows = await db.queryCollection(SHOP_ORDERS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 100
+      });
+      const orders = rows
+        .map(d => serializeOrder(uidFromDocument(d), d.fields))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, orders });
+    } catch (e) {
+      cleanError(e, "Shop orders");
+      return apiError("Could not load shop orders.");
+    }
+  });
+
+  register("POST", "/api/orders/:orderId/status", "auth", async ({ authUser, params, body, db, env }) => {
+    try {
+      const orderId = String(params.orderId || "");
+      if (!POST_ID.test(orderId)) return apiError("Invalid order id.", 400);
+      const nextStatus = String(body?.status || "").toUpperCase();
+      if (!ORDER_STATUSES.has(nextStatus)) return apiError("Invalid order status.", 400);
+      const data = await readDocument(db, `${SHOP_ORDERS_COLLECTION}/${orderId}`);
+      if (!data) return apiError("Order not found.", 404);
+      const adminOk = await isOwnerOrAdmin(authUser, db, env);
+      if (data.shopOwnerUid !== authUser.uid && !adminOk) {
+        return apiError("Not authorized to update this order.", 403);
+      }
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const patch = { status: nextStatus, updatedAt: nowTs };
+      if (nextStatus === "DELIVERED") patch.paymentStatus = "PAID";
+      else if (nextStatus === "CONFIRMED" && data.paymentMethod !== "COD" && body?.markPaid) patch.paymentStatus = "PAID";
+      else if (nextStatus === "CANCELLED") patch.paymentStatus = "CANCELLED";
+      await db.updateDocument(`${SHOP_ORDERS_COLLECTION}/${orderId}`, patch);
+
+      if (nextStatus === "DELIVERED" || nextStatus === "CANCELLED") {
+        try {
+          const commPath = `${COMMISSIONS_COLLECTION}/com_ord_${orderId}`;
+          const c = await readDocument(db, commPath);
+          if (c) {
+            if (nextStatus === "DELIVERED" && c.status === "PENDING") {
+              await db.updateDocument(commPath, { status: "APPROVED", approvedAt: nowTs });
+              if (c.resellerUid) {
+                await addNotification(db, {
+                  uid: c.resellerUid,
+                  type: "COMMISSION_APPROVED",
+                  title: `Rs. ${Number(c.amount || 0).toLocaleString()} Added to Balance!`,
+                  message: `Order ${data.orderCode} was delivered! You can withdraw once your balance reaches Rs. 1,000.`
+                });
+              }
+            } else if (nextStatus === "CANCELLED" && c.status !== "PAID") {
+              await db.updateDocument(commPath, { status: "CANCELLED", updatedAt: nowTs });
+            }
+          }
+        } catch { /* non-fatal */ }
+      }
+
+      if (data.buyerUid) {
+        await addNotification(db, {
+          uid: data.buyerUid,
+          type: "ORDER_STATUS_UPDATE",
+          title: `Order ${data.orderCode}: ${nextStatus}`,
+          message: `${data.shopName || "The shop"} updated your order for ${data.productTitle || "your item"} to ${nextStatus}.`
+        });
+      }
+      return json({ ok: true, order: serializeOrder(orderId, { ...data, ...patch }) });
+    } catch (e) {
+      cleanError(e, "Update order status");
+      return apiError("Could not update order status.");
+    }
+  });
+
+  register("GET", "/api/my/shops/:shopId/analytics", "auth", async ({ authUser, params, db, env }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shop) return apiError("Shop not found.", 404);
+      const adminOk = await isOwnerOrAdmin(authUser, db, env);
+      if (shop.ownerUid !== authUser.uid && !adminOk) {
+        return apiError("Not authorized to view analytics for this shop.", 403);
+      }
+      const [orderRows, prodRows, reviewRows] = await Promise.all([
+        db.queryCollection(SHOP_ORDERS_COLLECTION, { filters: [fieldFilter("shopId", shopId)], limit: 400 }),
+        db.queryCollection(SHOP_PRODUCTS_COLLECTION, { filters: [fieldFilter("shopId", shopId)], limit: 200 }),
+        db.queryCollection(SHOP_REVIEWS_COLLECTION, { filters: [fieldFilter("shopId", shopId)], limit: 200 })
+      ]);
+
+      const pkOffsetMs = 5 * 60 * 60 * 1000;
+      const toPkDateKey = ms => {
+        const d = new Date(ms + pkOffsetMs);
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+      };
+      const nowMs = Date.now();
+      const todayKey = toPkDateKey(nowMs);
+      const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const weekly = [];
+      const weeklyMap = new Map();
+      for (let i = 6; i >= 0; i--) {
+        const ts = nowMs - i * 86400_000;
+        const key = toPkDateKey(ts);
+        const d = new Date(ts + pkOffsetMs);
+        const entry = { dateKey: key, label: i === 0 ? "Today" : dayNames[d.getUTCDay()], orders: 0, revenue: 0 };
+        weekly.push(entry);
+        weeklyMap.set(key, entry);
+      }
+
+      let ordersToday = 0;
+      let revenueToday = 0;
+      let totalOrders = 0;
+      let totalRevenue = 0;
+      let pendingOrders = 0;
+      let confirmedOrders = 0;
+      let shippedOrders = 0;
+      let deliveredOrders = 0;
+      let cancelledOrders = 0;
+      let weeklyOrders = 0;
+      let weeklyRevenue = 0;
+
+      for (const doc of orderRows) {
+        const o = doc.fields || {};
+        const status = String(o.status || "PENDING").toUpperCase();
+        const amount = Math.max(0, Math.round(Number(o.totalAmount) || 0));
+        const ms = tsMs(o.createdAt);
+        const key = ms ? toPkDateKey(ms) : "";
+        totalOrders++;
+        if (status === "PENDING") pendingOrders++;
+        else if (status === "CONFIRMED") confirmedOrders++;
+        else if (status === "SHIPPED") shippedOrders++;
+        else if (status === "DELIVERED") deliveredOrders++;
+        else if (status === "CANCELLED") cancelledOrders++;
+
+        if (status !== "CANCELLED") {
+          totalRevenue += amount;
+          if (key === todayKey) { ordersToday++; revenueToday += amount; }
+          const w = weeklyMap.get(key);
+          if (w) { w.orders++; w.revenue += amount; weeklyOrders++; weeklyRevenue += amount; }
+        } else if (key === todayKey) {
+          ordersToday++;
+        }
+      }
+
+      let inStockProducts = 0;
+      let outOfStockProducts = 0;
+      for (const doc of prodRows) {
+        if (doc.fields?.stockStatus === "OUT_OF_STOCK") outOfStockProducts++;
+        else inStockProducts++;
+      }
+
+      const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+      let ratingSum = 0;
+      const recentReviews = [];
+      for (const doc of reviewRows) {
+        const r = doc.fields || {};
+        const stars = Math.min(5, Math.max(1, Math.round(Number(r.stars) || 0)));
+        distribution[stars] = (distribution[stars] || 0) + 1;
+        ratingSum += stars;
+        recentReviews.push({
+          id: uidFromDocument(doc),
+          stars,
+          comment: String(r.comment || ""),
+          reviewerName: String(r.reviewerName || "Verified Buyer"),
+          createdAt: tsMs(r.updatedAt || r.createdAt)
+        });
+      }
+      recentReviews.sort((a, b) => b.createdAt - a.createdAt);
+      const totalReviews = reviewRows.length;
+      const avgRating = totalReviews ? Math.round((ratingSum / totalReviews) * 10) / 10 : 0;
+
+      return json({
+        ok: true,
+        today: { orders: ordersToday, revenue: revenueToday },
+        weekly: { orders: weeklyOrders, revenue: weeklyRevenue, days: weekly },
+        summary: {
+          totalOrders, totalRevenue, pendingOrders, confirmedOrders, shippedOrders,
+          deliveredOrders, cancelledOrders, totalProducts: prodRows.length,
+          inStockProducts, outOfStockProducts
+        },
+        ratings: { avgRating, totalReviews, distribution, recentReviews: recentReviews.slice(0, 12) }
+      });
+    } catch (e) {
+      cleanError(e, "Shop analytics");
+      return apiError("Could not load shop analytics right now.");
+    }
+  });
+
+  register("POST", "/api/shops/:shopId/reviews", "auth", async ({ request, env, authUser, params, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 15, 60 * 60 * 1000, "shop-review");
+      if (lim) return lim;
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shop) return apiError("Shop not found.", 404);
+      if (shop.status !== "APPROVED") return apiError("Reviews are enabled for approved shops.", 400);
+      if (shop.ownerUid === authUser.uid) return apiError("Shop owners cannot review their own shop.", 403);
+      const stars = Math.round(Number(body?.stars));
+      if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+        return apiError("Please select a rating between 1 and 5 stars.", 400);
+      }
+      const comment = text(body?.comment, 0, 500) || "";
+      const reviewId = `rev_${shopId}_${authUser.uid}`.slice(0, 120);
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      await db.setDocument(`${SHOP_REVIEWS_COLLECTION}/${reviewId}`, {
+        shopId,
+        reviewerUid: authUser.uid,
+        reviewerName: String(authUser.displayName || "Verified Buyer").slice(0, 80),
+        stars, comment, createdAt: nowTs, updatedAt: nowTs
+      }, { merge: true });
+
+      const allReviews = await db.queryCollection(SHOP_REVIEWS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 200
+      });
+      let sum = 0;
+      for (const d of allReviews) {
+        sum += Math.min(5, Math.max(1, Math.round(Number(d.fields?.stars) || 0)));
+      }
+      const ratingCount = allReviews.length;
+      const ratingAvg = ratingCount ? Math.round((sum / ratingCount) * 10) / 10 : 0;
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, { ratingAvg, ratingCount, updatedAt: nowTs }).catch(() => {});
+      return json({ ok: true, ratingAvg, ratingCount }, 201);
+    } catch (e) {
+      cleanError(e, "Submit shop review");
+      return apiError("Could not submit review right now.");
+    }
+  });
+
+  // ---------- Admin Marketplace Endpoints ----------
+
+  register("GET", "/api/admin/shops", "admin", async ({ db }) => {
+    try {
+      const rows = await db.queryCollection(SHOPS_COLLECTION, { limit: 200 });
+      const shops = rows
+        .map(d => serializeShop(uidFromDocument(d), d.fields, true))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, shops });
+    } catch (e) {
+      cleanError(e, "Admin shops");
+      return apiError("Could not load shops.");
+    }
+  });
+
+  register("POST", "/api/admin/shops/:shopId/:action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      const action = String(params.action || "").toLowerCase();
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const adminNote = text(body?.note, 0, 250) || "";
+
+      if (action === "delete") {
+        const prodRows = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+          filters: [fieldFilter("shopId", shopId)],
+          limit: 200
+        });
+        for (const pDoc of prodRows) {
+          if (pDoc.fields?.imageMediaId) {
+            await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${pDoc.fields.imageMediaId}`).catch(() => {});
+          }
+          await db.deleteDocument(`${SHOP_PRODUCTS_COLLECTION}/${uidFromDocument(pDoc)}`).catch(() => {});
+        }
+        if (shopData.coverMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${shopData.coverMediaId}`).catch(() => {});
+        if (shopData.logoMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${shopData.logoMediaId}`).catch(() => {});
+        await db.deleteDocument(`${SHOPS_COLLECTION}/${shopId}`);
+        await writeLog(db, admin, "SHOP_DELETED", "shop", shopId, shopData.name || "");
+        return json({ ok: true, deleted: true });
+      }
+
+      let patch = { updatedAt: nowTs };
+      if (action === "approve") patch = { ...patch, status: "APPROVED", adminNote };
+      else if (action === "reject") patch = { ...patch, status: "REJECTED", adminNote };
+      else if (action === "pro") patch = { ...patch, planTier: "PRO", status: "APPROVED" };
+      else if (action === "free") patch = { ...patch, planTier: "FREE" };
+      else if (action === "feature") patch = { ...patch, featured: true, status: "APPROVED" };
+      else if (action === "unfeature") patch = { ...patch, featured: false };
+      else return apiError("Invalid action.", 400);
+
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, patch);
+
+      if (action === "pro") {
+        await createShopReferralCommission(db, {
+          shopId,
+          shopData: { ...shopData, ...patch },
+          kind: "PRO_UPGRADE",
+          amount: 150,
+          description: `Pro Shop referral bonus (${shopData.name})`
+        });
+      }
+      if ((action === "approve" || action === "reject") && shopData.ownerUid) {
+        await addNotification(db, {
+          uid: shopData.ownerUid,
+          type: "SHOP_STATUS",
+          title: action === "approve" ? `Shop Approved: ${shopData.name}` : `Shop Rejected: ${shopData.name}`,
+          message: action === "approve"
+            ? "Your shop is now live on Wapas Mila Local Shops! Share it on WhatsApp and add more products anytime."
+            : `Your shop could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`
+        });
+      }
+      await writeLog(db, admin, `SHOP_${action.toUpperCase()}`, "shop", shopId, shopData.name || "");
+      return json({ ok: true, shop: serializeShop(shopId, { ...shopData, ...patch }, true) });
+    } catch (e) {
+      cleanError(e, "Admin shop action");
+      return apiError("Could not update shop.");
+    }
+  });
+
+  register("GET", "/api/admin/partners", "admin", async ({ db }) => {
+    try {
+      const [partRows, resRows, commRows, wRows] = await Promise.all([
+        db.queryCollection(PARTNERS_COLLECTION, { limit: 150 }),
+        db.queryCollection(RESELLERS_COLLECTION, { limit: 150 }),
+        db.queryCollection(COMMISSIONS_COLLECTION, { limit: 250 }),
+        db.queryCollection(RESELLER_WITHDRAWALS_COLLECTION, { limit: 150 })
+      ]);
+      const partners = partRows
+        .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt) }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      const resellers = resRows
+        .map(d => {
+          const rd = d.fields || {};
+          return {
+            id: uidFromDocument(d),
+            ...rd,
+            status: rd.status === "ACTIVE" ? "APPROVED" : (rd.status || "PENDING_ADMIN"),
+            createdAt: tsMs(rd.createdAt)
+          };
+        })
+        .sort((a, b) => b.createdAt - a.createdAt);
+      const commissions = commRows
+        .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt) }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      const withdrawals = wRows
+        .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), paidAt: tsMs(d.fields?.paidAt) }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, partners, resellers, commissions, withdrawals });
+    } catch (e) {
+      cleanError(e, "Admin partners");
+      return apiError("Could not load partners.");
+    }
+  });
+
+  register("POST", "/api/admin/resellers/:uid/:action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const uid = String(params.uid || "");
+      const action = String(params.action || "").toLowerCase();
+      if (!POST_ID.test(uid)) return apiError("Invalid reseller id.", 400);
+      const data = await readDocument(db, `${RESELLERS_COLLECTION}/${uid}`);
+      if (!data) return apiError("Reseller not found.", 404);
+      const adminNote = text(body?.note, 0, 250) || "";
+      if (action === "delete") {
+        await db.deleteDocument(`${RESELLERS_COLLECTION}/${uid}`);
+        return json({ ok: true, deleted: true });
+      }
+      const statusMap = { approve: "APPROVED", reject: "REJECTED", suspend: "SUSPENDED" };
+      const status = statusMap[action];
+      if (!status) return apiError("Invalid action.", 400);
+      let nextCode = data.code || "";
+      if (status === "APPROVED" && !nextCode) {
+        nextCode = await generateUniqueReferralCode(db, data.displayName || "WM");
+      }
+      await db.updateDocument(`${RESELLERS_COLLECTION}/${uid}`, {
+        status, adminNote, ...(nextCode ? { code: nextCode } : {}), updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+      });
+      await addNotification(db, {
+        uid,
+        type: "RESELLER_STATUS",
+        title: status === "APPROVED" ? "Reseller Workspace Approved!" : `Reseller Account ${status}`,
+        message: status === "APPROVED"
+          ? `Your unique referral code (${nextCode}) and referral link are now active on your Reseller Dashboard! Share products, set your price margin, and withdraw at Rs. 1,000.`
+          : `Your reseller account status is now ${status}.${adminNote ? ` Note: ${adminNote}` : ""}`
+      });
+      await writeLog(db, admin, `RESELLER_${status}`, "reseller", uid, `${data.displayName || ""} (${nextCode || ""})`);
+      return json({ ok: true, status, code: nextCode });
+    } catch (e) {
+      cleanError(e, "Admin reseller action");
+      return apiError("Could not update reseller.");
+    }
+  });
+
+  register("POST", "/api/admin/withdrawals/:id/:action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const id = String(params.id || "");
+      const action = String(params.action || "").toLowerCase();
+      if (!POST_ID.test(id)) return apiError("Invalid withdrawal id.", 400);
+      const data = await readDocument(db, `${RESELLER_WITHDRAWALS_COLLECTION}/${id}`);
+      if (!data) return apiError("Withdrawal request not found.", 404);
+      const txRef = text(body?.txRef || body?.note, 0, 120) || "";
+      const adminNote = text(body?.note, 0, 250) || "";
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      if (action === "mark-paid") {
+        await db.updateDocument(`${RESELLER_WITHDRAWALS_COLLECTION}/${id}`, {
+          status: "PAID", txRef, adminNote, paidAt: nowTs, paidBy: admin.uid, updatedAt: nowTs
+        });
+        if (data.resellerUid) {
+          await addNotification(db, {
+            uid: data.resellerUid,
+            type: "WITHDRAWAL_PAID",
+            title: `Withdrawal Paid: Rs. ${Number(data.amount || 0).toLocaleString()}`,
+            message: `Your withdrawal was sent to ${data.payoutMethod} (${data.payoutNumber}).${txRef ? ` Ref/TID: ${txRef}` : ""}`
+          });
+        }
+        return json({ ok: true, status: "PAID" });
+      }
+      if (action === "reject") {
+        await db.updateDocument(`${RESELLER_WITHDRAWALS_COLLECTION}/${id}`, { status: "REJECTED", adminNote, updatedAt: nowTs });
+        if (data.resellerUid) {
+          await addNotification(db, {
+            uid: data.resellerUid,
+            type: "WITHDRAWAL_REJECTED",
+            title: `Withdrawal Returned: Rs. ${Number(data.amount || 0).toLocaleString()}`,
+            message: `Your withdrawal was returned to your Available Balance.${adminNote ? ` Reason: ${adminNote}` : ""}`
+          });
+        }
+        return json({ ok: true, status: "REJECTED" });
+      }
+      return apiError("Invalid action.", 400);
+    } catch (e) {
+      cleanError(e, "Admin withdrawal action");
+      return apiError("Could not update withdrawal.");
+    }
+  });
+
+  register("POST", "/api/admin/partners/:id/:action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const id = String(params.id || "");
+      const action = String(params.action || "").toLowerCase();
+      if (!POST_ID.test(id)) return apiError("Invalid partner id.", 400);
+      const data = await readDocument(db, `${PARTNERS_COLLECTION}/${id}`);
+      if (!data) return apiError("Application not found.", 404);
+      if (action === "delete") {
+        await db.deleteDocument(`${PARTNERS_COLLECTION}/${id}`);
+        return json({ ok: true, deleted: true });
+      }
+      if (action !== "approve" && action !== "reject") return apiError("Invalid action.", 400);
+      const status = action === "approve" ? "APPROVED" : "REJECTED";
+      const adminNote = text(body?.note, 0, 250) || "";
+      let partnerCode = data.partnerCode || "";
+      if (action === "approve" && !partnerCode) {
+        partnerCode = await generateUniquePartnerCode(db, data.shopName || data.name || "PT");
+      }
+      await db.updateDocument(`${PARTNERS_COLLECTION}/${id}`, {
+        status, adminNote, ...(partnerCode ? { partnerCode } : {}), updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+      });
+      if (data.uid) {
+        await addNotification(db, {
+          uid: data.uid,
+          type: "PARTNER_STATUS",
+          title: action === "approve" ? "Partner Application Approved!" : "Partner Application Update",
+          message: action === "approve"
+            ? `Welcome! Your ${data.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point"} workspace in ${data.city} is active. Your unique Partner Code is ${partnerCode}.`
+            : `Your partner application could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`
+        });
+      }
+      await writeLog(db, admin, `PARTNER_${status}`, "partner", id, `${data.name || ""} (${data.city || ""} · ${partnerCode || ""})`);
+      return json({ ok: true, status, partnerCode });
+    } catch (e) {
+      cleanError(e, "Admin partner action");
+      return apiError("Could not update partner application.");
+    }
+  });
+
+  register("POST", "/api/admin/commissions/:id/mark-paid", "admin", async ({ params, admin, db }) => {
+    try {
+      const id = String(params.id || "");
+      if (!POST_ID.test(id)) return apiError("Invalid commission id.", 400);
+      const data = await readDocument(db, `${COMMISSIONS_COLLECTION}/${id}`);
+      if (!data) return apiError("Commission record not found.", 404);
+      await db.updateDocument(`${COMMISSIONS_COLLECTION}/${id}`, {
+        status: "PAID", paidAt: FirestoreTimestamp.fromMillis(Date.now()), paidBy: admin.uid
+      });
+      if (data.resellerUid) {
+        await addNotification(db, {
+          uid: data.resellerUid,
+          type: "COMMISSION_PAID",
+          title: `Commission Paid: Rs. ${data.amount}`,
+          message: `Your referral commission for ${data.shopName || "a Pro Shop"} has been sent to your payout number.`
+        });
+      }
+      return json({ ok: true, status: "PAID" });
+    } catch (e) {
+      cleanError(e, "Mark commission paid");
+      return apiError("Could not update commission.");
+    }
+  });
+
+  register("GET", "/api/admin/deals", "admin", async ({ db }) => {
+    try {
+      const nowMs = Date.now();
+      const rows = await db.queryCollection(DEALS_COLLECTION, { limit: 200 });
+      const deals = rows
+        .map(d => serializeDeal(uidFromDocument(d), d.fields, true, nowMs))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, deals, plans: DEAL_PLANS });
+    } catch (e) {
+      cleanError(e, "Admin deals");
+      return apiError("Could not load featured deals.");
+    }
+  });
+
+  register("GET", "/api/admin/deals/:dealId/proof", "admin", async ({ params, db }) => {
+    try {
+      const dealId = String(params.dealId || "");
+      if (!POST_ID.test(dealId)) return apiError("Invalid deal id.", 400);
+      const shot = await readDocument(db, `${PAYMENT_SHOTS_COLLECTION}/${dealId}`);
+      if (!shot) return apiError("Payment proof not found.", 404);
+      const mime = ["image/jpeg", "image/png", "image/webp"].includes(shot.mimeType) ? shot.mimeType : "image/jpeg";
+      const bytes = base64ToUint8Array(String(shot.base64 || ""));
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": mime,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store"
+        }
+      });
+    } catch (e) {
+      cleanError(e, "Admin deal proof");
+      return apiError("Could not load payment proof.");
+    }
+  });
+
+  register("POST", "/api/admin/deals/:dealId/:action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const dealId = String(params.dealId || "");
+      const action = String(params.action || "").toLowerCase();
+      if (!POST_ID.test(dealId)) return apiError("Invalid deal id.", 400);
+      const deal = await readDocument(db, `${DEALS_COLLECTION}/${dealId}`);
+      if (!deal) return apiError("Deal not found.", 404);
+      const nowMs = Date.now();
+      const nowTs = FirestoreTimestamp.fromMillis(nowMs);
+      const adminNote = text(body?.note, 0, 250) || "";
+
+      if (action === "delete") {
+        if (deal.hasProof) await db.deleteDocument(`${PAYMENT_SHOTS_COLLECTION}/${dealId}`).catch(() => {});
+        await db.deleteDocument(`${DEALS_COLLECTION}/${dealId}`);
+        await writeLog(db, admin, "DEAL_DELETED", "deal", dealId, deal.productTitle || "");
+        return json({ ok: true, deleted: true });
+      }
+
+      let patch = { updatedAt: nowTs, adminNote };
+      if (action === "approve") {
+        if (await isDuplicateTid(db, deal.tidNormalized, dealId)) {
+          return apiError("Blocked: This Transaction ID (TID) is already used by another approved/pending request.", 409);
+        }
+        const durationMs = Math.max(1, Number(deal.durationHours) || 24) * 3600 * 1000;
+        patch = {
+          ...patch,
+          status: "APPROVED",
+          startsAt: FirestoreTimestamp.fromMillis(nowMs),
+          expiresAt: FirestoreTimestamp.fromMillis(nowMs + durationMs),
+          approvedBy: admin.uid
+        };
+      } else if (action === "reject") {
+        patch = { ...patch, status: "REJECTED", startsAt: 0, expiresAt: 0 };
+      } else if (action === "end") {
+        patch = { ...patch, status: "ENDED", expiresAt: FirestoreTimestamp.fromMillis(nowMs) };
+      } else {
+        return apiError("Invalid deal action.", 400);
+      }
+
+      await db.updateDocument(`${DEALS_COLLECTION}/${dealId}`, patch);
+      await writeLog(db, admin, `DEAL_${action.toUpperCase()}`, "deal", dealId, `${deal.shopName}: ${deal.productTitle} (${deal.planId})`);
+
+      if (deal.ownerUid) {
+        const msgMap = {
+          approve: `Your ${deal.planName} for "${deal.productTitle}" is now LIVE at the top of Buy & Shop!`,
+          reject: `Your deal request for "${deal.productTitle}" was rejected.${adminNote ? ` Reason: ${adminNote}` : ""}`,
+          end: `Your featured deal for "${deal.productTitle}" has been ended by Admin.`
+        };
+        await addNotification(db, {
+          uid: deal.ownerUid,
+          type: "DEAL_STATUS",
+          title: action === "approve" ? `Deal Live: ${deal.productTitle}` : `Deal Update: ${deal.productTitle}`,
+          message: msgMap[action] || "Deal status updated."
+        });
+      }
+      return json({ ok: true, deal: serializeDeal(dealId, { ...deal, ...patch }, true, nowMs) });
+    } catch (e) {
+      cleanError(e, "Admin deal action");
+      return apiError("Could not update deal.");
+    }
+  });
+
+  // ---------- SadaPay payments, Earn & Boost, and Anti-AI Screenshot Verification Gate ----------
+
+  register("GET", "/api/public/earn-highlights", "public", async ({ db }) => {
+    try {
+      const nowMs = Date.now();
+      let sponsors = [];
+      let urgentPosts = [];
+      try {
+        const rows = await db.queryCollection(EARN_HIGHLIGHTS_COLLECTION, {
+          filters: [fieldFilter("active", true)],
+          limit: 60
+        });
+        const items = rows.map(d => ({ id: uidFromDocument(d), ...(d.fields || {}) }));
+        sponsors = items
+          .filter(r => r.kind === "SPONSOR" && (!r.expiresAtMs || r.expiresAtMs > nowMs))
+          .sort((a, b) => tsMs(b.createdAt) - tsMs(a.createdAt))
+          .slice(0, 20)
+          .map(r => ({
+            id: r.id,
+            shopName: String(r.shopName || "").slice(0, 80),
+            city: String(r.city || "").slice(0, 60),
+            notes: String(r.notes || "").slice(0, 160),
+            expiresAtMs: Number(r.expiresAtMs) || 0
+          }));
+        urgentPosts = items
+          .filter(r => r.kind === "URGENT" && (!r.expiresAtMs || r.expiresAtMs > nowMs))
+          .sort((a, b) => tsMs(b.createdAt) - tsMs(a.createdAt))
+          .slice(0, 12)
+          .map(r => ({
+            id: r.id,
+            postId: String(r.postId || "").slice(0, 80),
+            title: String(r.title || r.notes || "Urgent Boosted Post").slice(0, 100),
+            city: String(r.city || "").slice(0, 60),
+            expiresAtMs: Number(r.expiresAtMs) || 0
+          }));
+      } catch {
+        sponsors = [];
+        urgentPosts = [];
+      }
+      return json({
+        ok: true,
+        paymentDetails: SADAPAY_DETAILS,
+        plans: EARN_PLANS,
+        sponsors,
+        urgentPosts
+      }, 200, { "Cache-Control": "public, max-age=30" });
+    } catch (e) {
+      cleanError(e, "Earn highlights");
+      return apiError("Could not load earning & boost details.");
+    }
+  });
+
+  register("GET", "/api/payments/my", "auth", async ({ authUser, db }) => {
+    try {
+      const rows = await db.queryCollection(PAYMENTS_COLLECTION, {
+        filters: [fieldFilter("uid", authUser.uid)],
+        limit: 30
+      });
+      const requests = rows
+        .map(d => {
+          const m = d.fields || {};
+          return {
+            id: uidFromDocument(d),
+            planId: m.planId,
+            planName: m.planName,
+            amount: Number(m.amount) || 0,
+            tid: m.tid,
+            status: m.status,
+            city: m.city || "",
+            shopName: m.shopName || "",
+            postId: m.postId || "",
+            verificationVerdict: m.verificationVerdict || "BASIC_PASSED",
+            aiChecked: Boolean(m.aiChecked),
+            adminNote: m.adminNote || "",
+            createdAt: tsMs(m.createdAt),
+            reviewedAt: tsMs(m.reviewedAt)
+          };
+        })
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, requests });
+    } catch (e) {
+      cleanError(e, "My payments");
+      return apiError("Could not load your payment history.");
+    }
+  });
+
+  register("POST", "/api/payments/verify-and-submit", "auth", async ({ request, env, authUser, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 10, 15 * 60 * 1000, "payment-submit");
+      if (lim) return lim;
+
+      const planId = String(body?.planId || "").trim().toUpperCase();
+      const plan = EARN_PLAN_MAP.get(planId);
+      if (!plan) {
+        return apiError("Please select a valid Boost, Sponsor, or QR Tag plan.", 400);
+      }
+
+      const amount = Math.round(Number(body?.amount));
+      if (!Number.isFinite(amount) || amount < plan.price || amount > 500000) {
+        return apiError(`Minimum payment for ${plan.name} is Rs. ${plan.price}.`, 400);
+      }
+
+      const tid = normalizePaymentTid(body?.tid);
+      if (tid.length < 5) {
+        return apiError("Please enter a valid SadaPay Transaction ID / Reference (at least 5 characters).", 400);
+      }
+
+      const city = text(body?.city, 2, 60) || "";
+      const shopName = text(body?.shopName, 0, 80) || "";
+      const postId = text(body?.postId, 0, 100) || "";
+      const notes = text(body?.notes, 0, 300) || "";
+      if (plan.kind === "SPONSOR" && shopName.length < 2) {
+        return apiError("Please enter your Shop or Safe Handover Point name.", 400);
+      }
+      if (plan.kind === "URGENT" && !postId && notes.length < 4) {
+        return apiError("Please add your Post ID or item title so Admin knows which post to boost.", 400);
+      }
+
+      const parsedShot = parsePaymentDataUrlWeb(body?.screenshotDataUrl);
+      if (!parsedShot) {
+        return apiError("Please attach a valid JPG, PNG, or WebP payment screenshot (max 2.5 MB).", 400);
+      }
+
+      // 1. Magic-byte, size, and EXIF/XMP/PNG AI & photo-editor metadata inspection.
+      const metaCheck = await inspectPaymentScreenshotBytes(parsedShot.bytes);
+      if (!metaCheck.ok || metaCheck.blocked) {
+        return json({
+          ok: false,
+          blocked: true,
+          verdict: metaCheck.verdict,
+          error: metaCheck.reason
+        }, 422);
+      }
+
+      // 2. Duplicate Transaction ID (TID) and duplicate image hash checks.
+      const [tidDupRows, hashDupRows] = await Promise.all([
+        db.queryCollection(PAYMENTS_COLLECTION, { filters: [fieldFilter("tid", tid)], limit: 1 }),
+        db.queryCollection(PAYMENTS_COLLECTION, { filters: [fieldFilter("imageSha256", metaCheck.sha256)], limit: 1 })
+      ]);
+      if (tidDupRows.length) {
+        return json({
+          ok: false,
+          blocked: true,
+          verdict: "DUPLICATE_TID",
+          error: "Blocked: This Transaction ID (TID) has already been submitted before."
+        }, 409);
+      }
+      if (hashDupRows.length) {
+        return json({
+          ok: false,
+          blocked: true,
+          verdict: "DUPLICATE_SCREENSHOT",
+          error: "Blocked: This exact screenshot has already been uploaded before."
+        }, 409);
+      }
+
+      // 3. Server-side Gemini Vision forensic verification when GEMINI_API_KEY is configured.
+      const aiCheck = await verifyScreenshotWithGeminiWeb(env, parsedShot.base64, metaCheck.mimeType, {
+        amount: plan.price,
+        tid
+      });
+
+      if (aiCheck.aiChecked) {
+        if (aiCheck.verdict !== "AUTHENTIC") {
+          const verdictMessages = {
+            AI_GENERATED: "Blocked: Our screenshot checker detected signs that this image may be AI-generated. It was NOT sent to Admin.",
+            EDITED: "Blocked: Our screenshot checker detected signs of editing or tampering on this receipt. It was NOT sent to Admin.",
+            NOT_A_RECEIPT: "Blocked: The uploaded image does not look like a genuine SadaPay or Pakistani wallet payment receipt. It was NOT sent to Admin.",
+            SUSPICIOUS: "Blocked: This screenshot could not pass authenticity checks. Please upload a clear, original unedited SadaPay screenshot."
+          };
+          const detail = aiCheck.reasons.length ? ` (${aiCheck.reasons[0]})` : "";
+          return json({
+            ok: false,
+            blocked: true,
+            verdict: aiCheck.verdict,
+            reasons: aiCheck.reasons,
+            error: `${verdictMessages[aiCheck.verdict] || verdictMessages.SUSPICIOUS}${detail}`
+          }, 422);
+        }
+
+        if (aiCheck.detectedAmount > 0 && aiCheck.detectedAmount < plan.price) {
+          return json({
+            ok: false,
+            blocked: true,
+            verdict: "AMOUNT_MISMATCH",
+            error: `Blocked: Screenshot shows Rs. ${aiCheck.detectedAmount}, which is less than Rs. ${plan.price} required for ${plan.name}.`
+          }, 422);
+        }
+
+        const detectedDigits = String(aiCheck.detectedNumber || "").replace(/\D/g, "");
+        if (detectedDigits.length >= 4 && !detectedDigits.endsWith(SADAPAY_DETAILS.lastFour)) {
+          return json({
+            ok: false,
+            blocked: true,
+            verdict: "WRONG_RECIPIENT",
+            error: `Blocked: Screenshot recipient number does not match SadaPay ${SADAPAY_DETAILS.displayNumber} (${SADAPAY_DETAILS.accountName}).`
+          }, 422);
+        }
+      }
+
+      // 4. Passed all active checks — save screenshot privately and enqueue for Admin approval.
+      const requestId = `pay_${randomHex(10)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      await db.setDocument(`${PAYMENT_SHOTS_COLLECTION}/${requestId}`, {
+        uid: authUser.uid,
+        mimeType: metaCheck.mimeType,
+        base64: parsedShot.base64,
+        sizeBytes: metaCheck.sizeBytes,
+        sha256: metaCheck.sha256,
+        createdAt: nowTs
+      });
+
+      const record = {
+        uid: authUser.uid,
+        userName: String(authUser.displayName || "").slice(0, 100),
+        userEmail: String(authUser.email || "").slice(0, 254),
+        planId: plan.id,
+        planName: plan.name,
+        planKind: plan.kind,
+        durationHours: plan.durationHours,
+        amount,
+        expectedAmount: plan.price,
+        tid,
+        city,
+        shopName,
+        postId,
+        notes,
+        imageSha256: metaCheck.sha256,
+        imageMimeType: metaCheck.mimeType,
+        imageSizeBytes: metaCheck.sizeBytes,
+        aiChecked: aiCheck.aiChecked,
+        verificationVerdict: aiCheck.verdict,
+        verificationConfidence: aiCheck.confidence,
+        verificationReasons: aiCheck.reasons,
+        detectedRecipient: aiCheck.detectedRecipient,
+        detectedNumber: aiCheck.detectedNumber,
+        detectedAmount: aiCheck.detectedAmount,
+        detectedTid: aiCheck.detectedTid,
+        status: "PENDING_ADMIN",
+        adminNote: "",
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${PAYMENTS_COLLECTION}/${requestId}`, record);
+
+      return json({
+        ok: true,
+        requestId,
+        status: "PENDING_ADMIN",
+        aiChecked: aiCheck.aiChecked,
+        verificationVerdict: aiCheck.verdict,
+        verificationReasons: aiCheck.reasons,
+        message: aiCheck.aiChecked
+          ? "Screenshot passed AI authenticity checks and was sent to Admin for final SadaPay confirmation."
+          : "Screenshot passed file, metadata, and duplicate checks and was sent to Admin for SadaPay verification."
+      }, 201);
+    } catch (e) {
+      cleanError(e, "Payment verify-and-submit");
+      return apiError("Could not verify or submit your payment screenshot right now.");
+    }
+  });
+
+  register("GET", "/api/admin/payment-requests", "admin", async ({ db }) => {
+    try {
+      const rows = await db.queryCollection(PAYMENTS_COLLECTION, { limit: 100 });
+      const requests = rows
+        .map(d => {
+          const m = d.fields || {};
+          return {
+            id: uidFromDocument(d),
+            uid: m.uid,
+            userName: m.userName || "",
+            userEmail: m.userEmail || "",
+            planId: m.planId,
+            planName: m.planName,
+            planKind: m.planKind || "URGENT",
+            amount: Number(m.amount) || 0,
+            expectedAmount: Number(m.expectedAmount) || 0,
+            tid: m.tid,
+            city: m.city || "",
+            shopName: m.shopName || "",
+            postId: m.postId || "",
+            notes: m.notes || "",
+            imageMimeType: m.imageMimeType || "image/jpeg",
+            imageSizeBytes: Number(m.imageSizeBytes) || 0,
+            aiChecked: Boolean(m.aiChecked),
+            verificationVerdict: m.verificationVerdict || "BASIC_PASSED",
+            verificationConfidence: Number(m.verificationConfidence) || 0,
+            verificationReasons: Array.isArray(m.verificationReasons) ? m.verificationReasons : [],
+            detectedRecipient: m.detectedRecipient || "",
+            detectedNumber: m.detectedNumber || "",
+            detectedAmount: Number(m.detectedAmount) || 0,
+            detectedTid: m.detectedTid || "",
+            status: m.status || "PENDING_ADMIN",
+            adminNote: m.adminNote || "",
+            createdAt: tsMs(m.createdAt),
+            reviewedAt: tsMs(m.reviewedAt)
+          };
+        })
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({ ok: true, paymentDetails: SADAPAY_DETAILS, requests });
+    } catch (e) {
+      cleanError(e, "Admin payment-requests");
+      return apiError("Could not load payment requests.");
+    }
+  });
+
+  register("GET", "/api/admin/payment-requests/:id/screenshot", "admin", async ({ params, db }) => {
+    try {
+      const id = String(params.id || "");
+      if (!POST_ID.test(id)) return apiError("Invalid payment id.", 400);
+      const shot = await readDocument(db, `${PAYMENT_SHOTS_COLLECTION}/${id}`);
+      if (!shot) return apiError("Screenshot not found.", 404);
+      const mime = ["image/jpeg", "image/png", "image/webp"].includes(shot.mimeType) ? shot.mimeType : "image/jpeg";
+      const bytes = base64ToUint8Array(String(shot.base64 || ""));
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": mime,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store"
+        }
+      });
+    } catch (e) {
+      cleanError(e, "Admin payment screenshot");
+      return apiError("Could not load screenshot.");
+    }
+  });
+
+  register("POST", "/api/admin/payment-requests/:id/:action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const id = String(params.id || "");
+      const action = String(params.action || "").toLowerCase();
+      if (!POST_ID.test(id)) return apiError("Invalid payment id.", 400);
+      if (action !== "approve" && action !== "reject") {
+        return apiError("Invalid action.", 400);
+      }
+      const reqData = await readDocument(db, `${PAYMENTS_COLLECTION}/${id}`);
+      if (!reqData) return apiError("Payment request not found.", 404);
+      const nowMs = Date.now();
+      const nowTs = FirestoreTimestamp.fromMillis(nowMs);
+      const adminNote = text(body?.note, 0, 300) || "";
+      const nextStatus = action === "approve" ? "APPROVED" : "REJECTED";
+
+      await db.updateDocument(`${PAYMENTS_COLLECTION}/${id}`, {
+        status: nextStatus,
+        adminNote,
+        reviewedBy: admin.uid,
+        reviewedAt: nowTs,
+        updatedAt: nowTs
+      });
+
+      if (action === "approve" && (reqData.planKind === "SPONSOR" || reqData.planKind === "URGENT")) {
+        const durationHours = Math.max(1, Number(reqData.durationHours) || 24);
+        const expiresAtMs = nowMs + durationHours * 3600_000;
+        await db.setDocument(`${EARN_HIGHLIGHTS_COLLECTION}/${id}`, {
+          active: true,
+          kind: reqData.planKind,
+          planId: reqData.planId,
+          uid: reqData.uid,
+          shopName: reqData.shopName || "",
+          postId: reqData.postId || "",
+          title: reqData.planKind === "SPONSOR" ? (reqData.shopName || "Safe Handover Point") : (reqData.notes || reqData.postId || "Urgent Boosted Post"),
+          city: reqData.city || "",
+          notes: reqData.notes || "",
+          expiresAtMs,
+          createdAt: nowTs
+        });
+      } else if (action === "reject") {
+        await db.deleteDocument(`${EARN_HIGHLIGHTS_COLLECTION}/${id}`).catch(() => {});
+      }
+
+      if (reqData.uid) {
+        await addNotification(db, {
+          uid: reqData.uid,
+          type: "PAYMENT_STATUS",
+          title: action === "approve" ? `Payment Approved: ${reqData.planName}` : `Payment Rejected: ${reqData.planName}`,
+          message: action === "approve"
+            ? `Your SadaPay payment (TID: ${reqData.tid}) was confirmed by Admin and activated.${adminNote ? ` Note: ${adminNote}` : ""}`
+            : `Your SadaPay payment request (TID: ${reqData.tid}) could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`
+        });
+      }
+
+      await writeLog(db, admin, `PAYMENT_${nextStatus}`, "payment_request", id, `${reqData.planId} Rs.${reqData.amount} TID:${reqData.tid}`);
+      return json({ ok: true, status: nextStatus, adminNote });
+    } catch (e) {
+      cleanError(e, "Admin payment action");
+      return apiError("Could not update payment request.");
+    }
+  });
+}

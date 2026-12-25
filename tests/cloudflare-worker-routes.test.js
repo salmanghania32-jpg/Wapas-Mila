@@ -129,6 +129,149 @@ class MemoryAdapter {
     if (path === "reports/report-1") return document(path, { targetType: "post", targetId: "published-post", status: "OPEN", reason: "Duplicate listing" });
     if (path.startsWith("cities/")) return document(path, { name: "Lahore", enabled: false });
     if (path.startsWith("heroes/")) return document(path, {});
+    if (path === "shops/shop-1") {
+      return document(path, {
+        ownerUid: "member-1",
+        ownerName: "Member One",
+        ownerEmail: member.email,
+        name: "Lahore Mobile Hub",
+        city: "Lahore",
+        category: "Mobile & Electronics",
+        whatsapp: "923001234567",
+        address: "Hall Road, Lahore",
+        status: "APPROVED",
+        deliveryFee: 150,
+        freeDeliveryMin: 3000,
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "shop_products/prod-1") {
+      return document(path, {
+        shopId: "shop-1",
+        ownerUid: "member-1",
+        title: "USB-C Fast Charger",
+        category: "Mobile & Electronics",
+        price: 1200,
+        originalPrice: 1500,
+        stockStatus: "IN_STOCK",
+        resellerBonus: 100
+      });
+    }
+    if (path === "shop_media/media-1") {
+      return document(path, {
+        mimeType: "image/jpeg",
+        base64: SAMPLE_JPEG_BASE64
+      });
+    }
+    if (path === "resellers/member-1" || path === "resellers/user-2") {
+      const uid = path.split("/").pop();
+      return document(path, {
+        uid,
+        displayName: "Ali Reseller",
+        email: `${uid}@example.test`,
+        phone: "923001234567",
+        city: "Lahore",
+        payoutMethod: "EASYPAISA",
+        payoutTitle: "Ali Reseller",
+        payoutNumber: "923001234567",
+        code: uid === "member-1" ? "WM-ALI01" : "WM-USR02",
+        status: uid === "member-1" ? "APPROVED" : "PENDING_ADMIN",
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "reseller_links/link-1") {
+      return document(path, {
+        resellerUid: "member-1",
+        resellerCode: "WM-ALI01",
+        productId: "prod-1",
+        shopId: "shop-1",
+        basePrice: 1200,
+        customPrice: 1400,
+        margin: 200
+      });
+    }
+    if (path === "reseller_withdrawals/wdr-1") {
+      return document(path, {
+        resellerUid: "member-1",
+        resellerName: "Ali Reseller",
+        amount: 1000,
+        status: "PENDING_ADMIN"
+      });
+    }
+    if (path === "partners/prt-1") {
+      return document(path, {
+        uid: "member-1",
+        role: "SAFE_HANDOVER",
+        name: "Safe Point Owner",
+        shopName: "City Pharmacy",
+        city: "Lahore",
+        whatsapp: "923001234567",
+        partnerCode: "WM-P101",
+        status: "APPROVED",
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "referral_commissions/com-1") {
+      return document(path, {
+        resellerUid: "member-1",
+        amount: 200,
+        status: "APPROVED"
+      });
+    }
+    if (path === "featured_deals/deal-1") {
+      return document(path, {
+        ownerUid: "member-1",
+        shopId: "shop-1",
+        shopName: "Lahore Mobile Hub",
+        productId: "prod-1",
+        productTitle: "USB-C Fast Charger",
+        planId: "DEAL_24H",
+        planName: "Today's Deal (24 Hours)",
+        durationHours: 24,
+        feeAmount: 300,
+        originalPrice: 1500,
+        dealPrice: 1000,
+        tidNormalized: "TID12345",
+        hasProof: true,
+        status: "PENDING_ADMIN",
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "shop_orders/ord-1") {
+      return document(path, {
+        orderCode: "WM-ABC123",
+        shopId: "shop-1",
+        shopOwnerUid: "member-1",
+        buyerUid: "other-1",
+        productId: "prod-1",
+        productTitle: "USB-C Fast Charger",
+        status: "PENDING",
+        paymentMethod: "COD",
+        totalAmount: 1350,
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "payment_requests/pay-1") {
+      return document(path, {
+        uid: "member-1",
+        planId: "URGENT_24H",
+        planName: "Urgent Boost Post (24 Hours)",
+        planKind: "URGENT",
+        durationHours: 24,
+        amount: 150,
+        expectedAmount: 150,
+        tid: "SADA12345",
+        status: "PENDING_ADMIN",
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "payment_screenshots/pay-1" || path === "payment_screenshots/deal-1") {
+      return document(path, {
+        uid: "member-1",
+        mimeType: "image/jpeg",
+        base64: SAMPLE_JPEG_BASE64
+      });
+    }
     return null;
   }
 
@@ -139,6 +282,19 @@ class MemoryAdapter {
   async queryCollection(collectionPath) {
     if (collectionPath === "lost_found_posts") return [];
     if (collectionPath === "pending_attachments") return [];
+    if (collectionPath === "partners") {
+      return [document("partners/prt-1", {
+        uid: "member-1",
+        role: "SAFE_HANDOVER",
+        name: "Safe Point Owner",
+        shopName: "City Pharmacy",
+        city: "Lahore",
+        whatsapp: "923001234567",
+        partnerCode: "WM-P101",
+        status: "APPROVED",
+        createdAt: FirestoreTimestamp.now()
+      })];
+    }
     return [];
   }
 
@@ -280,7 +436,79 @@ const routeBodies = {
   "/api/community/messages": { category: "Suggested Changes", rating: 5, message: "The workspace layout is very easy to use!" },
   "/api/admin/community-messages/:id/reply": { action: "REPLY", reply: "Thank you for your helpful feedback!" },
   "/api/public/check-registration": { email: "check@example.test", mobile: "03001234567" },
-  "/api/account/register": { fullName: "Test Member", mobile: "03001234567", cityId: "pakistan-punjab-lahore", photoPath: "profile-photos/member-1/avatar.jpg", provider: "password" }
+  "/api/account/register": { fullName: "Test Member", mobile: "03001234567", cityId: "pakistan-punjab-lahore", photoPath: "profile-photos/member-1/avatar.jpg", provider: "password" },
+  "/api/shops": {
+    name: "Test Mobile Shop",
+    city: "Lahore",
+    category: "Mobile & Electronics",
+    whatsapp: "03001234567",
+    address: "Hall Road, Lahore",
+    description: "Accessories and chargers."
+  },
+  "/api/shops/:shopId": {
+    name: "Test Mobile Shop Updated",
+    city: "Lahore",
+    category: "Mobile & Electronics",
+    whatsapp: "03001234567",
+    address: "Hall Road, Lahore"
+  },
+  "/api/shops/:shopId/products": {
+    title: "Fast Charger 25W",
+    price: 1200,
+    category: "Mobile & Electronics",
+    stockStatus: "IN_STOCK"
+  },
+  "/api/products/:productId": {
+    title: "Fast Charger 25W Pro",
+    price: 1350,
+    category: "Mobile & Electronics",
+    stockStatus: "IN_STOCK"
+  },
+  "/api/resellers/join": {
+    fullName: "Ali Reseller",
+    phone: "03001234567",
+    city: "Lahore",
+    payoutMethod: "EASYPAISA",
+    payoutTitle: "Ali Reseller",
+    payoutNumber: "03001234567"
+  },
+  "/api/reseller/links": { productId: "prod-1", customPrice: 1400 },
+  "/api/reseller/withdrawals": { amount: 1000 },
+  "/api/partners/apply": {
+    role: "SAFE_HANDOVER",
+    name: "Safe Point Owner",
+    shopName: "City Pharmacy",
+    city: "Lahore",
+    whatsapp: "03001234567"
+  },
+  "/api/partner/workspace": { operatingHours: "10:00 AM - 8:00 PM" },
+  "/api/deals": {
+    shopId: "shop-1",
+    productId: "prod-1",
+    planId: "DEAL_24H",
+    dealPrice: 1000,
+    paymentMethod: "SADAPAY",
+    paymentRef: "SADA998877"
+  },
+  "/api/orders": {
+    productId: "prod-1",
+    quantity: 1,
+    buyerName: "Buyer Test",
+    buyerPhone: "03007654321",
+    city: "Lahore",
+    address: "Model Town Block A House 12",
+    paymentMethod: "COD"
+  },
+  "/api/orders/:orderId/status": { status: "CONFIRMED" },
+  "/api/shops/:shopId/reviews": { stars: 5, comment: "Fast delivery and original product!" },
+  "/api/payments/verify-and-submit": {
+    planId: "URGENT_24H",
+    amount: 150,
+    tid: "SADA99887",
+    city: "Lahore",
+    postId: "published-post",
+    screenshotDataUrl: `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}`
+  }
 };
 
 function samplePath(route) {
@@ -288,6 +516,12 @@ function samplePath(route) {
     if (name === "uid") return "user-2";
     if (name === "chatId") return "member-1_other-1_published-post";
     if (name === "postId") return "published-post";
+    if (name === "shopId") return "shop-1";
+    if (name === "productId") return "prod-1";
+    if (name === "mediaId") return "media-1";
+    if (name === "linkId") return "link-1";
+    if (name === "dealId") return "deal-1";
+    if (name === "orderId") return "ord-1";
     if (name === "index") return "0";
     if (name === "action") {
       if (route.path.includes("/admin/posts/")) return "remove";
@@ -308,6 +542,10 @@ function samplePath(route) {
       if (route.path.startsWith("/api/admin/contact-messages")) return "msg-1";
       if (route.path.startsWith("/api/community/messages") || route.path.startsWith("/api/admin/community-messages")) return "comm-1";
       if (route.path.startsWith("/api/admin/email-deliveries")) return "approval_user-2";
+      if (route.path.startsWith("/api/admin/withdrawals")) return "wdr-1";
+      if (route.path.startsWith("/api/admin/partners")) return "prt-1";
+      if (route.path.startsWith("/api/admin/commissions")) return "com-1";
+      if (route.path.startsWith("/api/admin/payment-requests")) return "pay-1";
       if (route.path.includes("/returned-items/")) return "returned-post";
       return "post-1";
     }
@@ -328,7 +566,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 97);
+  assert.equal(apiRouteInventory.length, 145);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -1237,4 +1475,187 @@ test("inline post photos upload to Firestore, serve without Storage, and reject 
   assert.equal(serveRes.headers.get("x-content-type-options"), "nosniff");
   const servedBytes = new Uint8Array(await serveRes.arrayBuffer());
   assert.deepEqual(Array.from(servedBytes), Array.from(jpegBytes));
+});
+
+test("Worker supports Shop creation, Reseller join/approval unique referral link, Partner apply/approval unique code, and rejects anonymous calls", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const store = new Map();
+  const base = new MemoryAdapter(env);
+  const adapter = {
+    async verifyIdToken(token) { return base.verifyIdToken(token); },
+    async getUser(uid) { return base.getUser(uid); },
+    async getDocument(path) {
+      if (store.has(path)) return document(path, store.get(path));
+      return base.getDocument(path);
+    },
+    async queryCollection(col, opts = {}) {
+      const filters = opts.filters || [];
+      const out = [];
+      for (const [k, v] of store.entries()) {
+        if (!k.startsWith(`${col}/`)) continue;
+        const ok = filters.every(f => {
+          const field = f?.fieldFilter?.field?.fieldPath;
+          const valObj = f?.fieldFilter?.value;
+          const expected = valObj?.stringValue ?? valObj?.booleanValue ?? valObj?.integerValue;
+          return !field || v[field] === expected;
+        });
+        if (ok) out.push(document(k, v));
+      }
+      return out;
+    },
+    async setDocument(path, fields) {
+      store.set(path, { ...fields });
+    },
+    async updateDocument(path, fields) {
+      const prev = store.get(path) || (await base.getDocument(path))?.fields || {};
+      store.set(path, { ...prev, ...fields });
+    },
+    async deleteDocument(path) { store.delete(path); },
+    async addDocument(col, fields) {
+      const id = `doc_${store.size + 1}`;
+      store.set(`${col}/${id}`, { ...fields });
+      return id;
+    },
+    async runTransaction(work) { return base.runTransaction(work); }
+  };
+
+  // Unauthenticated callers must get 401
+  for (const [path, payload] of [
+    ["/api/shops", routeBodies["/api/shops"]],
+    ["/api/resellers/join", routeBodies["/api/resellers/join"]],
+    ["/api/partners/apply", routeBodies["/api/partners/apply"]]
+  ]) {
+    const anonRes = await handleRequest(
+      new Request(`https://worker.test${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      }),
+      env,
+      { adapter, rateLimit: false }
+    );
+    assert.equal(anonRes.status, 401, `Expected 401 for anonymous POST ${path}`);
+  }
+
+  // Create Shop with JPEG logo data URL
+  const createShopRes = await handleRequest(
+    new Request("https://worker.test/api/shops", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        ...routeBodies["/api/shops"],
+        logoImageDataUrl: `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}`
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(createShopRes.status, 201);
+  const shopData = await createShopRes.json();
+  assert.equal(shopData.ok, true);
+  assert.equal(shopData.shop.name, "Test Mobile Shop");
+  assert.equal(shopData.shop.status, "PENDING_ADMIN");
+  assert.ok(shopData.shop.logoUrl.startsWith("/api/public/media/"));
+
+  // List own shops
+  const myShopsRes = await handleRequest(
+    new Request("https://worker.test/api/my/shops", {
+      headers: { authorization: "Bearer member-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(myShopsRes.status, 200);
+  const myShopsData = await myShopsRes.json();
+  assert.equal(myShopsData.shops.length, 1);
+  assert.equal(myShopsData.shops[0].id, shopData.shop.id);
+
+  // Reseller join (new user) -> PENDING_ADMIN with unique WM-* code
+  store.set("users/member-1", { status: "APPROVED", email: member.email });
+  adapter.verifyIdToken = async token => {
+    if (token === "Bearer admin-token" || token === "admin-token") return owner;
+    if (token === "Bearer member-token" || token === "member-token") return member;
+    if (token === "Bearer new-token" || token === "new-token") return { uid: "new-user-1", email: "new@example.test", email_verified: true };
+    throw new Error("invalid token");
+  };
+  const joinRes = await handleRequest(
+    new Request("https://worker.test/api/resellers/join", {
+      method: "POST",
+      headers: { authorization: "Bearer new-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Bilal Ahmed",
+        phone: "03121234567",
+        city: "Karachi",
+        payoutMethod: "EASYPAISA",
+        payoutTitle: "Bilal Ahmed",
+        payoutNumber: "03121234567"
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(joinRes.status, 201);
+  const joinBody = await joinRes.json();
+  assert.equal(joinBody.ok, true);
+  assert.equal(joinBody.reseller.status, "PENDING_ADMIN");
+  assert.match(joinBody.reseller.code, /^WM-[A-Z0-9-]+$/);
+
+  // Admin approves reseller -> workspace returns referral link with unique code
+  const approveRes = await handleRequest(
+    new Request("https://worker.test/api/admin/resellers/new-user-1/approve", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ note: "Verified" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(approveRes.status, 200);
+  const wsRes = await handleRequest(
+    new Request("https://worker.test/api/reseller/workspace", {
+      headers: { authorization: "Bearer new-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(wsRes.status, 200);
+  const wsBody = await wsRes.json();
+  assert.equal(wsBody.approved, true);
+  assert.ok(wsBody.reseller.referralLinkPath.includes(`ref=${wsBody.reseller.code}`));
+
+  // Partner apply -> PENDING_ADMIN with unique WM-P* code -> Admin approve
+  const applyRes = await handleRequest(
+    new Request("https://worker.test/api/partners/apply", {
+      method: "POST",
+      headers: { authorization: "Bearer new-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        role: "SAFE_HANDOVER",
+        name: "Usman Khan",
+        shopName: "Al-Noor Pharmacy",
+        city: "Islamabad",
+        whatsapp: "03451234567"
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(applyRes.status, 201);
+  const applyBody = await applyRes.json();
+  assert.equal(applyBody.ok, true);
+  assert.equal(applyBody.partner.status, "PENDING_ADMIN");
+  assert.match(applyBody.partner.partnerCode, /^WM-P/);
+
+  const partnerApproveRes = await handleRequest(
+    new Request(`https://worker.test/api/admin/partners/${applyBody.partner.id}/approve`, {
+      method: "POST",
+      headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ note: "Welcome" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(partnerApproveRes.status, 200);
+  const partnerApproveBody = await partnerApproveRes.json();
+  assert.equal(partnerApproveBody.ok, true);
+  assert.equal(partnerApproveBody.status, "APPROVED");
 });
