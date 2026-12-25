@@ -5,29 +5,43 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
-test("mobile compact sign-in box and left menu view switcher are wired cleanly", () => {
+test("unified top horizontal navbar, photo-free home page, and separate pages are wired cleanly", () => {
   const html = fs.readFileSync(path.join(ROOT, "public/index.html"), "utf8");
+  const aboutHtml = fs.readFileSync(path.join(ROOT, "public/about.html"), "utf8");
+  const contactHtml = fs.readFileSync(path.join(ROOT, "public/contact.html"), "utf8");
   const css = fs.readFileSync(path.join(ROOT, "public/style.css"), "utf8");
-  const js = fs.readFileSync(path.join(ROOT, "public/site.js"), "utf8");
   const appJs = fs.readFileSync(path.join(ROOT, "public/app.js"), "utf8");
 
-  assert.match(html, /id="mobilePortalSection"/);
-  assert.match(html, /id="mobileGoogleBtn"/);
-  assert.match(html, /id="mobilePortalGuest"[\s\S]*href="login\.html"[\s\S]*href="signup\.html"/);
-  assert.match(html, /id="homeSidebar"[\s\S]*data-mobile-nav="home"[\s\S]*data-mobile-nav="about"[\s\S]*data-mobile-nav="contact"/);
+  assert.match(html, /<header class="nav wm-topnav">/);
+  assert.doesNotMatch(html, /id="homeSidebar"/);
+  assert.doesNotMatch(html, /id="heroWelcomeImg"/);
+  assert.doesNotMatch(html, /id="recent-items"/);
+  assert.doesNotMatch(html, /id="explore-pages"/);
+  assert.doesNotMatch(html, /id="return-stories"/);
+  assert.doesNotMatch(html, /assets\/photos\//);
+  assert.doesNotMatch(html, /welcome-apply\.js/);
+  assert.match(html, /class="section wm-home-deals-band wm-top-deals-section"/);
+  assert.match(html, /class="wm-join-card"/);
+  assert.match(html, /class="wm-cta-gold"/);
+  assert.match(html, /class="wm-cta-outline"/);
+  assert.match(html, /href="about\.html"[\s\S]*href="contact\.html"[\s\S]*href="lost-found\.html"[\s\S]*href="shops\.html"[\s\S]*href="shop-manager\.html"/);
 
-  assert.match(css, /@media\(min-width:861px\)[\s\S]*\.mobile-portal-view/);
-  assert.match(css, /@media\(max-width:860px\)[\s\S]*data-mobile-view="portal"/);
-  assert.match(css, /data-mobile-view="about"/);
-  assert.match(css, /data-mobile-view="contact"/);
+  assert.match(aboutHtml, /<header class="nav wm-topnav">/);
+  assert.match(aboutHtml, /href="contact\.html"/);
+  assert.match(aboutHtml, /id="safety"/);
+  assert.match(aboutHtml, /id="about-faq"/);
 
-  assert.ok(js.includes('window.matchMedia("(max-width: 860px)")'));
-  assert.match(js, /function syncSidebarActive/);
-  assert.match(js, /mobileCrawler/);
-  assert.match(css, /data-mobile-crawler/);
+  assert.match(contactHtml, /data-page="contact"/);
+  assert.match(contactHtml, /id="contactForm"/);
+  assert.match(contactHtml, /id="whatsappSupportWrap"/);
+  assert.match(contactHtml, /salmanghania32@gmail\.com/);
 
-  assert.match(appJs, /#mobileGoogleBtn/);
-  assert.match(appJs, /#mobilePortalMember/);
+  assert.match(css, /\.nav\.wm-topnav/);
+  assert.match(css, /\.wm-contact-banner/);
+
+  assert.match(appJs, /async function initContact\(\)/);
+  assert.match(appJs, /hideMedia:\s*true/);
+  assert.match(appJs, /contact:\s*initContact/);
 });
 
 test("SEO, favicon, Bing verification and AI crawler discovery files exist", () => {

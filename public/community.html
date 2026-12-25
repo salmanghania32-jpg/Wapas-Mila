@@ -15,26 +15,29 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=53">
+<link rel="stylesheet" href="style.css?v=70">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <title>Member Community Feedback — Wapas Mila</title>
 </head>
 <body data-page="community">
 <div id="configBanner" class="config-banner" hidden></div>
-<header class="nav">
-  <a class="brand" href="index.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a>
-  <button class="btn btn-install btn-sm install-top" data-install-app type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button>
+<header class="nav wm-topnav">
+  <a class="brand wm-brand" href="index.html">
+    <span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="40" height="40"></span>
+    <span class="wm-brand-text"><strong>Wapas Mila</strong><small>Amanat &amp; Karobar</small></span>
+  </a>
+  <button class="btn btn-install btn-sm install-top" data-install-app type="button" aria-label="Install Wapas Mila App"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button>
   <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
   <nav id="navLinks" class="nav-links" aria-label="Main navigation">
     <a href="index.html">Home</a>
     <a href="about.html">About</a>
+    <a href="contact.html">Contact</a>
     <a href="lost-found.html">Lost &amp; Found</a>
-    <a href="shops.html">Shops</a>
-    <a href="partners.html">Partners</a>
-    <a href="community.html" aria-current="page">Community</a>
-    <a class="btn btn-outline btn-sm" href="login.html">Login</a>
-    <a class="btn btn-sm" href="signup.html">Sign up</a>
+    <a href="shops.html">Bazaar</a>
+    <a href="shop-manager.html">My Shop</a>
+    <a class="btn btn-ghost btn-sm" href="login.html">Log In</a>
+    <a class="btn btn-primary btn-sm" href="signup.html">Sign Up Free →</a>
   </nav>
 </header>
 
@@ -54,8 +57,8 @@
       <strong>Privacy-First Member Access</strong>
       <p>To keep every member safe and spam-free, community messages are visible only to signed-in Wapas Mila accounts. Email addresses, phone numbers, and private profile details are never shown.</p>
       <div class="wm-comm-gate-actions">
-        <a class="btn" href="login.html?next=community.html">Login to Community</a>
-        <a class="btn btn-outline" href="signup.html?next=community.html">Create Free Account</a>
+        <a class="wm-ac-btn wm-ac-signup" href="signup.html?next=community.html">Create Free Account →</a>
+        <a class="wm-ac-btn wm-ac-login" href="login.html?next=community.html">Log In</a>
       </div>
     </div>
   </section>
@@ -84,9 +87,9 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Amanat bhi wapas, karobar bhi asaan — har ghar ka bharosa, har shehar ki shaan!</span></div>
 </footer>
 
-<script src="site.js?v=4" defer></script>
+<script src="site.js?v=12" defer></script>
 <script type="module" src="community.js?v=1"></script>
-<script type="module" src="pwa.js"></script>
+<script type="module" src="pwa.js?v=2"></script>
 <script type="module" src="i18n.js"></script>
 </body>
 </html>

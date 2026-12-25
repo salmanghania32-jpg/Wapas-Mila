@@ -1448,7 +1448,9 @@ $("#smDealForm")?.addEventListener("submit", async e => {
 onAuthStateChanged(auth, user => {
   currentUser = user;
   const loginBtn = $("#smLoginBtn");
+  const newShopBtn = $("#smNewShopBtn");
   if (loginBtn) loginBtn.hidden = Boolean(user);
+  if (newShopBtn) newShopBtn.hidden = !user;
   $("#smAuthNotice").hidden = Boolean(user);
   $("#smWorkspace").hidden = !user;
   if (user) loadMyShops();

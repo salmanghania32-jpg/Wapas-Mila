@@ -305,7 +305,10 @@ function buildNav(user) {
     const activeMap = {
       home: "index.html",
       about: "about.html",
+      contact: "contact.html",
       lostfound: "lost-found.html",
+      shops: "shops.html",
+      "shop-manager": "shop-manager.html",
       heroes: "heroes.html",
       community: "community.html",
       profile: "profile.html"
@@ -320,17 +323,18 @@ function buildNav(user) {
     };
     link("Home", "index.html");
     link("About", "about.html");
+    link("Contact", "contact.html");
     link("Lost & Found", "lost-found.html");
-    link("Heroes", "heroes.html");
-    link("Community", "community.html");
+    link("Bazaar", "shops.html");
+    link("My Shop", "shop-manager.html");
     if (user) {
       const b = document.createElement("button");
       b.className = "btn btn-outline btn-sm"; b.textContent = "Logout";
       b.onclick = async () => { await A.logout(); location.href = "index.html"; };
       nav.appendChild(b);
     } else if (!isAuthPage) {
-      link("Login", "login.html", "btn btn-outline btn-sm");
-      link("Sign up", "signup.html", "btn btn-primary btn-sm");
+      link("Log In", "login.html", "btn btn-ghost btn-sm");
+      link("Sign Up Free →", "signup.html", "btn btn-primary btn-sm");
     }
   }
   if (!user) {
@@ -338,7 +342,7 @@ function buildNav(user) {
     currentIsAdmin = false;
     try { localStorage.removeItem("wm_user_first_name"); } catch { /* ignore */ }
     window.WapasMilaIntro?.setName?.("");
-    if (page === "home") updateHomeAuthViews(null, null, false);
+    if (page === "home" || page === "contact") updateHomeAuthViews(null, null, false);
     return;
   }
   Promise.all([fetchProfileSafe(user.uid), user.getIdTokenResult().catch(() => ({ claims: {} }))]).then(([{ profile: p, error }, tok]) => {
@@ -355,7 +359,7 @@ function buildNav(user) {
     } catch { /* ignore */ }
     window.WapasMilaIntro?.setName?.(displayWho);
     if (error && !isAdm) {
-      if (page === "home") updateHomeAuthViews(user, null, false);
+      if (page === "home" || page === "contact") updateHomeAuthViews(user, null, false);
       return;
     }
     if (nav) {
@@ -383,7 +387,7 @@ function buildNav(user) {
         else nav.appendChild(dashLink);
       }
     }
-    if (page === "home") updateHomeAuthViews(user, p, isAdm);
+    if (page === "home" || page === "contact") updateHomeAuthViews(user, p, isAdm);
   }).catch(() => {});
 }
 let resolveAuthReady;
@@ -510,6 +514,16 @@ async function afterLogin(user, msgEl, options = {}) {
   location.replace("verify-email.html");
 }
 let authBusy = false;
+const SOFT_GOOGLE_AUTH_CODES = new Set([
+  "auth/popup-closed-by-user",
+  "auth/cancelled-popup-request"
+]);
+const EXPECTED_GOOGLE_AUTH_CODES = new Set([
+  "auth/unauthorized-domain",
+  "auth/popup-blocked",
+  "auth/operation-not-supported-in-this-environment",
+  "auth/network-request-failed"
+]);
 async function googleLogin(msgEl, btn, options = {}) {
   if (authBusy) return;
   authBusy = true;
@@ -520,8 +534,19 @@ async function googleLogin(msgEl, btn, options = {}) {
     await afterLogin(u, msgEl, { fromSignup: page === "signup", ...options });
   }
   catch (e) {
-    console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(e));
-    notice(msgEl, A.friendlyError(e), "error");
+    const code = e?.code || "";
+    if (SOFT_GOOGLE_AUTH_CODES.has(code)) {
+      notice(msgEl, A.friendlyError(e), "info");
+    } else if (EXPECTED_GOOGLE_AUTH_CODES.has(code)) {
+      console.warn("[Wapas Mila] Google sign-in unavailable:", code, firebaseAuthDiagnostic(e).message);
+      notice(msgEl, A.friendlyError(e), "warn");
+    } else {
+      console.error("[Wapas Mila] Google sign-in failed", firebaseAuthDiagnostic(e));
+      notice(msgEl, A.friendlyError(e), "error");
+    }
+    if (msgEl && !msgEl.closest("dialog")) {
+      msgEl.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }
   }
   finally { authBusy = false; busy(btn, false); }
 }
@@ -583,7 +608,7 @@ const DEMO_RETURN_STORIES = [
   }
 ];
 
-function renderShowcaseCards(container, items, { emptyText, isReturn = false, demoFallback = [] }) {
+function renderShowcaseCards(container, items, { emptyText, isReturn = false, demoFallback = [], hideMedia = false }) {
   if (!container) return;
   container.replaceChildren();
   const list = Array.isArray(items) && items.length ? items : demoFallback;
@@ -603,7 +628,7 @@ function renderShowcaseCards(container, items, { emptyText, isReturn = false, de
     const card = document.createElement("article");
     card.className = `showcase-card${item.isDemo ? " is-demo" : ""}`;
 
-    if (item.thumb) {
+    if (item.thumb && !hideMedia) {
       const media = document.createElement("div");
       media.className = "showcase-media";
       const img = document.createElement("img");
@@ -960,11 +985,12 @@ async function initHome() {
     const msgEl = $("#authGateMsg");
     const loginLink = $("#authGateLoginLink");
     const signupLink = $("#authGateSignupLink");
-    if (titleEl) titleEl.textContent = `Sign in to open ${hub?.title || "this section"}`;
-    if (subEl) subEl.textContent = "Login or create a free verified Wapas Mila account to access all features.";
+    if (titleEl) titleEl.textContent = `Create an account to open ${hub?.title || "this section"}`;
+    if (subEl) subEl.textContent = "Create your free Wapas Mila account or log in to unlock Bazaar, My Shop, and Lost & Found.";
     if (msgEl) { msgEl.hidden = true; msgEl.textContent = ""; }
-    if (loginLink) loginLink.href = `login.html?next=${encodeURIComponent(hub?.next || "lost-found.html")}`;
-    if (signupLink) signupLink.href = "signup.html";
+    const nextTarget = encodeURIComponent(hub?.next || "lost-found.html");
+    if (loginLink) loginLink.href = `login.html?next=${nextTarget}`;
+    if (signupLink) signupLink.href = `signup.html?next=${nextTarget}`;
     openModalDialog(gate);
   };
 
@@ -1413,32 +1439,65 @@ async function initHome() {
   renderCities(displayCities);
 
   if (statsWrap) {
-    if (showcase && !showcase.unconfigured && showcase.stats) {
-      $("#statActivePosts").textContent = String(showcase.stats.activePosts ?? 0);
-      $("#statLabelPosts").textContent = "Active Posts";
-      $("#statVerifiedReturns").textContent = String(showcase.stats.verifiedReturns ?? 0);
-      $("#statLabelReturns").textContent = "Verified Returns";
-      $("#statEnabledCities").textContent = String(showcase.stats.enabledCities ?? displayCities.length);
-      $("#statLabelCities").textContent = "Active Locations";
-    } else {
-      $("#statActivePosts").textContent = "Verified";
-      $("#statLabelPosts").textContent = "Member Approval";
-      $("#statVerifiedReturns").textContent = "100%";
-      $("#statLabelReturns").textContent = "Moderated Chat";
-      $("#statEnabledCities").textContent = String(displayCities.length);
-      $("#statLabelCities").textContent = "Active Locations";
+    let liveShops = 0;
+    try {
+      const sRes = await fetch("/api/public/shops", { headers: { Accept: "application/json" } });
+      if (sRes.ok) {
+        const sData = await sRes.json().catch(() => null);
+        const list = Array.isArray(sData?.shops) ? sData.shops : (Array.isArray(sData) ? sData : []);
+        liveShops = list.length;
+      }
+    } catch { /* ignore if offline or unavailable */ }
+
+    const isReal = showcase && !showcase.unconfigured && showcase.stats;
+    const realReturns = isReal ? Math.max(0, Number(showcase.stats.verifiedReturns || 0)) : 0;
+    const realPosts = isReal ? Math.max(0, Number(showcase.stats.activePosts || 0)) : 0;
+
+    const returnsCard = $("#statCardReturns");
+    const shopsCard = $("#statCardShops");
+    const postsCard = $("#statCardPosts");
+
+    let shownCount = 0;
+    if (realReturns > 0 && returnsCard && $("#statVerifiedReturns")) {
+      $("#statVerifiedReturns").textContent = String(realReturns);
+      if ($("#statLabelReturns")) $("#statLabelReturns").textContent = realReturns === 1 ? "Item Returned" : "Items Returned";
+      returnsCard.hidden = false;
+      shownCount++;
+    } else if (returnsCard) {
+      returnsCard.hidden = true;
     }
-    statsWrap.hidden = false;
+
+    if (liveShops > 0 && shopsCard && $("#statLiveShops")) {
+      $("#statLiveShops").textContent = String(liveShops);
+      if ($("#statLabelShops")) $("#statLabelShops").textContent = liveShops === 1 ? "Local Shop" : "Local Shops";
+      shopsCard.hidden = false;
+      shownCount++;
+    } else if (shopsCard) {
+      shopsCard.hidden = true;
+    }
+
+    if (realPosts > 0 && postsCard && $("#statActivePosts")) {
+      $("#statActivePosts").textContent = String(realPosts);
+      if ($("#statLabelPosts")) $("#statLabelPosts").textContent = realPosts === 1 ? "Active Listing" : "Active Listings";
+      postsCard.hidden = false;
+      shownCount++;
+    } else if (postsCard) {
+      postsCard.hidden = true;
+    }
+
+    statsWrap.hidden = shownCount === 0;
   }
 
   renderShowcaseCards(recentGrid, showcase?.recentItems || [], {
     emptyText: "No public posts published yet. Sign in with an approved account to report a lost or found item.",
-    demoFallback: DEMO_RECENT_ITEMS
+    demoFallback: DEMO_RECENT_ITEMS,
+    hideMedia: true
   });
   renderShowcaseCards(storiesGrid, showcase?.returnStories || [], {
     emptyText: "Verified return stories will appear here automatically once items are confirmed returned.",
     isReturn: true,
-    demoFallback: DEMO_RETURN_STORIES
+    demoFallback: DEMO_RETURN_STORIES,
+    hideMedia: true
   });
 
   $("#googleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#googleBtn")));
@@ -1446,40 +1505,6 @@ async function initHome() {
   $("#mobileGoogleBtn")?.addEventListener("click", () => googleLogin($("#mobilePortalMsg") || $("#msg"), $("#mobileGoogleBtn")));
   $("#contactGoogleBtn")?.addEventListener("click", () => googleLogin($("#contactFormMsg") || $("#msg"), $("#contactGoogleBtn")));
   $("#sideLogoutBtn")?.addEventListener("click", async () => { await A.logout(); location.href = "index.html"; });
-
-  document.addEventListener("click", async event => {
-    const gated = event.target.closest("[data-requires-auth]");
-    if (!gated) return;
-    const href = gated.getAttribute("href");
-    if (!href || href.startsWith("#")) return;
-    event.preventDefault();
-    const user = currentAuthUser ?? await authReady;
-    if (!user) {
-      location.href = `login.html?next=${encodeURIComponent(href)}`;
-      return;
-    }
-    let profile = currentAuthProfile;
-    if (!profile) {
-      const res = await fetchProfileSafe(user.uid);
-      if (res.error && !currentIsAdmin) {
-        notice($("#msg"), A.friendlyError(res.error), "error");
-        return;
-      }
-      profile = res.profile;
-    }
-    if (currentIsAdmin || await isAdminAccount(user, profile)) {
-      location.href = href;
-      return;
-    }
-    if (!profile) { location.href = "signup.html?complete=1"; return; }
-    if (profile.status === "PENDING") { location.href = "pending.html"; return; }
-    if (profile.status === "REJECTED" || profile.status === "BLOCKED") {
-      notice($("#msg"), profile.rejectionReason ? `${A.STATUS_MESSAGES[profile.status]} (${profile.rejectionReason})` : A.STATUS_MESSAGES[profile.status], "error");
-      return;
-    }
-    if (!user.emailVerified) { location.href = "profile.html"; return; }
-    location.href = href;
-  });
 
   $("#contactForm")?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -1526,7 +1551,10 @@ async function initHome() {
       if (!res || !res.ok) return;
       const data = await res.json();
       const deals = Array.isArray(data.deals) ? data.deals.slice(0, 4) : [];
-      if (!deals.length) { band.hidden = true; return; }
+      if (!deals.length) {
+        band.hidden = false;
+        return;
+      }
       const fmtLeft = ms => {
         const totalMin = Math.floor(Math.max(0, Number(ms) || 0) / 60000);
         const days = Math.floor(totalMin / 1440);
@@ -1538,24 +1566,9 @@ async function initHome() {
       };
       grid.replaceChildren(...deals.map(deal => {
         const card = document.createElement("a");
-        card.className = "wm-deal-card";
+        card.className = "wm-deal-card wm-deal-card-textonly";
         card.href = `shops.html?shop=${encodeURIComponent(deal.shopId || "")}#mktDealsSection`;
-        const thumb = document.createElement("div");
-        thumb.className = "wm-deal-thumb";
-        const safeImg = /^https?:\/\//i.test(String(deal.imageUrl || "")) || String(deal.imageUrl || "").startsWith("/")
-          ? String(deal.imageUrl) : "";
-        if (safeImg) {
-          const img = document.createElement("img");
-          img.src = safeImg;
-          img.alt = deal.productTitle || "Deal";
-          img.loading = "lazy";
-          thumb.append(img);
-        } else {
-          const ph = document.createElement("div");
-          ph.className = "wm-shop-ph-icon";
-          ph.textContent = String(deal.category || "D").slice(0, 1).toUpperCase();
-          thumb.append(ph);
-        }
+        card.setAttribute("data-requires-auth", "1");
         const body = document.createElement("div");
         body.className = "wm-deal-body";
         const meta = document.createElement("div");
@@ -1583,12 +1596,15 @@ async function initHome() {
         off.className = "wm-deal-off";
         off.textContent = `${Number(deal.discountPct) || 0}% OFF`;
         priceRow.append(now, old, off);
-        body.append(meta, title, shop, priceRow);
-        card.append(thumb, body);
+        const buyBtn = document.createElement("span");
+        buyBtn.className = "wm-deal-buy-btn";
+        buyBtn.textContent = "Buy Now →";
+        body.append(meta, title, shop, priceRow, buyBtn);
+        card.append(body);
         return card;
       }));
       band.hidden = false;
-    } catch { band.hidden = true; }
+    } catch { band.hidden = false; }
   })();
 }
 
@@ -2668,5 +2684,100 @@ async function initProfile() {
   }
 }
 
+async function initContact() {
+  $("#contactGoogleBtn")?.addEventListener("click", () => googleLogin($("#contactFormMsg") || $("#msg"), $("#contactGoogleBtn")));
+
+  $("#contactForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const formMsg = $("#contactFormMsg");
+    const submitBtn = $("#contactSubmitBtn");
+    const user = currentAuthUser ?? await authReady;
+    if (!user) { location.href = "login.html?next=contact.html"; return; }
+    const category = $("#contactCategory")?.value || "General Inquiry";
+    const subject = $("#contactSubject")?.value.trim() || "";
+    const message = $("#contactMessage")?.value.trim() || "";
+    if (subject.length < 3 || message.length < 10) {
+      return notice(formMsg, "Please enter a clear subject (3+ characters) and message (10+ characters).", "error");
+    }
+    busy(submitBtn, true, "Sending...");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ category, subject, message })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not send message.");
+      $("#contactForm").reset();
+      notice(formMsg, "Message delivered to Salman Ghani's Admin Dashboard. Replies will appear below.", "success");
+      loadHomeContactMessages(user);
+    } catch (err) {
+      notice(formMsg, err.message || "Could not send your message.", "error");
+    } finally {
+      busy(submitBtn, false);
+    }
+  });
+
+  window.addEventListener("wm:support-sent", () => {
+    if (currentAuthUser) loadHomeContactMessages(currentAuthUser);
+  });
+}
+
 // ---------- start ----------
-({ home: initHome, signup: initSignup, login: initLogin, profile: initProfile })[page]?.();
+document.addEventListener("click", async event => {
+  const gated = event.target.closest("[data-requires-auth]");
+  if (!gated) return;
+  const href = gated.getAttribute("href");
+  if (!href || href.startsWith("#")) return;
+  event.preventDefault();
+  const user = currentAuthUser ?? await A.withTimeout(authReady, 2500, null);
+  if (!user) {
+    const gate = $("#authGateDialog");
+    if (gate) {
+      const label = (gated.textContent || "").replace(/[→↗]/g, "").trim() || "this section";
+      const titleEl = $("#authGateTitle");
+      const subEl = $("#authGateSub");
+      const msgEl = $("#authGateMsg");
+      const loginLink = $("#authGateLoginLink");
+      const signupLink = $("#authGateSignupLink");
+      if (titleEl) titleEl.textContent = `Create an account to open ${label}`;
+      if (subEl) subEl.textContent = "Create your free Wapas Mila account first, or log in if you already have one.";
+      if (msgEl) { msgEl.hidden = true; msgEl.textContent = ""; }
+      const nextTarget = encodeURIComponent(href);
+      if (signupLink) signupLink.href = `signup.html?next=${nextTarget}`;
+      if (loginLink) loginLink.href = `login.html?next=${nextTarget}`;
+      if (typeof gate.showModal === "function") {
+        if (!gate.open) gate.showModal();
+      } else {
+        gate.setAttribute("open", "");
+      }
+      return;
+    }
+    location.href = `signup.html?next=${encodeURIComponent(href)}`;
+    return;
+  }
+  let profile = currentAuthProfile;
+  if (!profile) {
+    const res = await fetchProfileSafe(user.uid);
+    if (res.error && !currentIsAdmin) {
+      notice($("#msg"), A.friendlyError(res.error), "error");
+      return;
+    }
+    profile = res.profile;
+  }
+  if (currentIsAdmin || await isAdminAccount(user, profile)) {
+    location.href = href;
+    return;
+  }
+  if (!profile) { location.href = "signup.html?complete=1"; return; }
+  if (profile.status === "PENDING") { location.href = "pending.html"; return; }
+  if (profile.status === "REJECTED" || profile.status === "BLOCKED") {
+    notice($("#msg"), profile.rejectionReason ? `${A.STATUS_MESSAGES[profile.status]} (${profile.rejectionReason})` : A.STATUS_MESSAGES[profile.status], "error");
+    return;
+  }
+  if (!user.emailVerified) { location.href = "profile.html"; return; }
+  location.href = href;
+});
+
+({ home: initHome, contact: initContact, signup: initSignup, login: initLogin, profile: initProfile })[page]?.();

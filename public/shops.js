@@ -770,16 +770,31 @@ $("#myOrdersDialog")?.addEventListener("click", e => {
   if (e.target === $("#myOrdersDialog")) $("#myOrdersDialog").close();
 });
 
+let marketplaceLoaded = false;
+
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   const loginLink = $("#shopsLoginLink");
+  const authGate = $("#shopsAuthGate");
+  const authContent = $("#mktAuthContent");
+  const myOrdersBtn = $("#openMyOrdersBtn");
+  const jumpBtn = $("#jumpToProductsBtn");
+
+  if (authGate) authGate.hidden = Boolean(user);
+  if (authContent) authContent.hidden = !user;
+  if (myOrdersBtn) myOrdersBtn.hidden = !user;
+  if (jumpBtn) {
+    jumpBtn.href = user ? "#mktProductsSection" : "signup.html?next=shops.html%3Fview%3Dproducts";
+    jumpBtn.textContent = user ? "Browse All Products" : "Create Free Account →";
+  }
+
   if (loginLink) {
     if (user) {
       loginLink.textContent = "My Shop";
       loginLink.href = "shop-manager.html";
     } else {
-      loginLink.textContent = "Login";
-      loginLink.href = "login.html?next=shops.html";
+      loginLink.textContent = "Sign Up";
+      loginLink.href = "signup.html?next=shops.html";
     }
   }
   if (checkoutProduct && $("#checkoutDialog")?.open) {
@@ -788,6 +803,23 @@ onAuthStateChanged(auth, async user => {
     $("#chkPlaceOrderBtn").textContent = user ? "Place Order" : "Login to Place Order";
   }
   if (!user) return;
+
+  if (!marketplaceLoaded) {
+    marketplaceLoaded = true;
+    loadMarketplace().then(() => {
+      const qs = new URLSearchParams(location.search);
+      const view = qs.get("view");
+      if (view === "products") {
+        document.querySelector('.wm-mkt-tab[data-view="products"]')?.click();
+      }
+      if (qs.get("focus") === "search") {
+        setTimeout(() => $("#mktSearchInput")?.focus(), 100);
+      }
+      const openShopId = qs.get("shop");
+      if (openShopId) openShopModal(openShopId);
+    });
+  }
+
   try {
     const token = await user.getIdToken();
     const res = await fetch("/api/my/partner-status", { headers: { Authorization: `Bearer ${token}` } });
@@ -798,15 +830,3 @@ onAuthStateChanged(auth, async user => {
   } catch { /* ignore */ }
 });
 
-loadMarketplace().then(() => {
-  const qs = new URLSearchParams(location.search);
-  const view = qs.get("view");
-  if (view === "products") {
-    document.querySelector('.wm-mkt-tab[data-view="products"]')?.click();
-  }
-  if (qs.get("focus") === "search") {
-    setTimeout(() => $("#mktSearchInput")?.focus(), 100);
-  }
-  const openShopId = qs.get("shop");
-  if (openShopId) openShopModal(openShopId);
-});

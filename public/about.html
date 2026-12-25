@@ -18,7 +18,7 @@
 <link rel="icon" type="image/svg+xml" href="/assets/logo.svg?v=2028">
 <link rel="shortcut icon" href="/favicon.ico?v=2028">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png?v=2028">
-<link rel="stylesheet" href="style.css?v=53">
+<link rel="stylesheet" href="style.css?v=70">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -121,7 +121,24 @@
 </head>
 <body data-page="about">
 <div id="configBanner" class="config-banner" hidden></div>
-<header class="nav"><a class="brand" href="index.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a><button class="btn btn-install btn-sm install-top" data-install-app type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button><button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button><nav id="navLinks" class="nav-links" aria-label="Main navigation"><a href="index.html">Home</a><a href="about.html" aria-current="page">About</a><a href="lost-found.html">Lost &amp; Found</a><a href="shops.html">Shops</a><a href="partners.html">Partners</a><a href="community.html">Community</a><a class="btn btn-outline btn-sm" href="login.html">Login</a><a class="btn btn-sm" href="signup.html">Sign up</a></nav></header>
+<header class="nav wm-topnav">
+  <a class="brand wm-brand" href="index.html">
+    <span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="40" height="40"></span>
+    <span class="wm-brand-text"><strong>Wapas Mila</strong><small>Amanat &amp; Karobar</small></span>
+  </a>
+  <button class="btn btn-install btn-sm install-top" data-install-app type="button" aria-label="Install Wapas Mila App"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button>
+  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
+  <nav id="navLinks" class="nav-links" aria-label="Main navigation">
+    <a href="index.html">Home</a>
+    <a href="about.html" aria-current="page">About</a>
+    <a href="contact.html">Contact</a>
+    <a href="lost-found.html" data-requires-auth="1">Lost &amp; Found</a>
+    <a href="shops.html" data-requires-auth="1">Bazaar</a>
+    <a href="shop-manager.html" data-requires-auth="1">My Shop</a>
+    <a class="btn btn-ghost btn-sm" href="login.html">Log In</a>
+    <a class="btn btn-primary btn-sm" href="signup.html">Sign Up Free →</a>
+  </nav>
+</header>
 <main>
   <section class="about-hero" aria-labelledby="aboutH1">
     <div class="section-shell split">
@@ -129,7 +146,11 @@
         <span class="eyebrow"><span class="eyebrow-dot"></span> About Wapas Mila</span>
         <h1 id="aboutH1">Lost &amp; Found, Local Shopping &amp; Business Growth — Together</h1>
         <p><strong>Wapas Mila</strong> is Pakistan’s trusted all-in-one platform connecting three independent portals: <strong>Lost, Found &amp; Theft</strong> recovery, <strong>Buy &amp; Shop</strong> with Cash on Delivery &amp; online payment, and <strong>Shops &amp; Partners</strong> for free local stores and resellers. <em>Amanat bhi wapas, karobar bhi asaan — har ghar ka bharosa, har shehar ki shaan!</em></p>
-        <div class="about-actions"><a class="btn btn-lg" href="lost-found.html">Lost &amp; Found</a><a class="btn btn-outline btn-lg" href="shops.html?view=products">Buy &amp; Shop</a><a class="btn btn-outline btn-lg" href="partners.html">Partners</a></div>
+        <div class="about-actions wm-about-cta-row">
+          <a class="wm-hbtn wm-hbtn-primary" href="lost-found.html" data-requires-auth="1">Lost &amp; Found →</a>
+          <a class="wm-hbtn wm-hbtn-teal" href="shops.html?view=products" data-requires-auth="1">Shop Bazaar →</a>
+          <a class="wm-hbtn wm-hbtn-outline-green" href="partners.html" data-requires-auth="1">Partners Portal</a>
+        </div>
       </div>
       <div class="split-photo"><img class="photo" src="assets/photos/shop-seller-demo.jpg" width="1200" height="800" alt="Local Pakistani shopkeeper confirming an online order inside a modern verified store" fetchpriority="high" decoding="async"></div>
     </div>
@@ -148,7 +169,7 @@
     </div>
   </section>
 
-  <section class="section section-tint" aria-labelledby="helpH">
+  <section class="section section-tint" id="how-it-works" aria-labelledby="helpH">
     <div class="section-shell">
       <div class="section-head center"><span class="section-kicker">How all 3 portals work</span><h2 id="helpH">Simple, safe steps for every user</h2><p>Two straightforward steps for Lost &amp; Found members, online buyers, and local shopkeepers &amp; partners.</p></div>
       <div class="feature-grid three">
@@ -221,7 +242,17 @@
   </section>
 
   <section class="section" style="padding-top:0">
-    <div class="section-shell"><p class="about-note"><strong>Safety reminder:</strong> Wapas Mila is a community help service, not a police or emergency service. For an urgent or dangerous situation, contact the relevant local authorities.</p></div>
+    <div class="section-shell">
+      <div class="wm-safety-alert" role="note" aria-label="Safety reminder">
+        <span class="wm-safety-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="M12 8.5v4.5"/><circle cx="12" cy="16" r="0.7" fill="currentColor"/></svg>
+        </span>
+        <div class="wm-safety-copy">
+          <strong>Safety Reminder</strong>
+          <p>Wapas Mila is a community help service, not a police or emergency service. For any urgent, dangerous, or criminal situation, please contact your relevant local authorities immediately.</p>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="section section-tint" id="about-faq" aria-labelledby="aboutFaqH">
@@ -272,25 +303,34 @@
     </div>
   </section>
 
-  <section class="final-cta" aria-labelledby="aboutCta">
-    <div class="section-shell final-cta-inner">
-      <div><span class="section-kicker">Join Wapas Mila</span><h2 id="aboutCta">Find, buy &amp; grow with a community built on trust.</h2><p>Create one free verified account to access Lost &amp; Found, Buy &amp; Shop, and Shops &amp; Partners.</p></div>
-      <div class="final-cta-actions"><a class="btn btn-light btn-lg" href="signup.html">Create an account</a><a class="btn btn-outline btn-lg" style="color:#fff;border-color:#fff" href="shops.html?view=products">Buy &amp; Shop</a></div>
+  <section class="wm-join-section" aria-labelledby="aboutCta">
+    <div class="section-shell">
+      <div class="wm-join-card">
+        <div class="wm-join-copy">
+          <span class="wm-join-kicker">Join Wapas Mila · Free Verified Account</span>
+          <h2 id="aboutCta">Find, buy &amp; grow with a community built on trust.</h2>
+          <p>Create one free verified account to access Lost &amp; Found recovery, local Bazaar shopping, and your Rs. 0 commission online shop.</p>
+        </div>
+        <div class="wm-join-actions">
+          <a class="wm-cta-gold" href="signup.html">Create Free Account →</a>
+          <a class="wm-cta-outline" href="shops.html?view=products" data-requires-auth="1">Shop Bazaar →</a>
+        </div>
+      </div>
     </div>
   </section>
 </main>
-<footer class="site-footer">
+<footer class="site-footer wm-footer-clean">
   <div class="footer-main section-shell">
     <div class="footer-about"><a class="brand footer-brand" href="index.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila</span></a><p>Pakistan’s trusted platform for Lost &amp; Found recovery, local online shopping (COD &amp; online payment), free stores, and reseller partners.</p></div>
-    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a><a href="community.html">Community Feedback</a></div>
-    <div class="footer-col"><h4>Separate Portals</h4><a href="shops.html?view=products">Buy &amp; Shop</a><a href="shops.html">Local Shops Portal ↗</a><a href="shop-manager.html">Manage My Shop ↗</a><a href="partners.html">Partners Portal ↗</a></div>
-    <div class="footer-col"><h4>Help &amp; safety</h4><p>Based in Shorkot, Punjab, Pakistan. Questions or concerns? Use Report on any item or message Admin through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
+    <div class="footer-col"><h4>Pages</h4><a href="index.html">Home</a><a href="about.html">About Us</a><a href="contact.html">Contact Us</a><a href="community.html">Community Feedback</a><a href="heroes.html">Hero Wall</a></div>
+    <div class="footer-col"><h4>Portals</h4><a href="lost-found.html" data-requires-auth="1">Lost &amp; Found</a><a href="shops.html" data-requires-auth="1">Bazaar &amp; Shops</a><a href="shop-manager.html" data-requires-auth="1">My Shop</a><a href="partners.html" data-requires-auth="1">Resellers &amp; Partners</a></div>
+    <div class="footer-col"><h4>Contact &amp; Safety</h4><p>Salman Ghani · <a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a><br>Shorkot, Punjab, Pakistan</p><a href="about.html#safety">Safety guidelines</a><a href="about.html#rules">Community rules</a></div>
   </div>
-  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Amanat bhi wapas, karobar bhi asaan — har ghar ka bharosa, har shehar ki shaan!</span></div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Amanat bhi wapas, karobar bhi asaan — Shorkot, Punjab, Pakistan</span></div>
 </footer>
-<script src="site.js?v=4" defer></script>
-<script type="module" src="app.js?v=15"></script>
-<script type="module" src="pwa.js"></script>
+<script src="site.js?v=12" defer></script>
+<script type="module" src="app.js?v=29"></script>
+<script type="module" src="pwa.js?v=2"></script>
 <script type="module" src="i18n.js"></script>
 </body>
 </html>

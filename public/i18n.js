@@ -357,57 +357,12 @@ function applyLanguage(language) {
   }
 }
 
-const languageButton = document.createElement("button");
-languageButton.type = "button";
-languageButton.className = "btn btn-outline btn-sm language-toggle";
-languageButton.dataset.languageToggle = "";
-languageButton.addEventListener("click", () => {
-  applyLanguage(document.documentElement.lang === "ur" ? "en" : "ur");
-});
-
-const header = document.querySelector(".nav");
-const wsTopRight = document.querySelector(".ws-top-right");
-const pendingTopbar = document.querySelector(".pending-topbar");
-const adminTopRight = document.querySelector(".admin-topbar-right");
-
-if (header) {
-  header.insertBefore(languageButton, header.querySelector("#navLinks") || null);
-} else if (wsTopRight) {
-  languageButton.className = "wbtn ghost small language-toggle ws-lang-toggle";
-  wsTopRight.insertBefore(languageButton, wsTopRight.firstChild);
-} else if (pendingTopbar) {
-  languageButton.className = "btn btn-outline btn-sm language-toggle pending-lang-toggle";
-  const logoutBtn = pendingTopbar.querySelector("#topLogoutBtn");
-  pendingTopbar.insertBefore(languageButton, logoutBtn || null);
-} else if (adminTopRight) {
-  languageButton.className = "btn btn-outline btn-sm language-toggle admin-lang-toggle";
-  const reloadBtn = adminTopRight.querySelector("#overviewReload");
-  adminTopRight.insertBefore(languageButton, reloadBtn || adminTopRight.firstChild);
-} else {
-  languageButton.classList.add("language-toggle-fixed");
-  document.body.append(languageButton);
-}
-
-const language = localStorage.getItem("wapas-mila-language") || "en";
-applyLanguage(language);
-new MutationObserver(records => {
-  const selected = document.documentElement.lang;
-  for (const record of records) {
-    if (record.type === "characterData") translateNode(record.target, selected);
-    else if (record.type === "attributes") translateAttributes(record.target, selected);
-    record.addedNodes?.forEach(node => {
-      if (node.nodeType === Node.TEXT_NODE) translateNode(node, selected);
-      else if (node.nodeType === Node.ELEMENT_NODE && !isIgnoredElement(node)) {
-        translateAttributes(node, selected);
-        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
-          translateAttributes(walker.currentNode.parentElement, selected);
-          translateNode(walker.currentNode, selected);
-        }
-      }
-    });
+// Remove any previously injected language toggle buttons and keep interface in clean English.
+document.querySelectorAll("[data-language-toggle], .language-toggle").forEach(el => el.remove());
+try {
+  if (localStorage.getItem("wapas-mila-language") === "ur") {
+    localStorage.setItem("wapas-mila-language", "en");
   }
-}).observe(document.body, {
-  subtree: true, childList: true, characterData: true, attributes: true,
-  attributeFilter: ["placeholder", "aria-label", "title"]
-});
+} catch { /* ignore storage restrictions */ }
+applyLanguage("en");
+

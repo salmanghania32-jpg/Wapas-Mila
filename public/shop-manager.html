@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=70">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -21,12 +21,14 @@
 <body data-page="shop-manager" class="wm-portal-body">
 <div id="configBanner" class="config-banner" hidden></div>
 <header class="nav wm-portal-nav">
-  <a class="brand" href="shops.html"><span class="wm-logo-ring"><img src="assets/icon-96.png?v=2028" alt="" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Shop Manager</span></a>
+  <a class="brand" href="shops.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="Wapas Mila logo" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Shop Manager</span></a>
   <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
   <nav id="navLinks" class="nav-links" aria-label="Shops portal navigation">
-    <a href="shops.html">Browse Shops</a>
-    <a href="shop-manager.html" aria-current="page">My Shop &amp; Products</a>
-    <a href="index.html" class="wm-portal-back">← Home</a>
+    <a href="index.html">Home</a>
+    <a href="about.html">About</a>
+    <a href="contact.html">Contact</a>
+    <a href="shops.html">Bazaar</a>
+    <a href="shop-manager.html" aria-current="page">My Shop</a>
     <a class="btn btn-outline btn-sm" href="login.html?next=shop-manager.html" id="smLoginBtn">Login</a>
   </nav>
 </header>
@@ -44,8 +46,20 @@
     </div>
   </section>
 
-  <div id="smAuthNotice" class="alert alert-info" hidden>
-    Apni shop aur products manage karne ke liye <a href="login.html?next=shop-manager.html"><strong>Login karein</strong></a> ya <a href="signup.html?next=shop-manager.html"><strong>Create Account</strong></a> karein (wahi Wapas Mila wala account yahan bhi chalega).
+  <div id="smAuthNotice" class="wm-auth-cta-bar" hidden>
+    <div class="wm-auth-cta-main">
+      <span class="wm-auth-cta-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <div class="wm-auth-cta-copy">
+        <strong>Sign in to manage your shop &amp; products</strong>
+        <span>Use your verified Wapas Mila account to create your free store and track orders.</span>
+      </div>
+    </div>
+    <div class="wm-auth-cta-actions">
+      <a class="wm-ac-btn wm-ac-login" href="login.html?next=shop-manager.html">Log In</a>
+      <a class="wm-ac-btn wm-ac-signup" href="signup.html?next=shop-manager.html">Create Free Account →</a>
+    </div>
   </div>
   <div id="smMsg" class="alert" hidden role="status"></div>
 
@@ -582,7 +596,7 @@
 
 <footer class="site-footer">
   <div class="footer-main section-shell">
-    <div class="footer-about"><a class="brand footer-brand" href="shops.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/icon-96.png?v=2028" alt="" width="38" height="38"></span><span>Wapas Mila Shops</span></a><p>Independent local bazaar portal — zero commission, direct WhatsApp &amp; COD orders.</p></div>
+    <div class="footer-about"><a class="brand footer-brand" href="shops.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila Shops</span></a><p>Independent local bazaar portal — zero commission, direct WhatsApp &amp; COD orders.</p></div>
     <div class="footer-col"><h4>Shops Portal</h4><a href="shops.html">Browse Local Shops</a><a href="shop-manager.html">My Shop &amp; Products</a></div>
     <div class="footer-col"><h4>Main Site</h4><a href="index.html">← Wapas Mila Home</a><a href="partners.html">Shops &amp; Partners ↗</a></div>
     <div class="footer-col"><h4>Contact</h4><p>Salman Ghani (<a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a>)<br>Shorkot, Punjab, Pakistan</p></div>
@@ -590,8 +604,8 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Shops</span><span>Standalone Local Bazaar Portal</span></div>
 </footer>
 
-<script src="site.js?v=8" defer></script>
+<script src="site.js?v=12" defer></script>
 <script type="module" src="shop-manager.js?v=5"></script>
-<script type="module" src="pwa.js"></script>
+<script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

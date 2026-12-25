@@ -195,12 +195,12 @@ function mountMobileInstallBar() {
   bar.setAttribute("role", "region");
   bar.setAttribute("aria-label", "Download Wapas Mila mobile app");
   bar.innerHTML =
-    '<img class="wm-install-bar-icon" src="assets/icon-192.png" alt="Wapas Mila" width="44" height="44">' +
+    '<img class="wm-install-bar-icon" src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="Wapas Mila" width="38" height="38">' +
     '<div class="wm-install-bar-copy">' +
       '<strong>Wapas Mila App</strong>' +
-      '<span id="wmInstallBarSub">Install on your phone · Fast &amp; auto-updated</span>' +
+      '<span id="wmInstallBarSub">Install for fast access &amp; auto updates</span>' +
     '</div>' +
-    '<button type="button" class="wm-install-bar-cta" data-install-app>Install App</button>' +
+    '<button type="button" class="wm-install-bar-cta" data-install-app>Install</button>' +
     '<button type="button" class="wm-install-bar-close" aria-label="Close install prompt">&times;</button>';
 
   bar.querySelector(".wm-install-bar-close")?.addEventListener("click", () => {

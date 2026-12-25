@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=61">
+<link rel="stylesheet" href="style.css?v=70">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -66,14 +66,16 @@
 <body data-page="partners" class="wm-portal-body">
 <div id="configBanner" class="config-banner" hidden></div>
 <header class="nav wm-portal-nav">
-  <a class="brand" href="partners.html"><span class="wm-logo-ring"><img src="assets/icon-96.png?v=2028" alt="Wapas Mila logo" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Partners</span></a>
+  <a class="brand" href="partners.html"><span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="Wapas Mila logo" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Partners</span></a>
   <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
   <nav id="navLinks" class="nav-links" aria-label="Partners portal navigation">
-    <a href="shops.html">Buy Anything</a>
+    <a href="index.html">Home</a>
+    <a href="about.html">About</a>
+    <a href="contact.html">Contact</a>
+    <a href="shops.html">Bazaar</a>
     <a href="shop-manager.html">My Shop</a>
-    <a href="#reseller" data-open-ws="reseller">Reseller Workspace</a>
-    <a href="#partner" data-open-ws="partner">Partner Workspace</a>
-    <a href="index.html" class="wm-portal-back">← Home</a>
+    <a href="#reseller" data-open-ws="reseller">Reseller</a>
+    <a href="#partner" data-open-ws="partner">Partner</a>
     <a class="btn btn-outline btn-sm" id="partnersLoginLink" href="login.html?next=partners.html">Login</a>
   </nav>
 </header>
@@ -115,8 +117,20 @@
     </div>
   </section>
 
-  <div id="partnerAuthNotice" class="alert alert-info" hidden>
-    <a href="login.html?next=partners.html"><strong>Login karein</strong></a> ya <a href="signup.html?next=partners.html"><strong>Create Account</strong></a> karein apna Reseller ya Partner Workspace apply karne ke liye — wahi verified Wapas Mila account yahan bhi chalega.
+  <div id="partnerAuthNotice" class="wm-auth-cta-bar" hidden>
+    <div class="wm-auth-cta-main">
+      <span class="wm-auth-cta-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <div class="wm-auth-cta-copy">
+        <strong>Sign in to access Reseller &amp; Partner tools</strong>
+        <span>Use your verified Wapas Mila account to apply and track your commissions.</span>
+      </div>
+    </div>
+    <div class="wm-auth-cta-actions">
+      <a class="wm-ac-btn wm-ac-login" href="login.html?next=partners.html">Log In</a>
+      <a class="wm-ac-btn wm-ac-signup" href="signup.html?next=partners.html">Create Free Account →</a>
+    </div>
   </div>
   <div id="partnerMsg" class="alert" hidden></div>
 
@@ -461,7 +475,7 @@
 
 <footer class="site-footer">
   <div class="footer-main section-shell">
-    <div class="footer-about"><a class="brand footer-brand" href="partners.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/icon-96.png?v=2028" alt="" width="38" height="38"></span><span>Wapas Mila Partners</span></a><p>Verified Reseller, Safe Handover Point &amp; City Partner workspaces across Pakistan.</p></div>
+    <div class="footer-about"><a class="brand footer-brand" href="partners.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila Partners</span></a><p>Verified Reseller, Safe Handover Point &amp; City Partner workspaces across Pakistan.</p></div>
     <div class="footer-col"><h4>Shops &amp; Partners</h4><a href="shops.html">Buy Anything</a><a href="shop-manager.html">My Shop &amp; Dashboard</a><a href="#reseller" data-open-ws="reseller">Reseller Workspace</a><a href="#partner" data-open-ws="partner">Partner Workspace</a></div>
     <div class="footer-col"><h4>Platform</h4><a href="index.html">← Wapas Mila Home</a><a href="lost-found.html">Lost &amp; Found</a><a href="#approvedPartnersHeading">Approved Directory</a></div>
     <div class="footer-col"><h4>Contact</h4><p>Salman Ghani (<a href="mailto:salmanghania32@gmail.com">salmanghania32@gmail.com</a>)<br>Shorkot, Punjab, Pakistan</p></div>
@@ -469,8 +483,8 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Partners</span><span>Verified Reseller &amp; Partner Portal</span></div>
 </footer>
 
-<script src="site.js?v=8" defer></script>
+<script src="site.js?v=12" defer></script>
 <script type="module" src="partners.js?v=4"></script>
-<script type="module" src="pwa.js"></script>
+<script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

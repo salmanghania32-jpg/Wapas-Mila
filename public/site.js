@@ -89,11 +89,11 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
 })();
 
 // ---------- header corner: Install App + Login / Sign up (or Logout) ----------
-// Inner pages use #navLinks; the homepage intentionally keeps these inside the left sidebar.
+// Applies uniformly across Home and inner pages using the top horizontal navbar.
 (() => {
   const header = document.querySelector("header.nav");
   const navLinks = document.getElementById("navLinks");
-  if (!header || !navLinks || document.body?.dataset?.page === "home") return;
+  if (!header || !navLinks) return;
 
   const actions = document.createElement("div");
   actions.className = "nav-actions";
@@ -140,9 +140,11 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
     if (moving) return;
     moving = true;
     const buttons = [...navLinks.querySelectorAll(":scope > .btn")];
-    actions.querySelectorAll("[data-moved]").forEach(node => node.remove());
-    buttons.forEach(node => { node.dataset.moved = "1"; node.classList.add("btn-sm"); actions.appendChild(node); });
-    actions.classList.toggle("has-moved", buttons.length > 0);
+    if (buttons.length > 0) {
+      actions.querySelectorAll("[data-moved]").forEach(node => node.remove());
+      buttons.forEach(node => { node.dataset.moved = "1"; node.classList.add("btn-sm"); actions.appendChild(node); });
+    }
+    actions.classList.toggle("has-moved", actions.querySelectorAll("[data-moved]").length > 0);
     if (navLinks.lastElementChild !== extras) navLinks.appendChild(extras);
     syncLang();
     moving = false;
@@ -371,4 +373,183 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
     if (!window.matchMedia("(min-width: 1080px)").matches) setDrawerOpen(false);
   });
 })();
+
+// ---------- YouTube-style Mobile Bottom Nav Bar & Settings Sheet ----------
+// Active only on mobile screens (<= 860px via CSS). Desktop stays 100% untouched.
+(() => {
+  if (!document.body) return;
+  const path = (location.pathname.split("/").pop() || "index.html").toLowerCase();
+  const isExcluded =
+    document.body.classList.contains("admin") ||
+    document.body.classList.contains("ws-body") ||
+    path.includes("wm-ops-7x9k") ||
+    path === "workspace.html" ||
+    path === "pending.html" ||
+    path === "verify-email.html";
+  if (isExcluded) return;
+  if (document.getElementById("wmAppBottomBar")) return;
+
+  document.body.classList.add("has-wm-app-nav");
+
+  const LOGO_SRC = "assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg";
+
+  const isHome = path === "" || path === "index.html";
+  const isBazaar = path === "shops.html";
+  const isPost = path === "post.html";
+  const isMyShop = path === "shop-manager.html";
+  const isSettingsGroup = [
+    "about.html", "contact.html", "heroes.html", "community.html",
+    "partners.html", "lost-found.html", "earn.html", "profile.html",
+    "login.html", "signup.html", "chat.html", "certificate.html"
+  ].includes(path);
+
+  const nav = document.createElement("nav");
+  nav.id = "wmAppBottomBar";
+  nav.className = "wm-app-bottom-bar";
+  nav.setAttribute("aria-label", "Mobile app navigation");
+  nav.innerHTML =
+    `<a class="wm-bnav-item${isHome ? " is-active" : ""}" href="index.html"${isHome ? ' aria-current="page"' : ""}>` +
+      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>' +
+      "<span>Home</span>" +
+    "</a>" +
+    `<a class="wm-bnav-item${isBazaar ? " is-active" : ""}" href="shops.html" data-requires-auth="1"${isBazaar ? ' aria-current="page"' : ""}>` +
+      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span>' +
+      "<span>Bazaar</span>" +
+    "</a>" +
+    `<a class="wm-bnav-item wm-bnav-post${isPost ? " is-active" : ""}" href="post.html" data-requires-auth="1" aria-label="Post Lost or Found item"${isPost ? ' aria-current="page"' : ""}>` +
+      '<span class="wm-bnav-fab" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>' +
+      "<span>Post</span>" +
+    "</a>" +
+    `<a class="wm-bnav-item${isMyShop ? " is-active" : ""}" href="shop-manager.html" data-requires-auth="1"${isMyShop ? ' aria-current="page"' : ""}>` +
+      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg></span>' +
+      "<span>My Shop</span>" +
+    "</a>" +
+    `<button type="button" class="wm-bnav-item wm-bnav-settings${isSettingsGroup ? " is-active" : ""}" id="wmAppSettingsBtn" aria-controls="wmMobileSheet" aria-expanded="false">` +
+      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>' +
+      "<span>Settings</span>" +
+    "</button>";
+
+  const backdrop = document.createElement("div");
+  backdrop.id = "wmMobileSheetBackdrop";
+  backdrop.className = "wm-sheet-backdrop";
+  backdrop.hidden = true;
+
+  const sheet = document.createElement("aside");
+  sheet.id = "wmMobileSheet";
+  sheet.className = "wm-mobile-sheet";
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-modal", "true");
+  sheet.setAttribute("aria-labelledby", "wmSheetTitle");
+  sheet.hidden = true;
+
+  const installHidden =
+    window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
+  sheet.innerHTML =
+    '<div class="wm-sheet-handle" aria-hidden="true"></div>' +
+    '<div class="wm-sheet-head">' +
+      '<div class="wm-sheet-brand">' +
+        `<img src="${LOGO_SRC}" referrerpolicy="no-referrer" alt="" width="34" height="34">` +
+        '<div><strong id="wmSheetTitle">Wapas Mila</strong><span>Quick Menu &amp; Settings</span></div>' +
+      "</div>" +
+      '<button type="button" class="wm-sheet-close" id="wmSheetClose" aria-label="Close settings">&times;</button>' +
+    "</div>" +
+    '<div class="wm-sheet-body">' +
+      '<div class="wm-sheet-account" id="wmSheetAccount"></div>' +
+      '<div class="wm-sheet-label">Portals</div>' +
+      '<div class="wm-sheet-grid">' +
+        '<a class="wm-sheet-tile" href="lost-found.html" data-requires-auth="1">' +
+          '<span class="wm-st-ico is-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><circle cx="12" cy="11.5" r="2.2"/></svg></span>' +
+          "<strong>Lost &amp; Found</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="partners.html" data-requires-auth="1">' +
+          '<span class="wm-st-ico is-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>' +
+          "<strong>Partners</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="heroes.html">' +
+          '<span class="wm-st-ico is-gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></span>' +
+          "<strong>Hero Wall</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="community.html">' +
+          '<span class="wm-st-ico is-emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>' +
+          "<strong>Community</strong>" +
+        "</a>" +
+      "</div>" +
+      '<div class="wm-sheet-label">Info &amp; Support</div>' +
+      '<div class="wm-sheet-list">' +
+        '<a class="wm-sheet-row" href="about.html"><span>About Wapas Mila</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="contact.html"><span>Contact &amp; Support</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="about.html#safety"><span>Safety Guidelines</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="about.html#rules"><span>Community Rules</span><span class="wm-sr-arrow">›</span></a>' +
+        `<button type="button" class="wm-sheet-row wm-sheet-install" data-install-app${installHidden ? " hidden" : ""}><span>Install Wapas Mila App</span><span class="wm-sr-badge">GET</span></button>` +
+      "</div>" +
+      `<div class="wm-sheet-foot">&copy; ${Math.max(2027, new Date().getFullYear())} Wapas Mila · Shorkot, Punjab</div>` +
+    "</div>";
+
+  document.body.append(backdrop, sheet, nav);
+
+  const settingsBtn = document.getElementById("wmAppSettingsBtn");
+  const closeBtn = document.getElementById("wmSheetClose");
+  const accountBox = document.getElementById("wmSheetAccount");
+
+  function syncSheetAccount() {
+    if (!accountBox) return;
+    const header = document.querySelector("header.nav");
+    const logoutBtn = header?.querySelector('[data-logout], #logoutBtn, button.btn-logout');
+    const profileLink = header?.querySelector('a[href="profile.html"], a[href="workspace.html"]');
+    const isSignedIn = Boolean(logoutBtn || (profileLink && !header?.querySelector('a[href="login.html"]')));
+
+    if (isSignedIn) {
+      accountBox.innerHTML =
+        '<div class="wm-sa-row">' +
+          '<a class="wm-sa-btn wm-sa-primary" href="workspace.html">My Workspace</a>' +
+          '<a class="wm-sa-btn wm-sa-outline" href="profile.html">Profile</a>' +
+        "</div>";
+    } else {
+      accountBox.innerHTML =
+        '<div class="wm-sa-row">' +
+          '<a class="wm-sa-btn wm-sa-primary" href="signup.html">Sign Up Free →</a>' +
+          '<a class="wm-sa-btn wm-sa-outline" href="login.html">Log In</a>' +
+        "</div>";
+    }
+  }
+
+  function setSheetOpen(open) {
+    sheet.hidden = !open;
+    backdrop.hidden = !open;
+    document.body.classList.toggle("wm-sheet-open", open);
+    settingsBtn?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      syncSheetAccount();
+      requestAnimationFrame(() => {
+        sheet.classList.add("is-open");
+        backdrop.classList.add("is-open");
+      });
+    } else {
+      sheet.classList.remove("is-open");
+      backdrop.classList.remove("is-open");
+    }
+  }
+
+  settingsBtn?.addEventListener("click", () => {
+    setSheetOpen(sheet.hidden);
+  });
+  closeBtn?.addEventListener("click", () => setSheetOpen(false));
+  backdrop.addEventListener("click", () => setSheetOpen(false));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !sheet.hidden) setSheetOpen(false);
+  });
+  sheet.addEventListener("click", event => {
+    if (event.target.closest("a, [data-install-app]")) {
+      setSheetOpen(false);
+    }
+  });
+
+  syncSheetAccount();
+  const header = document.querySelector("header.nav");
+  if (header) {
+    new MutationObserver(syncSheetAccount).observe(header, { childList: true, subtree: true });
+  }
+})();
+
 

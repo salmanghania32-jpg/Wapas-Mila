@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=27">
+<link rel="modulepreload" href="/admin.js?v=29">
 <link rel="modulepreload" href="/firebase-config.js">
-<link rel="modulepreload" href="/admin-extras.js?v=9">
-<link rel="stylesheet" href="/style.css?v=46">
+<link rel="modulepreload" href="/admin-extras.js?v=12">
+<link rel="stylesheet" href="/style.css?v=61">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin">
@@ -187,6 +187,16 @@
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
       <span class="admin-tab-label">SadaPay Payments</span>
       <span class="admin-tab-count" id="paymentsTabBadge" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="shops" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span class="admin-tab-label">Online Shops</span>
+      <span class="admin-tab-count" id="shopsTabBadge" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="partners" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span class="admin-tab-label">Resellers &amp; Partners</span>
+      <span class="admin-tab-count" id="partnersTabBadge" hidden>0</span>
     </button>
 
     <div class="admin-nav-group">More</div>
@@ -551,6 +561,72 @@
         <input id="paymentsSearchInput" type="search" placeholder="Search TID, member name, email, shop or city...">
       </div>
       <div id="adminPaymentsList" class="admin-contact-list"></div>
+
+      <div class="admin-contact-head" style="margin-top:28px;padding-top:22px;border-top:1px solid var(--line,#DCE7DF)">
+        <div>
+          <h2>Featured Deals &amp; Sales Queue (24h / 7-Day)</h2>
+          <p class="hint">Approve seller-paid promotions to pin them at the <strong>top of Buy &amp; Shop</strong>. Confirm the TID in SadaPay before approving; duplicate TIDs are automatically blocked.</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="dealsReloadBtn" type="button">Refresh Deals</button>
+      </div>
+      <div class="admin-contact-stats" id="adminDealsStats"></div>
+      <div class="toolbar">
+        <select id="adminDealsStatusFilter" aria-label="Filter deals by status">
+          <option value="PENDING_ADMIN">Pending Review</option>
+          <option value="">All Deals</option>
+          <option value="APPROVED">Approved / Live</option>
+          <option value="REJECTED">Rejected</option>
+          <option value="ENDED">Ended</option>
+        </select>
+        <input id="adminDealsSearchInput" type="search" placeholder="Search shop, product, TID or city...">
+      </div>
+      <div id="adminDealsList" class="admin-contact-list"></div>
+    </section>
+
+    <!-- 12d. Online Shops Management -->
+    <section id="tab-shops" hidden>
+      <div class="admin-contact-head">
+        <div>
+          <h2>Online Shops Management</h2>
+          <p class="hint">Approve, reject, upgrade to Pro, feature, or remove seller stores submitted from My Shop.</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="shopsReloadBtn" type="button">Refresh Shops</button>
+      </div>
+      <div class="admin-contact-stats" id="adminShopsStats"></div>
+      <div class="toolbar">
+        <select id="adminShopsStatusFilter" aria-label="Filter shops by status">
+          <option value="">All Shops</option>
+          <option value="PENDING_ADMIN">Pending Review</option>
+          <option value="APPROVED">Approved / Live</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+        <input id="adminShopsSearchInput" type="search" placeholder="Search shop name, owner, email, city, or WhatsApp...">
+      </div>
+      <div id="adminShopsList" class="admin-contact-list"></div>
+    </section>
+
+    <!-- 12e. Resellers, Partners & Withdrawals -->
+    <section id="tab-partners" hidden>
+      <div class="admin-contact-head">
+        <div>
+          <h2>Resellers, Partners &amp; Withdrawals</h2>
+          <p class="hint">Approve reseller &amp; partner workspaces, process Rs. 1,000+ withdrawal requests, and audit referral commissions.</p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="partnersReloadBtn" type="button">Refresh All</button>
+      </div>
+      <div class="admin-contact-stats" id="adminPartnersStats"></div>
+
+      <h3 style="margin-top:20px">Withdrawal Requests (Min. Rs. 1,000)</h3>
+      <div id="adminWithdrawalsList" class="admin-contact-list"></div>
+
+      <h3 style="margin-top:24px">Reseller Workspace Applications</h3>
+      <div id="adminResellersList" class="admin-contact-list"></div>
+
+      <h3 style="margin-top:24px">Partner Applications (Safe Handover / City Partner)</h3>
+      <div id="adminPartnersList" class="admin-contact-list"></div>
+
+      <h3 style="margin-top:24px">Referral Commission Ledger</h3>
+      <div id="adminCommissionsList" class="admin-contact-list"></div>
     </section>
 
     <!-- 13. Notifications -->
@@ -977,6 +1053,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=27"></script>
+<script type="module" src="/admin.js?v=29"></script>
 </body>
 </html>
