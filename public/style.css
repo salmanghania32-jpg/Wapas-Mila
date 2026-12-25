@@ -11235,6 +11235,256 @@ html[lang="ur"] body.admin .admin-settings-arrow{
     padding: 8px 14px !important;
     font-size: 0.82rem !important;
   }
+
+  /* ================================================================
+     v71 — Hide Tall Bottom Join Box on Mobile + Auto Account Sheet +
+           Global Compact Fit for ALL Pages & ALL Forms (<= 860px ONLY)
+     ================================================================ */
+  /* 1. Remove tall dark-green "Create your free account" block on mobile */
+  body.has-wm-app-nav .wm-join-section,
+  .wm-join-section {
+    display: none !important;
+  }
+
+  /* 2. Sleek mobile app-native Create Account modal box (#authGateDialog) */
+  dialog.wm-hub-dialog {
+    width: min(94vw, 420px) !important;
+    max-width: 94vw !important;
+    max-height: 86dvh !important;
+    margin: auto auto calc(18px + env(safe-area-inset-bottom)) auto !important;
+    padding: 0 !important;
+    border-radius: 22px !important;
+    border: 1px solid #DCE8E0 !important;
+    box-shadow: 0 22px 54px -18px rgba(5, 30, 17, 0.55) !important;
+    overflow: hidden !important;
+  }
+  dialog.wm-hub-dialog::backdrop {
+    background: rgba(6, 30, 18, 0.52) !important;
+    backdrop-filter: blur(3px) !important;
+  }
+  dialog.wm-hub-dialog .wm-hub-panel {
+    padding: 18px 16px 16px !important;
+    max-height: 86dvh !important;
+    overflow-y: auto !important;
+  }
+  dialog.wm-hub-dialog .wm-hub-head h2 {
+    font-size: 1.2rem !important;
+    line-height: 1.2 !important;
+  }
+  dialog.wm-hub-dialog .wm-hub-sub {
+    font-size: 0.82rem !important;
+    line-height: 1.38 !important;
+    margin-top: 4px !important;
+  }
+  dialog.wm-auth-gate-dialog .wm-auth-gate-actions {
+    gap: 10px !important;
+    margin-top: 12px !important;
+  }
+  dialog.wm-auth-gate-dialog .btn-google {
+    min-height: 44px !important;
+    font-size: 0.88rem !important;
+    border-radius: 999px !important;
+  }
+  dialog.wm-auth-gate-dialog .wm-auth-gate-pair {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+  }
+  dialog.wm-auth-gate-dialog .wm-ac-btn {
+    min-height: 42px !important;
+    padding: 8px 10px !important;
+    font-size: 0.82rem !important;
+    width: 100% !important;
+  }
+
+  /* 3. LOGIN & SIGNUP pages — fit form cleanly right at top of mobile screen */
+  body.auth-page .auth-aside {
+    display: none !important;
+  }
+  body.auth-page .auth-flow-steps {
+    display: none !important;
+  }
+  body.auth-page .auth-layout,
+  body.auth-page .auth-shell,
+  body.auth-page main {
+    display: block !important;
+    padding: 10px 12px 16px !important;
+    min-height: 0 !important;
+  }
+  body.auth-page .auth-card,
+  body.auth-page .auth-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 16px 14px !important;
+    border-radius: 18px !important;
+    box-shadow: 0 10px 26px -18px rgba(10, 42, 24, 0.25) !important;
+  }
+  body.auth-page .auth-card-heading {
+    margin-bottom: 10px !important;
+  }
+  body.auth-page .auth-card-heading h2 {
+    font-size: 1.32rem !important;
+    margin: 2px 0 4px !important;
+  }
+  body.auth-page .auth-card-heading .sub {
+    font-size: 0.8rem !important;
+    line-height: 1.35 !important;
+  }
+  body.auth-page .signup-photo-box {
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 10px !important;
+  }
+  body.auth-page .signup-photo-avatar {
+    width: 52px !important;
+    height: 52px !important;
+    flex: none !important;
+  }
+  body.auth-page .auth-legal {
+    font-size: 0.72rem !important;
+    margin-top: 8px !important;
+  }
+
+  /* 4. Global compact fit for ALL forms & inputs across EVERY page */
+  body.has-wm-app-nav form {
+    gap: 10px !important;
+  }
+  body.has-wm-app-nav .grid-2,
+  body.has-wm-app-nav .grid-3,
+  body.has-wm-app-nav .form-grid,
+  body.has-wm-app-nav .form-row {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+  body.has-wm-app-nav .field,
+  body.has-wm-app-nav .form-group {
+    margin-bottom: 8px !important;
+  }
+  body.has-wm-app-nav label {
+    font-size: 0.8rem !important;
+    margin-bottom: 3px !important;
+  }
+  body.has-wm-app-nav input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  body.has-wm-app-nav select,
+  body.has-wm-app-nav textarea {
+    font-size: 16px !important;
+    padding: 9px 11px !important;
+    border-radius: 11px !important;
+    max-width: 100% !important;
+  }
+  body.has-wm-app-nav input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  body.has-wm-app-nav select {
+    min-height: 40px !important;
+  }
+  body.has-wm-app-nav textarea {
+    min-height: 82px !important;
+  }
+  body.has-wm-app-nav .btn-lg {
+    min-height: 42px !important;
+    padding: 9px 14px !important;
+    font-size: 0.86rem !important;
+  }
+
+  /* 5. Global compact fit for ALL portal heroes, cards & contact email */
+  body.has-wm-app-nav main {
+    overflow-x: clip !important;
+    max-width: 100% !important;
+  }
+  body.has-wm-app-nav .wm-page-hero,
+  body.has-wm-app-nav .wm-mkt-hero,
+  body.has-wm-app-nav .wm-earn-hero,
+  body.has-wm-app-nav .wm-rw-hero,
+  body.has-wm-app-nav .wm-pw-hero,
+  body.has-wm-app-nav .wm-rating-hero {
+    padding: 16px 14px !important;
+    gap: 12px !important;
+    border-radius: 16px !important;
+    margin-bottom: 12px !important;
+    grid-template-columns: 1fr !important;
+    flex-direction: column !important;
+  }
+  body.has-wm-app-nav .wm-mkt-hero h1,
+  body.has-wm-app-nav .wm-earn-hero h1,
+  body.has-wm-app-nav .wm-page-hero h1,
+  body.has-wm-app-nav .wm-rw-hero h1,
+  body.has-wm-app-nav .wm-pw-hero h1 {
+    font-size: clamp(1.25rem, 5.2vw, 1.55rem) !important;
+    line-height: 1.18 !important;
+    margin-bottom: 6px !important;
+  }
+  body.has-wm-app-nav .wm-mkt-hero p,
+  body.has-wm-app-nav .wm-earn-hero p,
+  body.has-wm-app-nav .wm-page-hero p {
+    font-size: 0.82rem !important;
+    line-height: 1.38 !important;
+  }
+  body.has-wm-app-nav .wm-mkt-hero-actions,
+  body.has-wm-app-nav .wm-earn-hero-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  body.has-wm-app-nav .wm-mkt-hero-actions .btn,
+  body.has-wm-app-nav .wm-earn-hero-actions .btn {
+    flex: 1 1 130px !important;
+    min-height: 38px !important;
+    font-size: 0.8rem !important;
+    padding: 7px 10px !important;
+  }
+  body.has-wm-app-nav .wm-mkt-hero-stats {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  body.has-wm-app-nav .wm-mkt-hero-stats > * {
+    padding: 8px 6px !important;
+    border-radius: 11px !important;
+    text-align: center !important;
+  }
+  body.has-wm-app-nav .card,
+  body.has-wm-app-nav .panel,
+  body.has-wm-app-nav .wm-card,
+  body.has-wm-app-nav .wm-deals-empty-card {
+    padding: 14px !important;
+    border-radius: 14px !important;
+  }
+  body.has-wm-app-nav .section-head {
+    margin-bottom: 10px !important;
+  }
+  body.has-wm-app-nav .section-head h2 {
+    font-size: 1.2rem !important;
+    line-height: 1.2 !important;
+  }
+  body.has-wm-app-nav .section-head p {
+    font-size: 0.8rem !important;
+  }
+  body.has-wm-app-nav .wm-contact-btn-row {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  /* Keep long email cleanly on one line inside Contact page green card */
+  body[data-page="contact"] a[href^="mailto:"] {
+    font-size: 0.82rem !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+    white-space: nowrap !important;
+  }
+  body.has-wm-app-nav .wm-safety-alert {
+    padding: 12px 14px !important;
+    gap: 8px !important;
+    border-radius: 14px !important;
+  }
+  body.has-wm-app-nav table {
+    display: block !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  body.has-wm-app-nav:has(dialog[open]) .wm-install-bar {
+    display: none !important;
+  }
 }
 
 

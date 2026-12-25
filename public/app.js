@@ -2781,3 +2781,66 @@ document.addEventListener("click", async event => {
 });
 
 ({ home: initHome, contact: initContact, signup: initSignup, login: initLogin, profile: initProfile })[page]?.();
+
+// Auto-open the Create Account / Log In box on mobile app launch (once per session, logged-out only).
+(() => {
+  if (page !== "home") return;
+  const isMobile = window.matchMedia?.("(max-width: 860px)")?.matches;
+  const isCrawler = /Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(navigator.userAgent || "");
+  if (!isMobile || isCrawler) return;
+  const SEEN_KEY = "wm_mobile_auth_prompt_seen";
+  try { if (sessionStorage.getItem(SEEN_KEY) === "1") return; } catch { /* ignore */ }
+
+  const showGateIfGuest = async () => {
+    const user = currentAuthUser ?? await A.withTimeout(authReady, 3000, null);
+    if (user) return;
+    const gate = $("#authGateDialog");
+    if (!gate || gate.open) return;
+    try { sessionStorage.setItem(SEEN_KEY, "1"); } catch { /* ignore */ }
+    const kickerEl = gate.querySelector(".wm-hub-kicker");
+    const titleEl = $("#authGateTitle");
+    const subEl = $("#authGateSub");
+    const msgEl = $("#authGateMsg");
+    const loginLink = $("#authGateLoginLink");
+    const signupLink = $("#authGateSignupLink");
+    if (kickerEl) kickerEl.textContent = "Welcome to Wapas Mila";
+    if (titleEl) titleEl.textContent = "Create your free account";
+    if (subEl) subEl.textContent = "Use one free account for Lost & Found, Bazaar shopping, and your Rs. 0 commission online shop.";
+    if (msgEl) { msgEl.hidden = true; msgEl.textContent = ""; }
+    if (signupLink) signupLink.href = "signup.html";
+    if (loginLink) loginLink.href = "login.html";
+    if (typeof gate.showModal === "function") {
+      gate.showModal();
+    } else {
+      gate.setAttribute("open", "");
+    }
+  };
+
+  const scheduleAfterCurtain = () => {
+    const curtain = document.getElementById("wmIntroCurtain");
+    if (curtain && !curtain.hidden && !curtain.classList.contains("is-leaving")) {
+      let fired = false;
+      const fire = () => {
+        if (fired) return;
+        fired = true;
+        obs.disconnect();
+        window.setTimeout(showGateIfGuest, 260);
+      };
+      const obs = new MutationObserver(() => {
+        if (curtain.hidden || curtain.classList.contains("is-leaving")) fire();
+      });
+      obs.observe(curtain, { attributes: true, attributeFilter: ["hidden", "class"] });
+      window.setTimeout(() => {
+        if (curtain.hidden || curtain.classList.contains("is-leaving")) fire();
+      }, 5200);
+      return;
+    }
+    window.setTimeout(showGateIfGuest, 380);
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", scheduleAfterCurtain, { once: true });
+  } else {
+    scheduleAfterCurtain();
+  }
+})();
