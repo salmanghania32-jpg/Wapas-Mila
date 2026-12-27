@@ -145,14 +145,30 @@ function renderProductCard(prod, compact = false) {
   const orderLink = waOrderHref(prod.shopWhatsapp, msgText);
 
   const copyShare = async () => {
-    const shareUrl = `${location.origin}/shops.html?shop=${encodeURIComponent(prod.shopId)}${myResellerCode ? `&ref=${encodeURIComponent(myResellerCode)}` : ""}`;
-    const txt = `${prod.title} — Rs. ${prod.price}\n${prod.shopName} (${prod.shopCity})\nOrder via Wapas Mila: ${shareUrl}`;
+    const shareUrl = `${location.origin}/shops.html?shop=${encodeURIComponent(prod.shopId)}&product=${encodeURIComponent(prod.id)}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`;
+    const txt = `${prod.title} — ${fmtPkr(prod.price)}\n${prod.shopName} (${prod.shopCity})\nOrder via Wapas Mila: ${shareUrl}`;
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(txt);
-      showMsg("Product share text copied! Paste it on WhatsApp or Facebook.", "success");
-    } catch {
-      showMsg("Copy failed. Please copy the link from your browser address bar.", "error");
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(txt);
+        ok = true;
+      }
+    } catch { /* fallback */ }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = txt;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch { ok = false; }
     }
+    if (ok) showMsg("Product share link copied! Paste it on WhatsApp or Facebook.", "success");
+    else showMsg("Copy failed. Please copy the link from your browser address bar.", "error");
   };
 
   const discountPct = prod.originalPrice > prod.price
@@ -300,7 +316,7 @@ async function openShopModal(shopId) {
     ].filter(Boolean).join(" · ");
     const waHref = waOrderHref(shop.whatsapp, `Assalam-o-Alaikum ${shop.name}, I found your store on Wapas Mila!`);
     const logoNode = safeHref(shop.logoUrl)
-      ? h("img", { src: shop.logoUrl, alt: `${shop.name} logo`, style: "width:56px;height:56px;border-radius:14px;object-fit:cover;border:1px solid #D1E2D7;background:#fff;flex:0 0 56px" })
+      ? h("img", { src: shop.logoUrl, alt: `${shop.name} logo`, style: "width:60px;height:60px;border-radius:12px;object-fit:contain;object-position:center;padding:3px;border:1px solid #D1E2D7;background:#fff;flex:0 0 60px" })
       : null;
     body.replaceChildren(
       h("div", { class: "wm-shop-dlg-summary" },

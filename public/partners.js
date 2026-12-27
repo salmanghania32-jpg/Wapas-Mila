@@ -60,13 +60,94 @@ function showInlineMsg(selector, text, kind = "info") {
   el.textContent = text;
 }
 
-async function copyText(text, successMsg) {
+function syncCopyFallback(text) {
   try {
-    await navigator.clipboard.writeText(text);
-    showMsg(successMsg, "success");
+    const ta = document.createElement("textarea");
+    ta.value = String(text || "");
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
   } catch {
-    showMsg("Copy failed automatically — please copy manually: " + text, "info");
+    return false;
   }
+}
+
+function flashCopiedBtn(btn) {
+  if (!btn || btn.dataset.copyBusy === "1") return;
+  const orig = btn.textContent;
+  btn.dataset.copyBusy = "1";
+  btn.textContent = "Copied ✓";
+  setTimeout(() => {
+    btn.textContent = orig;
+    btn.dataset.copyBusy = "";
+  }, 1800);
+}
+
+async function copyText(text, successMsg, btn = null) {
+  const val = String(text || "");
+  if (!val) return;
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(val);
+      copied = true;
+    }
+  } catch { /* fallback below */ }
+  if (!copied) copied = syncCopyFallback(val);
+  if (copied) {
+    flashCopiedBtn(btn);
+    showMsg(successMsg, "success");
+  } else {
+    showMsg("Copy failed automatically — please copy manually: " + val, "info");
+  }
+}
+
+const waShareHref = text => `https://wa.me/?text=${encodeURIComponent(String(text || ""))}`;
+
+function renderGiftBanner({ mountId, storageKey, kicker, title, message, perks }) {
+  const mount = $(mountId);
+  if (!mount) return;
+  try {
+    if (localStorage.getItem(storageKey) === "1") {
+      mount.replaceChildren();
+      return;
+    }
+  } catch { /* ignore */ }
+  const giftSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  giftSvg.setAttribute("viewBox", "0 0 24 24");
+  giftSvg.setAttribute("fill", "none");
+  giftSvg.setAttribute("stroke", "currentColor");
+  giftSvg.setAttribute("stroke-width", "2");
+  giftSvg.setAttribute("stroke-linecap", "round");
+  giftSvg.setAttribute("stroke-linejoin", "round");
+  giftSvg.innerHTML = '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>';
+  const closeBtn = h("button", { type: "button", class: "wm-gift-close", onclick: () => {
+    try { localStorage.setItem(storageKey, "1"); } catch { /* ignore */ }
+    mount.replaceChildren();
+  } }, "Got it ✓");
+  mount.replaceChildren(
+    h("div", { class: "wm-gift-banner", role: "status" },
+      h("div", { class: "wm-gift-main" },
+        h("div", { class: "wm-gift-icon", "aria-hidden": "true" }, giftSvg),
+        h("div", { class: "wm-gift-copy" },
+          h("span", { class: "wm-gift-kicker", text: kicker }),
+          h("h3", { text: title }),
+          h("p", { text: message }),
+          perks?.length ? h("div", { class: "wm-gift-perks" }, ...perks.map(p => h("span", { class: "wm-gift-perk", text: p }))) : null
+        )
+      ),
+      closeBtn
+    )
+  );
 }
 
 async function apiAuth(path, method = "GET", body) {
@@ -313,13 +394,18 @@ function renderCatalog() {
     const copyLinkBtn = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "Copy Link");
     copyLinkBtn.addEventListener("click", () => {
       const price = Math.max(prod.basePrice, Math.round(Number(priceInput.value) || prod.basePrice));
-      copyText(buildShareUrl(price), "Trackable referral product link copied!");
+      copyText(buildShareUrl(price), "Trackable referral product link copied!", copyLinkBtn);
     });
 
-    const copyAdBtn = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "WhatsApp Ad");
-    copyAdBtn.addEventListener("click", () => {
+    const waBtn = h("a", {
+      class: "btn btn-whatsapp btn-sm",
+      href: waShareHref(buildAdPost(defaultCustom)),
+      target: "_blank",
+      rel: "noopener noreferrer"
+    }, "WhatsApp");
+    priceInput.addEventListener("input", () => {
       const price = Math.max(prod.basePrice, Math.round(Number(priceInput.value) || prod.basePrice));
-      copyText(buildAdPost(price), "Ready WhatsApp/Facebook ad text copied!");
+      waBtn.setAttribute("href", waShareHref(buildAdPost(price)));
     });
 
     const imgUrl = safeSrc(prod.imageUrl);
@@ -343,7 +429,7 @@ function renderCatalog() {
           ),
           profitLine
         ),
-        h("div", { class: "wm-aff-actions" }, saveBtn, copyLinkBtn, copyAdBtn)
+        h("div", { class: "wm-aff-actions" }, saveBtn, waBtn, copyLinkBtn)
       )
     );
   }));
@@ -362,6 +448,9 @@ function renderSavedLinks() {
   }
   const rows = links.map(lnk => {
     const shareUrl = `${location.origin}${lnk.sharePath || `/shops.html?shop=${encodeURIComponent(lnk.shopId)}&product=${encodeURIComponent(lnk.productId)}&ref=${encodeURIComponent(currentCode)}`}`;
+    const waText = `${lnk.productTitle}\nPrice: ${fmtPkr(lnk.customPrice)}\nStore: ${lnk.shopName} (${lnk.shopCity})\nOrder safely (COD / Online): ${shareUrl}`;
+    const copyRowBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy Link");
+    copyRowBtn.addEventListener("click", () => copyText(shareUrl, "Product referral link copied!", copyRowBtn));
     const removeBtn = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "Remove");
     removeBtn.addEventListener("click", async () => {
       removeBtn.disabled = true;
@@ -382,7 +471,8 @@ function renderSavedLinks() {
       h("td", { text: `${lnk.ordersCount || 0} orders (${fmtPkr(lnk.totalSales || 0)})` }),
       h("td", {},
         h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
-          h("button", { type: "button", class: "btn btn-sm", onclick: () => copyText(shareUrl, "Product referral link copied!") }, "Copy Link"),
+          h("a", { class: "btn btn-whatsapp btn-sm", href: waShareHref(waText), target: "_blank", rel: "noopener noreferrer" }, "WhatsApp"),
+          copyRowBtn,
           removeBtn
         )
       )
@@ -516,6 +606,19 @@ async function loadResellerWorkspace() {
     $("#rwWelcomeTitle").textContent = `Welcome, ${data.reseller.displayName || "Reseller"}`;
     $("#rwWalletLine").textContent = `${data.reseller.city || ""} · Payout: ${data.reseller.payoutMethod || "EASYPAISA"} (${data.reseller.payoutNumber || ""})`;
     $("#myRefCodeText").textContent = currentCode;
+    const waStoreBtn = $("#waShareStoreBtn");
+    if (waStoreBtn && currentCode) {
+      const storeUrl = `${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`;
+      waStoreBtn.href = waShareHref(`Assalam-o-Alaikum! Wapas Mila par verified shops se online order karein ya apni dukaan FREE online karein.\nReferral Code: ${currentCode}\nLink: ${storeUrl}`);
+    }
+    renderGiftBanner({
+      mountId: "#resellerGiftBannerMount",
+      storageKey: `wm_gift_reseller_${currentUser.uid}`,
+      kicker: "Congratulations · Welcome Gift Unlocked",
+      title: `Mubarak ho, ${data.reseller.displayName || "Reseller"}! Aapka Reseller Workspace Approve ho gaya`,
+      message: "Aap ko Wapas Mila ka official verified reseller badge aur full earning workspace unlock ho chuka hai. Ab aap apni selling price set kar ke products share karein aur automatic commissions kamayein.",
+      perks: ["Verified Reseller Badge", "Custom Selling Price Links", "1-Tap WhatsApp Share", "Rs. 1,000 Min. Withdrawal"]
+    });
 
     const uniqueRefUrl = `${location.origin}${data.reseller.referralLinkPath || `/shops.html?ref=${encodeURIComponent(currentCode)}`}`;
     const shopInviteUrl = `${location.origin}${data.reseller.shopInvitePath || `/shop-manager.html?ref=${encodeURIComponent(currentCode)}`}`;
@@ -671,17 +774,17 @@ $("#rwProdSearch")?.addEventListener("input", renderCatalog);
 $("#rwProdCategory")?.addEventListener("change", renderCatalog);
 $("#rwRefreshBtn")?.addEventListener("click", () => loadResellerWorkspace());
 
-$("#copyRefCodeBtn")?.addEventListener("click", () => {
-  if (currentCode) copyText(currentCode, `Referral code ${currentCode} copied!`);
+$("#copyRefCodeBtn")?.addEventListener("click", e => {
+  if (currentCode) copyText(currentCode, `Referral code ${currentCode} copied!`, e.currentTarget);
 });
-$("#copyRefLinkBtn")?.addEventListener("click", () => {
-  if (currentCode) copyText(`${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`, "Referral store link copied!");
+$("#copyRefLinkBtn")?.addEventListener("click", e => {
+  if (currentCode) copyText(`${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`, "Referral store link copied!", e.currentTarget);
 });
-$("#copyRefPitchBtn")?.addEventListener("click", () => {
+$("#copyRefPitchBtn")?.addEventListener("click", e => {
   if (!currentCode) return;
   const shopUrl = `${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`;
   const pitch = `Assalam-o-Alaikum! Wapas Mila par verified shops se online order karein ya apni dukaan FREE online karein (zero commission).\nReferral Code: ${currentCode}\nLink: ${shopUrl}`;
-  copyText(pitch, "WhatsApp pitch copied!");
+  copyText(pitch, "WhatsApp pitch copied!", e.currentTarget);
 });
 
 $("#rwCopyUniqueLinkBtn")?.addEventListener("click", () => {

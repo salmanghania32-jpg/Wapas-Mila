@@ -396,7 +396,12 @@ function watchPendingProfile(user) {
     } else if (data?.status === "BLOCKED") {
       load().catch(() => {});
     }
-  }, () => { /* keep working silently even if snapshot temporarily drops */ });
+  }, err => {
+    const code = String(err?.code || "").toLowerCase();
+    if (code === "resource-exhausted" || code === "unavailable") {
+      if (pendingDocUnsub) { pendingDocUnsub(); pendingDocUnsub = null; }
+    }
+  });
 
   if (!emailPollTimer) {
     emailPollTimer = setInterval(async () => {

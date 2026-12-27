@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=76">
+<link rel="stylesheet" href="style.css?v=78">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -71,13 +71,13 @@
       }
     },
     {
-      "@type": "Organization",
+      "@type": ["Organization", "OnlineStore"],
       "@id": "https://wapasmila.store/#organization",
       "name": "Wapas Mila",
       "legalName": "Wapas Mila",
       "url": "https://wapasmila.store/",
       "description": "Pakistan's Marketplace & Recovery Hub founded by Salman Ghani — verified local shopping with Today's Deals & Cash on Delivery, Rs. 0 commission online shops, resellers & partners, and safe Lost & Found recovery.",
-      "foundingDate": "2027",
+      "foundingDate": "2026",
       "logo": {
         "@type": "ImageObject",
         "@id": "https://wapasmila.store/#logo",
@@ -93,7 +93,11 @@
         "width": 1200,
         "height": 630
       },
+      "telephone": "+923017088369",
       "email": "mailto:salmanghania32@gmail.com",
+      "sameAs": [
+        "https://wa.me/923017088369"
+      ],
       "founder": {
         "@type": "Person",
         "name": "Salman Ghani"
@@ -132,6 +136,7 @@
       "contactPoint": {
         "@type": "ContactPoint",
         "contactType": "customer support",
+        "telephone": "+923017088369",
         "email": "salmanghania32@gmail.com",
         "areaServed": "PK",
         "availableLanguage": ["English", "Urdu"]
@@ -284,7 +289,7 @@
           "name": "Who founded Wapas Mila and which cities are supported?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Wapas Mila was founded in 2027 by Salman Ghani in Shorkot, Punjab, Pakistan, and supports verified cities, universities, and local bazaars across Pakistan."
+            "text": "Wapas Mila was founded in 2026 by Salman Ghani in Shorkot, Punjab, Pakistan, and supports verified cities, universities, and local bazaars across Pakistan."
           }
         }
       ]
@@ -297,7 +302,7 @@
 <div id="wmIntroCurtain" class="wm-intro-curtain" role="dialog" aria-modal="true" aria-labelledby="wmIntroTitle" tabindex="-1" data-nosnippet hidden>
   <canvas id="wmIntroCanvas" class="wm-intro-canvas" aria-hidden="true"></canvas>
   <div class="wm-intro-top">
-    <span class="wm-intro-brand-mark"><span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="32" height="32"></span><span>Wapas Mila</span></span>
+    <span class="wm-intro-brand-mark"><span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" alt="" width="32" height="32"></span><span>Wapas Mila</span></span>
     <button id="wmIntroSkip" class="wm-intro-skip" type="button" aria-label="Skip welcome screen">Skip · 2s</button>
   </div>
   <div id="wmIntroStage" class="wm-intro-stage">
@@ -306,7 +311,7 @@
       <div class="wm-intro-halo" aria-hidden="true"></div>
       <div class="wm-intro-pulse-ring" aria-hidden="true"></div>
       <div id="wmIntroMedallion" class="wm-intro-medallion">
-        <img id="wmIntroCrestImg" src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" width="768" height="768" alt="Wapas Mila circular green and white emblem" decoding="sync" fetchpriority="high">
+        <img id="wmIntroCrestImg" src="/assets/icon-512.png?v=2028" width="512" height="512" alt="Wapas Mila circular green and white WM emblem" decoding="sync" fetchpriority="high">
         <span class="wm-intro-sheen" aria-hidden="true"></span>
         <div id="wmIntroCrestFallback" class="wm-intro-svg-fallback" hidden aria-hidden="true">
           <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
@@ -338,7 +343,7 @@
 <div id="configBanner" class="config-banner" hidden></div>
 <header class="nav wm-topnav">
   <a class="brand wm-brand" href="index.html">
-    <span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="40" height="40"></span>
+    <span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="40" height="40"></span>
     <span class="wm-brand-text"><strong>Wapas Mila</strong><small>Amanat &amp; Karobar</small></span>
   </a>
   <button class="btn btn-install btn-sm install-top" data-install-app type="button" id="homeNavInstallBtn" aria-label="Install Wapas Mila App">
@@ -393,7 +398,7 @@
             </div>
             <div class="wm-hg-center-emblem">
               <div class="wm-hg-ring">
-                <img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="76" height="76">
+                <img src="/assets/icon-512.png?v=2028" alt="" width="76" height="76">
               </div>
               <strong>Wapas Mila</strong>
               <span>Safe Recovery · Local Commerce</span>
@@ -566,7 +571,7 @@
   <div class="footer-main section-shell">
     <div class="footer-about">
       <a class="brand footer-brand" href="index.html">
-        <span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span>
+        <span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" alt="" width="38" height="38"></span>
         <span>Wapas Mila</span>
       </a>
       <p>Pakistan’s trusted platform for Lost &amp; Found recovery, local online shopping (COD &amp; online payment), free stores, and reseller partners.</p>
@@ -628,7 +633,7 @@
   <div class="wm-hub-panel">
     <div class="wm-hub-head">
       <div>
-        <span class="wm-hub-kicker">Community Protection</span>
+        <span class="wm-hub-kicker">Safe Recovery Hub</span>
         <h2 id="lfHubTitle">Lost, Found &amp; Theft Hub</h2>
         <p class="wm-hub-sub">Choose what you want to report or browse.</p>
       </div>

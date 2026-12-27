@@ -1354,6 +1354,29 @@ function renderDashboard() {
   if (firstCard) {
     firstCard.hidden = !showFirstGuide;
   }
+  const giftMount = $("#wsApprovedGiftMount");
+  if (giftMount && !isPreview && user?.uid && (dash.profile.status === "APPROVED" || dash.profile.approvedAt)) {
+    const giftKey = `wm_gift_acct_${user.uid}`;
+    if (getSafeStored(localStorage, giftKey) !== "1") {
+      const wrap = document.createElement("div");
+      wrap.className = "wm-gift-banner";
+      wrap.setAttribute("role", "status");
+      wrap.innerHTML = `<div class="wm-gift-main"><div class="wm-gift-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg></div><div class="wm-gift-copy"><span class="wm-gift-kicker">Congratulations · Account Approved</span><h3></h3><p>Aapka Wapas Mila account verify aur approve ho chuka hai. Ab aap bilkul FREE Lost &amp; Found post kar saktay hain, Buy Anything se order karein, apni Free Shop kholein, ya Reseller apply karein.</p><div class="wm-gift-perks"><span class="wm-gift-perk">Free Lost &amp; Found</span><span class="wm-gift-perk">Buy Anything COD</span><span class="wm-gift-perk">Rs. 0 Commission Shop</span><span class="wm-gift-perk">Reseller Access</span></div></div></div>`;
+      wrap.querySelector("h3").textContent = `Mubarak ho, ${name}! Khush Amdeed to Wapas Mila`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "wm-gift-close";
+      btn.textContent = "Got it ✓";
+      btn.addEventListener("click", () => {
+        setSafeStored(localStorage, giftKey, "1");
+        giftMount.replaceChildren();
+      });
+      wrap.append(btn);
+      giftMount.replaceChildren(wrap);
+    } else {
+      giftMount.replaceChildren();
+    }
+  }
   if ($("#dashAvatar")) {
     avatar($("#dashAvatar"), dash.profile.fullName, getEffectivePhotoPath(dash.profile.photoPath), !isPreview ? (user?.photoURL || "") : "");
   }

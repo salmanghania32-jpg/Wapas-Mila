@@ -307,7 +307,7 @@
         }
       } catch { willShowIntro = true; }
       if (willShowIntro) {
-        preloadHeadImage("assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg");
+        preloadHeadImage("/assets/icon-512.png?v=2028");
       }
       preloadHeadImage(today.src640 || today.src, srcsetFor(today), "(max-width: 900px) 94vw, 600px");
     } else if (/\/(login|signup)\.html?$/i.test(path)) {

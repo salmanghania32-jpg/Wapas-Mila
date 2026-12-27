@@ -30,7 +30,7 @@
 .pending-wrap::before{
   content:"";position:fixed;right:-100px;bottom:-100px;
   width:clamp(300px,38vw,480px);aspect-ratio:1/1;border-radius:50%;
-  background:url("/assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg") 50% 37.6% / 194% 194% no-repeat;
+  background:url("/assets/icon-512.png?v=2028") 50% 50% / contain no-repeat;
   opacity:.055;-webkit-mask-image:radial-gradient(circle,rgba(0,0,0,.92) 34%,transparent 74%);
   mask-image:radial-gradient(circle,rgba(0,0,0,.92) 34%,transparent 74%);
   pointer-events:none;z-index:0;
@@ -205,7 +205,7 @@
 .ws-main::before{
   content:"";position:fixed;right:-90px;bottom:-90px;
   width:clamp(280px,34vw,460px);aspect-ratio:1/1;border-radius:50%;
-  background:url("/assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg") 50% 37.6% / 194% 194% no-repeat;
+  background:url("/assets/icon-512.png?v=2028") 50% 50% / contain no-repeat;
   opacity:.065;-webkit-mask-image:radial-gradient(circle,rgba(0,0,0,.92) 34%,transparent 74%);
   mask-image:radial-gradient(circle,rgba(0,0,0,.92) 34%,transparent 74%);
   pointer-events:none;z-index:0;
@@ -756,7 +756,7 @@ html[dir="rtl"] .ws-top-profile{padding:3px 4px 3px 10px}
   content:"";position:fixed;left:50%;top:48%;
   width:clamp(340px,74vw,640px);aspect-ratio:1/1;border-radius:50%;
   transform:translate3d(-50%,-50%,0);
-  background:url("/assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg") 50% 37.6% / 194% 194% no-repeat;
+  background:url("/assets/icon-512.png?v=2028") 50% 50% / contain no-repeat;
   opacity:.09;filter:brightness(1.35) contrast(1.06);
   -webkit-mask-image:radial-gradient(circle,rgba(0,0,0,.95) 26%,transparent 70%);
   mask-image:radial-gradient(circle,rgba(0,0,0,.95) 26%,transparent 70%);

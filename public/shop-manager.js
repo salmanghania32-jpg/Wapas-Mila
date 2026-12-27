@@ -434,20 +434,80 @@ function setDashTab(tab) {
   if ($("#smSettingsSection")) $("#smSettingsSection").hidden = !(activeDashTab === "settings" || !hasShop);
 }
 
+function renderShopGiftBanner(shop) {
+  const mount = $("#smGiftBannerMount");
+  if (!mount) return;
+  const st = String(shop?.status || "").toUpperCase();
+  if (!shop || st !== "APPROVED") {
+    mount.replaceChildren();
+    return;
+  }
+  const key = `wm_gift_shop_${shop.id}`;
+  try {
+    if (localStorage.getItem(key) === "1") {
+      mount.replaceChildren();
+      return;
+    }
+  } catch { /* ignore */ }
+  const giftSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  giftSvg.setAttribute("viewBox", "0 0 24 24");
+  giftSvg.setAttribute("fill", "none");
+  giftSvg.setAttribute("stroke", "currentColor");
+  giftSvg.setAttribute("stroke-width", "2");
+  giftSvg.setAttribute("stroke-linecap", "round");
+  giftSvg.setAttribute("stroke-linejoin", "round");
+  giftSvg.innerHTML = '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>';
+  const perks = ["Rs. 0 Commission", "Direct COD & Online Orders", "Live Analytics Dashboard", "Today’s Deal Promotion"];
+  mount.replaceChildren(
+    h("div", { class: "wm-gift-banner", role: "status" },
+      h("div", { class: "wm-gift-main" },
+        h("div", { class: "wm-gift-icon", "aria-hidden": "true" }, giftSvg),
+        h("div", { class: "wm-gift-copy" },
+          h("span", { class: "wm-gift-kicker", text: "Congratulations · Shop Approved Gift" }),
+          h("h3", { text: `Mubarak ho! "${shop.name}" ab Wapas Mila par LIVE hai` }),
+          h("p", { text: "Aapka verified seller badge aur free zero-commission online store unlock ho chuka hai. Ab products add karein, direct orders receive karein aur weekly analytics track karein." }),
+          h("div", { class: "wm-gift-perks" }, ...perks.map(p => h("span", { class: "wm-gift-perk", text: p })))
+        )
+      ),
+      h("button", { type: "button", class: "wm-gift-close", onclick: () => {
+        try { localStorage.setItem(key, "1"); } catch { /* ignore */ }
+        mount.replaceChildren();
+      } }, "Got it ✓")
+    )
+  );
+}
+
 function renderStoreHeader(shop) {
   const head = $("#smStoreHeader");
   const nav = $("#smSubNav");
   if (!shop) {
     if (head) head.hidden = true;
     if (nav) nav.hidden = true;
+    renderShopGiftBanner(null);
     return;
   }
   if (head) head.hidden = false;
   if (nav) nav.hidden = false;
 
+  const coverBar = $("#smHeaderCoverBar");
+  const coverImg = $("#smHeaderCoverImg");
+  const coverSrc = safeSrc(shop.coverUrl);
+  if (coverBar && coverImg && head) {
+    if (coverSrc) {
+      coverImg.src = coverSrc;
+      coverBar.hidden = false;
+      head.classList.add("has-cover");
+    } else {
+      coverBar.hidden = true;
+      coverImg.removeAttribute("src");
+      head.classList.remove("has-cover");
+    }
+  }
+
   const avatar = $("#smHeaderAvatar");
   if (avatar) {
     const logoSrc = safeSrc(shop.logoUrl);
+    avatar.classList.toggle("has-logo", Boolean(logoSrc));
     avatar.replaceChildren(
       logoSrc
         ? h("img", { src: logoSrc, alt: `${shop.name} logo` })
@@ -471,6 +531,7 @@ function renderStoreHeader(shop) {
     $("#smHeaderShopMeta").textContent = `${shop.city}${shop.area ? ` (${shop.area})` : ""} · ${shop.category} · ${shop.planTier || "FREE"} plan`;
   }
   if ($("#smViewLiveBtn")) $("#smViewLiveBtn").href = `shops.html?shop=${encodeURIComponent(shop.id)}`;
+  renderShopGiftBanner(shop);
 }
 
 // ---------- Analytics & Ratings Rendering ----------

@@ -1,15 +1,16 @@
 # Wapas Mila
 
-> Pakistan's trusted Marketplace & Recovery Hub combining Lost & Found recovery, Buy & Shop verified local stores with Today's Deals & Cash on Delivery, and Shops & Partners (Rs. 0 commission online shops & resellers).
+> Pakistan's trusted Marketplace & Recovery Hub combining Lost & Found recovery, Buy Anything verified local stores with Today's Deals & Cash on Delivery, and Shops & Partners (Rs. 0 commission online shops & resellers).
 
-Wapas Mila ("returned" in Urdu) operates three dedicated portals across Pakistan:
+Wapas Mila ("returned" in Urdu) is headquartered in Shorkot, Punjab, Pakistan and operates three dedicated portals across Pakistan:
 
-## Main Indexed Portals
+## Main Indexed Pages (5)
 
-- [Wapas Mila Home](https://wapasmila.store/): All-in-one gateway to Lost & Found, Buy & Shop, and Shops & Partners.
+- [Wapas Mila Home](https://wapasmila.store/): All-in-one gateway to Lost & Found, Buy Anything, and Shops & Partners.
 - [Lost & Found](https://wapasmila.store/lost-found.html): Report and recover lost wallets, CNICs, phones, bikes, livestock, machinery, or stolen alerts safely via verified accounts and private moderated chat.
-- [Buy & Shop](https://wapasmila.store/shops.html): Shop verified local stores across Pakistan with Today's Deals (24h), Weekly Flash Sales (7d), Cash on Delivery, Easypaisa, JazzCash, and Bank payments.
-- [Shops & Partners](https://wapasmila.store/partners.html): Launch your free Rs. 0 commission online shop, promote featured deals, earn verified reseller bonuses, or register as a Safe Handover Point or City Partner.
+- [Buy Anything](https://wapasmila.store/shops.html): Shop verified local stores across Pakistan with Today's Deals (24h), Weekly Flash Sales (7d), Cash on Delivery, Easypaisa, JazzCash, and Bank payments.
+- [Shops & Partners](https://wapasmila.store/partners.html): Launch your free Rs. 0 commission online shop, apply for an Admin-approved Reseller Workspace (Rs. 1,000 min withdrawal), or join as a verified Partner.
+- [Contact Us](https://wapasmila.store/contact.html): Direct support center with Salman Ghani in Shorkot, Punjab, Pakistan — Call, WhatsApp, and official email.
 
 ## Trust & Safety
 
@@ -18,8 +19,12 @@ Wapas Mila ("returned" in Urdu) operates three dedicated portals across Pakistan
 - One payout wallet per reseller account and automatic self-referral blocking.
 - Private in-app chat that protects personal contact details during handovers.
 
-## Contact
+## Company & Contact
 
-- Founder & Administrator: Salman Ghani (`salmanghania32@gmail.com`)
+- Company: Wapas Mila
+- Founder & Administrator: Salman Ghani
+- Headquarters: Shorkot, Punjab, Pakistan
+- Official Email: salmanghania32@gmail.com
+- Call / WhatsApp: +92 301 7088369 (https://wa.me/923017088369)
 - Website: https://wapasmila.store/
 - Sitemap: https://wapasmila.store/sitemap.xml

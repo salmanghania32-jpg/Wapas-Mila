@@ -391,7 +391,7 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
 
   document.body.classList.add("has-wm-app-nav");
 
-  const LOGO_SRC = "assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg";
+  const LOGO_SRC = "/assets/icon-96.png?v=2028";
 
   const isHome = path === "" || path === "index.html";
   const isBazaar = path === "shops.html";

@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=71">
+<link rel="stylesheet" href="style.css?v=77">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -50,11 +50,43 @@
       "name": "Contact Wapas Mila",
       "url": "https://wapasmila.store/contact.html",
       "description": "Direct support and contact page for Wapas Mila in Shorkot, Punjab, Pakistan.",
+      "mainEntity": {
+        "@id": "https://wapasmila.store/#organization"
+      },
       "isPartOf": {
         "@type": "WebSite",
         "@id": "https://wapasmila.store/#website",
         "name": "Wapas Mila",
         "url": "https://wapasmila.store/"
+      }
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://wapasmila.store/#organization",
+      "name": "Wapas Mila",
+      "url": "https://wapasmila.store/",
+      "logo": "https://wapasmila.store/assets/icon-512.png?v=2028",
+      "foundingDate": "2026",
+      "founder": {
+        "@type": "Person",
+        "name": "Salman Ghani"
+      },
+      "address": {
+        "@type": "PostalAddress",
+        "addressLocality": "Shorkot",
+        "addressRegion": "Punjab",
+        "addressCountry": "PK"
+      },
+      "telephone": "+923017088369",
+      "email": "mailto:salmanghania32@gmail.com",
+      "sameAs": ["https://wa.me/923017088369"],
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "contactType": "customer support",
+        "telephone": "+923017088369",
+        "email": "salmanghania32@gmail.com",
+        "areaServed": "PK",
+        "availableLanguage": ["English", "Urdu"]
       }
     },
     {
@@ -72,7 +104,7 @@
 <div id="configBanner" class="config-banner" hidden></div>
 <header class="nav wm-topnav">
   <a class="brand wm-brand" href="index.html">
-    <span class="wm-logo-ring"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="40" height="40"></span>
+    <span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="40" height="40"></span>
     <span class="wm-brand-text"><strong>Wapas Mila</strong><small>Amanat &amp; Karobar</small></span>
   </a>
   <button class="btn btn-install btn-sm install-top" data-install-app type="button" aria-label="Install Wapas Mila App">
@@ -124,8 +156,27 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
               </span>
               <div>
-                <small>Location</small>
+                <small>Headquarters</small>
                 <strong>Shorkot, Punjab, Pakistan</strong>
+              </div>
+            </div>
+            <div class="wm-contact-meta-card">
+              <span class="wm-contact-meta-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92Z"/></svg>
+              </span>
+              <div>
+                <small>Call &amp; WhatsApp Support</small>
+                <a href="tel:+923017088369">+92 301 7088369</a>
+                <div class="wm-contact-direct-row">
+                  <a class="wm-contact-direct-btn is-call" href="tel:+923017088369">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92Z"/></svg>
+                    <span>Call Now</span>
+                  </a>
+                  <a class="wm-contact-direct-btn is-wa" href="https://wa.me/923017088369?text=Assalam-o-Alaikum%20Wapas%20Mila%2C%20I%20need%20help." target="_blank" rel="noopener noreferrer">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.48 15.05L2 22l5.12-1.52A9.92 9.92 0 1 0 12.04 2Zm5.8 14.08c-.25.7-1.44 1.34-2 1.42-.51.07-1.15.1-1.86-.12-.43-.14-.98-.32-1.69-.63-2.98-1.29-4.92-4.3-5.07-4.5-.15-.2-1.21-1.61-1.21-3.07 0-1.46.76-2.18 1.03-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.25.6.84 2.06.92 2.21.07.15.12.33.02.53-.1.2-.15.33-.3.5-.15.17-.31.38-.45.51-.15.15-.3.31-.13.6.17.3.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.36 1.46.3.15.47.13.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.72.81 2.02.96.3.15.49.22.56.34.07.12.07.7-.18 1.4Z"/></svg>
+                    <span>WhatsApp</span>
+                  </a>
+                </div>
               </div>
             </div>
             <div class="wm-contact-meta-card">
@@ -218,7 +269,7 @@
   <div class="footer-main section-shell">
     <div class="footer-about">
       <a class="brand footer-brand" href="index.html">
-        <span class="wm-logo-ring wm-logo-ring-dark"><img src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="" width="38" height="38"></span>
+        <span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" alt="" width="38" height="38"></span>
         <span>Wapas Mila</span>
       </a>
       <p>Pakistan’s trusted platform for Lost &amp; Found recovery, local online shopping (COD &amp; online payment), free stores, and reseller partners.</p>

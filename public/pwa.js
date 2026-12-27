@@ -195,7 +195,7 @@ function mountMobileInstallBar() {
   bar.setAttribute("role", "region");
   bar.setAttribute("aria-label", "Download Wapas Mila mobile app");
   bar.innerHTML =
-    '<img class="wm-install-bar-icon" src="assets/aistudio/Gemini_Generated_Image_8db5f01039101c61_d9f20aec.jpeg" referrerpolicy="no-referrer" alt="Wapas Mila" width="38" height="38">' +
+    '<img class="wm-install-bar-icon" src="/assets/icon-96.png?v=2028" alt="Wapas Mila" width="38" height="38">' +
     '<div class="wm-install-bar-copy">' +
       '<strong>Wapas Mila App</strong>' +
       '<span id="wmInstallBarSub">Install for fast access &amp; auto updates</span>' +

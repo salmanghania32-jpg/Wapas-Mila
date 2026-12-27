@@ -1,5 +1,5 @@
 // Shared account services: validation, signup, login, profile and status helpers.
-import { auth, db, API_BASE } from "./firebase-config.js";
+import { auth, db, API_BASE, isFirestoreUnavailableError } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import {
   COUNTRY,
@@ -197,9 +197,16 @@ export async function getProfile(uid, { force = false } = {}) {
             }
           } else if (res.status === 403 || res.status === 404) {
             serverOk = true;
+          } else if (res.status === 429 || res.status === 503) {
+            const cachedHint = peekProfileHint(uid);
+            if (cachedHint) return cachedHint;
+            throw new Error("Service is temporarily busy due to database quota limits. Please try again shortly.");
           }
         }
-      } catch {
+      } catch (err) {
+        if (isFirestoreUnavailableError(err) || String(err?.message || "").includes("quota limits")) {
+          throw err;
+        }
         // Fall back to direct Firestore read if the API request fails
       }
     }
@@ -218,6 +225,11 @@ export async function getProfile(uid, { force = false } = {}) {
       }
     }
     if (!data && firestoreErr && !serverOk) {
+      if (isFirestoreUnavailableError(firestoreErr)) {
+        const cachedHint = peekProfileHint(uid);
+        if (cachedHint) return cachedHint;
+        throw new Error("Service is temporarily busy or unable to reach the database. Please try again in a moment.");
+      }
       throw firestoreErr;
     }
     if (data) saveProfileHint(uid, data);
@@ -237,8 +249,17 @@ export async function loadCities() {
     ""
   ).catch(() => null);
   if (Array.isArray(res?.cities)) return res.cities;
-  const snap = await withTimeout(getDocs(collection(db, "cities")), 6000, "Could not load cities in time.");
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  try {
+    const snap = await withTimeout(getDocs(collection(db, "cities")), 6000, "Could not load cities in time.");
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  } catch (err) {
+    const cached = getSignupBootstrapCache();
+    if (Array.isArray(cached?.cities)) return cached.cities;
+    if (isFirestoreUnavailableError(err)) {
+      throw new Error("Locations could not be loaded right now. Please retry shortly.");
+    }
+    throw err;
+  }
 }
 export async function loadPublicSettings() {
   const res = await withTimeout(
@@ -247,8 +268,17 @@ export async function loadPublicSettings() {
     ""
   ).catch(() => null);
   if (res?.settings) return res.settings;
-  const snap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 6000, "Could not load registration settings in time.");
-  return snap.exists() ? snap.data() : null;
+  try {
+    const snap = await withTimeout(getDoc(doc(db, "website_settings", "public")), 6000, "Could not load registration settings in time.");
+    return snap.exists() ? snap.data() : null;
+  } catch (err) {
+    const cached = getSignupBootstrapCache();
+    if (cached?.settings) return cached.settings;
+    if (isFirestoreUnavailableError(err)) {
+      return { registrationsOpen: true, maintenanceMode: false, allPakistanEnabled: true };
+    }
+    throw err;
+  }
 }
 
 const SIGNUP_CACHE_KEY = "wm-signup-bootstrap-v3";
