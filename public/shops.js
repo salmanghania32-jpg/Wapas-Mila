@@ -135,16 +135,53 @@ function renderShopCard(shop) {
   );
 }
 
-function renderProductCard(prod, compact = false) {
+function makeSvgIcon(paths, viewBox = "0 0 24 24", size = 18) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", viewBox);
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("aria-hidden", "true");
+  for (const def of paths) {
+    const el = document.createElementNS(NS, def.tag || "path");
+    for (const [k, v] of Object.entries(def)) {
+      if (k === "tag") continue;
+      el.setAttribute(k, String(v));
+    }
+    svg.appendChild(el);
+  }
+  return svg;
+}
+
+function makeShareSvg() {
+  return makeSvgIcon([
+    { tag: "circle", cx: "18", cy: "5", r: "2.6", fill: "none", stroke: "currentColor", "stroke-width": "2" },
+    { tag: "circle", cx: "6", cy: "12", r: "2.6", fill: "none", stroke: "currentColor", "stroke-width": "2" },
+    { tag: "circle", cx: "18", cy: "19", r: "2.6", fill: "none", stroke: "currentColor", "stroke-width": "2" },
+    { tag: "path", d: "m8.4 13.4 7.2 4.2M15.6 6.4 8.4 10.6", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round" }
+  ], "0 0 24 24", 15);
+}
+
+function makeWhatsAppSvg() {
+  return makeSvgIcon([
+    {
+      d: "M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2zm5.82 14.01c-.24.68-1.42 1.3-1.95 1.38-.5.07-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.93-4.37-.14-.19-1.18-1.57-1.18-3 0-1.43.75-2.13 1.02-2.42.27-.29.59-.36.79-.36h.57c.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.14.12.31.02.5-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.59.17.29.75 1.24 1.61 2 1.11.99 2.04 1.3 2.33 1.44.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.07.12.07.7-.17 1.38z",
+      fill: "currentColor"
+    }
+  ], "0 0 24 24", 18);
+}
+
+function renderProductCard(prod, _compact = false) {
   const imgNode = safeHref(prod.imageUrl)
-    ? h("img", { src: prod.imageUrl, alt: prod.title, loading: "lazy" })
-    : h("div", { class: "wm-shop-ph-icon" }, prod.category.slice(0, 1).toUpperCase());
+    ? h("img", { src: prod.imageUrl, alt: prod.title, loading: "lazy", decoding: "async" })
+    : h("div", { class: "wm-shop-ph-icon" }, (prod.category || "P").slice(0, 1).toUpperCase());
 
   const ref = activeRefCode();
   const msgText = `Assalam-o-Alaikum ${prod.shopName}, I want to order "${prod.title}" (Rs. ${prod.price}) seen on Wapas Mila.${ref ? ` [Ref: ${ref}]` : ""}`;
   const orderLink = waOrderHref(prod.shopWhatsapp, msgText);
 
-  const copyShare = async () => {
+  const copyShare = async ev => {
+    ev.stopPropagation();
     const shareUrl = `${location.origin}/shops.html?shop=${encodeURIComponent(prod.shopId)}&product=${encodeURIComponent(prod.id)}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`;
     const txt = `${prod.title} — ${fmtPkr(prod.price)}\n${prod.shopName} (${prod.shopCity})\nOrder via Wapas Mila: ${shareUrl}`;
     let ok = false;
@@ -175,23 +212,42 @@ function renderProductCard(prod, compact = false) {
     ? Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)
     : 0;
   const outOfStock = prod.stockStatus === "OUT_OF_STOCK";
+  const shopLocation = [prod.shopName, prod.shopCity].filter(Boolean).join(" · ");
 
-  return h("article", { class: "wm-product-card" },
-    h("div", { class: "wm-product-thumb" }, imgNode),
+  return h("article", { class: `wm-product-card${outOfStock ? " is-out" : ""}` },
+    h("div", { class: "wm-product-thumb" },
+      imgNode,
+      discountPct >= 3 ? h("span", { class: "wm-prod-off-badge", text: `-${discountPct}%` }) : null,
+      outOfStock ? h("span", { class: "wm-prod-stock-badge", text: "Out of stock" }) : null,
+      h("button", {
+        class: "wm-prod-share-fab",
+        type: "button",
+        "aria-label": `Share ${prod.title}`,
+        title: "Share product",
+        onclick: copyShare
+      }, makeShareSvg())
+    ),
     h("div", { class: "wm-product-body" },
-      h("p", { class: "wm-shop-meta-quiet", text: [prod.category, outOfStock ? "Out of stock" : "In stock", discountPct >= 3 ? `${discountPct}% off` : null].filter(Boolean).join(" · ") }),
-      h("h3", { text: prod.title }),
-      !compact ? h("p", { class: "wm-shop-sub", text: `${prod.shopName} · ${prod.shopCity}` }) : null,
-      h("p", { class: "wm-shop-meta-quiet", text: shopDeliveryLabel(prod) }),
+      h("h3", { class: "wm-prod-title", text: prod.title }),
+      shopLocation ? h("p", { class: "wm-prod-shop", text: shopLocation }) : null,
       h("div", { class: "wm-product-price-row" },
         h("strong", { text: fmtPkr(prod.price) }),
         prod.originalPrice > prod.price ? h("span", { class: "wm-price-old", text: fmtPkr(prod.originalPrice) }) : null
       ),
-      prod.resellerBonus > 0 ? h("p", { class: "wm-reseller-note", text: `Reseller margin / bonus: Rs. ${prod.resellerBonus}` }) : null,
-      h("div", { class: "wm-product-actions" },
-        !outOfStock ? h("button", { class: "btn btn-sm wm-btn-buy", type: "button", onclick: () => openCheckout(prod) }, "Buy Now") : h("span", { class: "wm-shop-sub", text: "Unavailable" }),
-        orderLink ? h("a", { class: "btn btn-sm btn-whatsapp", href: orderLink, target: "_blank", rel: "noopener noreferrer" }, "WhatsApp") : null,
-        h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: copyShare }, myResellerCode ? "Share (Ref)" : "Share")
+      h("div", { class: "wm-prod-card-actions" },
+        !outOfStock
+          ? h("button", { class: "btn btn-sm wm-btn-buy", type: "button", onclick: () => openCheckout(prod) }, "Buy Now")
+          : h("span", { class: "wm-prod-unavail", text: "Unavailable" }),
+        orderLink
+          ? h("a", {
+            class: "wm-prod-wa-btn",
+            href: orderLink,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            "aria-label": `Order ${prod.title} on WhatsApp`,
+            title: "Order on WhatsApp"
+          }, makeWhatsAppSvg())
+          : null
       )
     )
   );
@@ -620,7 +676,7 @@ function openCheckout(prod) {
   $("#chkForm").hidden = false;
   $("#chkSuccess").hidden = true;
   $("#chkAuthBanner").hidden = Boolean(currentUser);
-  $("#chkPlaceOrderBtn").disabled = !currentUser;
+  $("#chkPlaceOrderBtn").disabled = false;
   $("#chkPlaceOrderBtn").textContent = currentUser ? "Place Order" : "Login to Place Order";
 
   const thumb = $("#chkProdThumb");
@@ -662,7 +718,8 @@ $("#chkForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (!checkoutProduct) return;
   if (!currentUser) {
-    showChkMsg("Please login or create an account first to place and track your order.");
+    const nextUrl = `shops.html?shop=${encodeURIComponent(checkoutProduct.shopId || "")}&product=${encodeURIComponent(checkoutProduct.id || "")}`;
+    location.href = `login.html?next=${encodeURIComponent(nextUrl)}`;
     return;
   }
   const btn = $("#chkPlaceOrderBtn");
@@ -788,6 +845,26 @@ $("#myOrdersDialog")?.addEventListener("click", e => {
 
 let marketplaceLoaded = false;
 
+function initMarketplaceOnce() {
+  if (marketplaceLoaded) return;
+  marketplaceLoaded = true;
+  loadMarketplace().then(() => {
+    const qs = new URLSearchParams(location.search);
+    const view = qs.get("view");
+    if (view === "products") {
+      document.querySelector('.wm-mkt-tab[data-view="products"]')?.click();
+    }
+    if (qs.get("focus") === "search") {
+      setTimeout(() => $("#mktSearchInput")?.focus(), 100);
+    }
+    const openShopId = qs.get("shop");
+    if (openShopId) openShopModal(openShopId);
+  });
+}
+
+// Load public shops, products, prices, and deals immediately for everyone (no login required to browse).
+initMarketplaceOnce();
+
 onAuthStateChanged(auth, async user => {
   currentUser = user;
   const loginLink = $("#shopsLoginLink");
@@ -796,12 +873,12 @@ onAuthStateChanged(auth, async user => {
   const myOrdersBtn = $("#openMyOrdersBtn");
   const jumpBtn = $("#jumpToProductsBtn");
 
-  if (authGate) authGate.hidden = Boolean(user);
-  if (authContent) authContent.hidden = !user;
+  if (authGate) authGate.hidden = true;
+  if (authContent) authContent.hidden = false;
   if (myOrdersBtn) myOrdersBtn.hidden = !user;
   if (jumpBtn) {
-    jumpBtn.href = user ? "#mktProductsSection" : "signup.html?next=shops.html%3Fview%3Dproducts";
-    jumpBtn.textContent = user ? "Browse All Products" : "Create Free Account →";
+    jumpBtn.href = "#mktProductsSection";
+    jumpBtn.textContent = "Browse All Products";
   }
 
   if (loginLink) {
@@ -809,32 +886,16 @@ onAuthStateChanged(auth, async user => {
       loginLink.textContent = "My Shop";
       loginLink.href = "shop-manager.html";
     } else {
-      loginLink.textContent = "Sign Up";
-      loginLink.href = "signup.html?next=shops.html";
+      loginLink.textContent = "Login";
+      loginLink.href = "login.html?next=shops.html";
     }
   }
   if (checkoutProduct && $("#checkoutDialog")?.open) {
     $("#chkAuthBanner").hidden = Boolean(user);
-    $("#chkPlaceOrderBtn").disabled = !user;
+    $("#chkPlaceOrderBtn").disabled = false;
     $("#chkPlaceOrderBtn").textContent = user ? "Place Order" : "Login to Place Order";
   }
   if (!user) return;
-
-  if (!marketplaceLoaded) {
-    marketplaceLoaded = true;
-    loadMarketplace().then(() => {
-      const qs = new URLSearchParams(location.search);
-      const view = qs.get("view");
-      if (view === "products") {
-        document.querySelector('.wm-mkt-tab[data-view="products"]')?.click();
-      }
-      if (qs.get("focus") === "search") {
-        setTimeout(() => $("#mktSearchInput")?.focus(), 100);
-      }
-      const openShopId = qs.get("shop");
-      if (openShopId) openShopModal(openShopId);
-    });
-  }
 
   try {
     const token = await user.getIdToken();

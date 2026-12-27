@@ -517,6 +517,17 @@ async function verifyMember(request, db) {
   return { member: { uid: decoded.uid, email: decoded.email || "", profile }, decoded };
 }
 
+async function optionalMemberUid(request, db) {
+  try {
+    const token = getBearer(request);
+    if (!token) return "";
+    const decoded = await db.verifyIdToken(token, { checkRevoked: false });
+    return decoded?.uid || "";
+  } catch {
+    return "";
+  }
+}
+
 // Any signed-in user who has a profile, whatever its status. Used only for the pending-approval
 // page and review requests; it grants NO access to member features (those use verifyMember).
 async function verifyAccount(request, db) {
@@ -1342,12 +1353,13 @@ register("POST", "/api/posts/:id/photos/:index", "member", async ({ params, body
   }
 });
 
-register("GET", "/api/public/posts/:id", "member", async ({ params, member, db }) => {
+register("GET", "/api/public/posts/:id", "public", async ({ params, request, db }) => {
   try {
     if (!POST_ID.test(params.id)) return apiError("Post not found.", 404);
     const data = await readDocument(db, `lost_found_posts/${params.id}`);
     if (!data || !isPublicPost(data)) return apiError("Post not found.", 404);
-    const post = publicPost(params.id, data, member?.uid || "");
+    const viewerUid = await optionalMemberUid(request, db);
+    const post = publicPost(params.id, data, viewerUid);
     post.photos = [];
     if (post.photoCount > 0) {
       const indexSet = new Set();
@@ -1376,17 +1388,19 @@ register("GET", "/api/public/posts/:id", "member", async ({ params, member, db }
   }
 });
 
-register("GET", "/api/public/posts", "member", async ({ member, db }) => {
+register("GET", "/api/public/posts", "public", async ({ request, db }) => {
   try {
-    const documents = await db.queryCollection("lost_found_posts", {
-      filters: [
-        fieldFilter("status", "APPROVED"),
-        fieldFilter("expiryDate", FirestoreTimestamp.now(), "GREATER_THAN")
-      ],
-      orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
-      limit: 100
-    });
-    const viewerUid = member?.uid || "";
+    const [viewerUid, documents] = await Promise.all([
+      optionalMemberUid(request, db),
+      db.queryCollection("lost_found_posts", {
+        filters: [
+          fieldFilter("status", "APPROVED"),
+          fieldFilter("expiryDate", FirestoreTimestamp.now(), "GREATER_THAN")
+        ],
+        orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
+        limit: 100
+      })
+    ]);
     return json({
       ok: true,
       posts: documents

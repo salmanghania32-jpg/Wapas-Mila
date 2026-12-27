@@ -566,7 +566,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 145);
+  assert.equal(apiRouteInventory.length, 147);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -1452,16 +1452,15 @@ test("inline post photos upload to Firestore, serve without Storage, and reject 
   assert.equal(uploadBody.ok, true);
   assert.equal(uploadBody.storage, "firestore");
 
-  // Public post detail (member-gated) returns photo URL even though Storage throws
+  // Public post detail works without login and returns photo URL even though Storage throws
   const detailRes = await handleRequest(
-    new Request("https://worker.test/api/public/posts/post-inline-1", {
-      headers: { authorization: "Bearer owner-token" }
-    }),
+    new Request("https://worker.test/api/public/posts/post-inline-1"),
     env,
     { adapter, rateLimit: false }
   );
   assert.equal(detailRes.status, 200);
   const postDetail = await detailRes.json();
+  assert.equal(postDetail.post.isOwner, false);
   assert.deepEqual(postDetail.post.photos, ["/api/public/posts/post-inline-1/photos/0"]);
 
   // Public photo endpoint serves the JPEG directly from Firestore with nosniff
@@ -1658,4 +1657,43 @@ test("Worker supports Shop creation, Reseller join/approval unique referral link
   const partnerApproveBody = await partnerApproveRes.json();
   assert.equal(partnerApproveBody.ok, true);
   assert.equal(partnerApproveBody.status, "APPROVED");
+
+  // Bell notifications endpoint returns Reseller + Partner approval alerts to new-user-1
+  const bellRes = await handleRequest(
+    new Request("https://worker.test/api/my/notifications", {
+      headers: { authorization: "Bearer new-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(bellRes.status, 200);
+  const bellBody = await bellRes.json();
+  assert.equal(bellBody.ok, true);
+  assert.ok(bellBody.unreadCount >= 2);
+  assert.ok(bellBody.notifications.some(n => n.type === "RESELLER_STATUS"));
+  assert.ok(bellBody.notifications.some(n => n.type === "PARTNER_STATUS"));
+
+  // Anonymous call to bell API must be rejected
+  const anonBell = await handleRequest(new Request("https://worker.test/api/my/notifications"), env, { adapter, rateLimit: false });
+  assert.equal(anonBell.status, 401);
+
+  // Mark all read clears unread count
+  const readAllRes = await handleRequest(
+    new Request("https://worker.test/api/my/notifications/read-all", {
+      method: "POST",
+      headers: { authorization: "Bearer new-token", "content-type": "application/json" },
+      body: JSON.stringify({})
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(readAllRes.status, 200);
+  const bellAfter = await (await handleRequest(
+    new Request("https://worker.test/api/my/notifications", {
+      headers: { authorization: "Bearer new-token" }
+    }),
+    env,
+    { adapter, rateLimit: false }
+  )).json();
+  assert.equal(bellAfter.unreadCount, 0);
 });

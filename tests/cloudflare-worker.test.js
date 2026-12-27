@@ -31,8 +31,8 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.equal(body.ok, true);
   assert.equal(body.runtime, "cloudflare-workers");
   assert.equal(body.provinces, 7);
-  assert.equal(body.migratedRoutes.length, 146);
-  assert.equal(apiRouteInventory.length, 145);
+  assert.equal(body.migratedRoutes.length, 148);
+  assert.equal(apiRouteInventory.length, 147);
   assert.ok(body.migratedRoutes.includes("POST /api/posts/:id/photos/:index"));
   assert.ok(body.migratedRoutes.includes("DELETE /api/admin/posts/:id"));
   assert.ok(body.migratedRoutes.includes("GET /api/admin/settings"));
@@ -67,6 +67,8 @@ test("Worker app exposes health and the complete server API route inventory", as
   assert.ok(body.migratedRoutes.includes("GET /api/public/earn-highlights"));
   assert.ok(body.migratedRoutes.includes("POST /api/payments/verify-and-submit"));
   assert.ok(body.migratedRoutes.includes("GET /api/admin/payment-requests"));
+  assert.ok(body.migratedRoutes.includes("GET /api/my/notifications"));
+  assert.ok(body.migratedRoutes.includes("POST /api/my/notifications/read-all"));
 });
 
 test("Worker app returns JSON 404 for unknown API routes", async () => {

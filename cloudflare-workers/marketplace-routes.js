@@ -1078,6 +1078,71 @@ export function registerMarketplaceRoutes(helpers) {
     }
   });
 
+  // ---------- Shared User Notifications Bell API (Shops, Resellers, Partners & Members) ----------
+
+  register("GET", "/api/my/notifications", "auth", async ({ authUser, db }) => {
+    try {
+      const rows = await db.queryCollection("notifications", {
+        filters: [fieldFilter("uid", authUser.uid)],
+        limit: 40
+      });
+      const notifications = rows
+        .map(d => {
+          const data = d.fields || {};
+          return {
+            id: uidFromDocument(d),
+            type: String(data.type || "UPDATE"),
+            title: String(data.title || "Update").slice(0, 140),
+            message: String(data.message || "").slice(0, 420),
+            read: Boolean(data.read),
+            createdAt: tsMs(data.createdAt),
+            readAt: tsMs(data.readAt)
+          };
+        })
+        .sort((a, b) => b.createdAt - a.createdAt);
+      const unreadCount = notifications.filter(n => !n.read).length;
+      return json({ ok: true, notifications, unreadCount }, 200, { "Cache-Control": "no-store" });
+    } catch (e) {
+      cleanError(e, "My notifications");
+      return apiError("Could not load notifications.");
+    }
+  });
+
+  register("POST", "/api/my/notifications/read-all", "auth", async ({ authUser, body, db }) => {
+    try {
+      const uid = authUser.uid;
+      const requestedIds = Array.isArray(body?.ids)
+        ? body.ids.map(v => String(v || "").trim()).filter(v => POST_ID.test(v)).slice(0, 40)
+        : null;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      let updated = 0;
+
+      if (requestedIds && requestedIds.length) {
+        await Promise.all(requestedIds.map(async id => {
+          const data = await readDocument(db, `notifications/${id}`);
+          if (!data || data.uid !== uid || data.read) return;
+          await db.updateDocument(`notifications/${id}`, { read: true, readAt: nowTs });
+          updated++;
+        }));
+      } else {
+        const rows = await db.queryCollection("notifications", {
+          filters: [fieldFilter("uid", uid)],
+          limit: 40
+        });
+        const unreadRows = rows.filter(d => !d.fields?.read);
+        await Promise.all(unreadRows.map(d =>
+          db.updateDocument(`notifications/${uidFromDocument(d)}`, { read: true, readAt: nowTs })
+        ));
+        updated = unreadRows.length;
+      }
+
+      return json({ ok: true, updated });
+    } catch (e) {
+      cleanError(e, "Mark all notifications read");
+      return apiError("Could not mark notifications as read.");
+    }
+  });
+
   // ---------- Member: Shops & Products CRUD ----------
 
   register("GET", "/api/my/shops", "auth", async ({ authUser, db }) => {
@@ -2455,14 +2520,32 @@ export function registerMarketplaceRoutes(helpers) {
           description: `Pro Shop referral bonus (${shopData.name})`
         });
       }
-      if ((action === "approve" || action === "reject") && shopData.ownerUid) {
+      if ((action === "approve" || action === "reject" || action === "pro" || action === "feature") && shopData.ownerUid) {
+        const notifMap = {
+          approve: {
+            type: "SHOP_APPROVED",
+            title: `Shop Approved: ${shopData.name}`,
+            message: "Your shop is now live on Wapas Mila Local Shops! Share it on WhatsApp and add more products anytime."
+          },
+          pro: {
+            type: "SHOP_PRO",
+            title: `Pro Shop Active: ${shopData.name}`,
+            message: "Your store has been upgraded to PRO with priority trust badge and featured reach!"
+          },
+          feature: {
+            type: "SHOP_FEATURED",
+            title: `Shop Featured: ${shopData.name}`,
+            message: "Awesome news! Your shop is now featured for buyers across Wapas Mila Bazaar."
+          },
+          reject: {
+            type: "SHOP_STATUS",
+            title: `Shop Rejected: ${shopData.name}`,
+            message: `Your shop could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`
+          }
+        };
         await addNotification(db, {
           uid: shopData.ownerUid,
-          type: "SHOP_STATUS",
-          title: action === "approve" ? `Shop Approved: ${shopData.name}` : `Shop Rejected: ${shopData.name}`,
-          message: action === "approve"
-            ? "Your shop is now live on Wapas Mila Local Shops! Share it on WhatsApp and add more products anytime."
-            : `Your shop could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`
+          ...notifMap[action]
         });
       }
       await writeLog(db, admin, `SHOP_${action.toUpperCase()}`, "shop", shopId, shopData.name || "");

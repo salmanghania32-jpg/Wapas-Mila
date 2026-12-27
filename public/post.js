@@ -63,8 +63,12 @@ function renderStatusBadge(statusRaw) {
 }
 
 async function startChatForPost(targetPostId, triggerBtn = null) {
+  if (!currentUser) {
+    location.href = "login.html?next=" + encodeURIComponent("post.html?id=" + encodeURIComponent(targetPostId));
+    return;
+  }
   if (!canAccess(currentUser, profile)) {
-    return notice("Sign in with an approved account to start a chat.", "warn");
+    return notice("Your account needs email verification and approval to start a chat.", "warn");
   }
   const prevLabel = triggerBtn?.textContent || "";
   if (triggerBtn) {
@@ -92,6 +96,10 @@ async function loadMatches(post) {
     sec.hidden = false;
     sub.textContent = "Automatic matches appear here once this post is approved and live.";
     list.replaceChildren();
+    return;
+  }
+  if (!post?.isOwner || !canAccess(currentUser, profile)) {
+    sec.hidden = true;
     return;
   }
   sec.hidden = false;
@@ -271,7 +279,7 @@ async function loadPost() {
           : post.postType === "STOLEN"
             ? "Report Sighting"
             : "Message Owner";
-        startChatBtn.hidden = !approved || statusUpper !== "APPROVED";
+        startChatBtn.hidden = statusUpper !== "APPROVED";
       }
       if (reportBtn) reportBtn.hidden = !approved || statusUpper !== "APPROVED";
     }
@@ -284,21 +292,27 @@ async function loadPost() {
 
 onAuthStateChanged(auth, async user => {
   currentUser = user;
+  const backLink = $("#postBackLink");
   if (!user) {
-    location.href = "login.html?next=" + encodeURIComponent("post.html" + location.search + location.hash);
+    profile = null;
+    if (backLink) {
+      backLink.href = "lost-found.html";
+      backLink.textContent = "← Back to Lost & Found";
+    }
+    loadPost();
     return;
   }
   try {
     profile = await getProfile(user.uid);
   } catch {
     profile = null;
-    notice("Could not verify your account. Refresh and try again.", "error");
-    return;
   }
-  if (!profile) { location.href = "signup.html?complete=1"; return; }
-  if (profile.status === "PENDING" || profile.status === "BLOCKED") { location.replace("pending.html"); return; }
-  if (!canAccess(user, profile)) { location.href = "profile.html"; return; }
-  initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
+  if (canAccess(user, profile)) {
+    initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
+  } else if (backLink) {
+    backLink.href = "lost-found.html";
+    backLink.textContent = "← Back to Lost & Found";
+  }
   loadPost();
 });
 

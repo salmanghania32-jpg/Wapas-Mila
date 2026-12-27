@@ -260,26 +260,26 @@ function syncHomeHubLauncher(user, profile, isAdm) {
   const note = $("#heroHubNote");
   const isUnlocked = Boolean(user && (isAdm || (profile && profile.status === "APPROVED" && user.emailVerified)));
   if (launcher) {
-    launcher.classList.toggle("is-unlocked", isUnlocked);
-    launcher.classList.toggle("is-locked", !isUnlocked);
+    launcher.classList.add("is-unlocked");
+    launcher.classList.remove("is-locked");
     launcher.querySelectorAll(".wm-hub-cta").forEach(cta => {
-      const nextText = isUnlocked ? cta.dataset.ctaOpen : cta.dataset.ctaLocked;
+      const nextText = isUnlocked ? cta.dataset.ctaOpen : (cta.dataset.ctaLocked || cta.dataset.ctaOpen);
       if (nextText) cta.textContent = nextText;
     });
   }
   if (note) {
     if (!user) {
-      note.textContent = "Tap any card above to Login, Create Account, and unlock all features.";
+      note.textContent = "Browse items, shops & prices freely — sign in only to post, chat, order, or open your shop.";
     } else if (isUnlocked) {
       note.textContent = "Unlocked — tap any card above to open its portal menu.";
     } else if (!profile) {
-      note.textContent = "Complete your profile details to unlock all portals.";
+      note.textContent = "Browse freely — complete your profile when you want to post, chat, or open a shop.";
     } else if (profile.status === "APPROVED" && !user.emailVerified) {
-      note.textContent = "Verify your email address to unlock all portals.";
+      note.textContent = "Browse freely — verify your email to post, chat, order, or open a shop.";
     } else if (profile.status === "PENDING") {
-      note.textContent = "Your account is pending Admin approval. Tap any card to check status.";
+      note.textContent = "Browse freely while your account awaits approval for posting and shops.";
     } else {
-      note.textContent = "Tap any card above to review your account status.";
+      note.textContent = "Tap any card above to browse or check your account status.";
     }
   }
   if (isUnlocked) {
@@ -678,14 +678,12 @@ function renderShowcaseCards(container, items, { emptyText, isReturn = false, de
       const link = document.createElement("a");
       link.className = "showcase-link";
       link.href = isReturn ? "heroes.html" : `lost-found.html?category=${encodeURIComponent(item.category || "")}`;
-      link.dataset.requiresAuth = "1";
       link.textContent = isReturn ? "Explore Hero Wall →" : "Try in Lost & Found Board →";
       card.appendChild(link);
     } else if (!isReturn && item.id) {
       const link = document.createElement("a");
       link.className = "showcase-link";
       link.href = `post.html?id=${encodeURIComponent(item.id)}`;
-      link.dataset.requiresAuth = "1";
       link.textContent = "View item details →";
       card.appendChild(link);
     }
@@ -1010,38 +1008,11 @@ async function initHome() {
   });
 
   document.querySelectorAll("[data-hub-open]").forEach(btn => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       const key = btn.dataset.hubOpen;
       const hub = HUB_MAP[key];
       if (!hub) return;
       const targetDialog = document.getElementById(hub.dialogId);
-      const user = currentAuthUser ?? (initialAuthResolved ? null : await A.withTimeout(authReady, 2500, null));
-      if (!user) {
-        openAuthGateForHub(hub);
-        return;
-      }
-      let profile = currentAuthProfile;
-      if (!profile) {
-        const res = await fetchProfileSafe(user.uid);
-        if (res.error && !currentIsAdmin) {
-          notice($("#msg"), A.friendlyError(res.error), "error");
-          return;
-        }
-        profile = res.profile;
-      }
-      const isAdm = currentIsAdmin || await isAdminAccount(user, profile);
-      if (isAdm || (profile && profile.status === "APPROVED" && user.emailVerified)) {
-        syncHomeHubLauncher(user, profile, isAdm);
-        openModalDialog(targetDialog);
-        return;
-      }
-      if (!profile) { location.href = "signup.html?complete=1"; return; }
-      if (profile.status === "PENDING") { location.href = "pending.html"; return; }
-      if (profile.status === "REJECTED" || profile.status === "BLOCKED") {
-        notice($("#msg"), profile.rejectionReason ? `${A.STATUS_MESSAGES[profile.status]} (${profile.rejectionReason})` : A.STATUS_MESSAGES[profile.status], "error");
-        return;
-      }
-      if (!user.emailVerified) { location.href = "profile.html"; return; }
       openModalDialog(targetDialog);
     });
   });
@@ -1194,7 +1165,6 @@ async function initHome() {
         const a = document.createElement("a");
         a.className = "loc-dir-item";
         a.href = `lost-found.html?city=${encodeURIComponent(loc.name || "")}`;
-        a.setAttribute("data-requires-auth", "1");
 
         const info = document.createElement("div");
         info.className = "loc-dir-item-info";
@@ -1280,7 +1250,6 @@ async function initHome() {
       const link = document.createElement("a");
       link.className = "open-for-link";
       link.href = `lost-found.html?city=${encodeURIComponent(c.name || "")}`;
-      link.setAttribute("data-requires-auth", "1");
       link.textContent = label;
       box.appendChild(link);
 
@@ -1288,7 +1257,6 @@ async function initHome() {
         const browse = document.createElement("a");
         browse.className = "open-for-dir-btn";
         browse.href = `lost-found.html?city=${encodeURIComponent(c.name || "")}`;
-        browse.setAttribute("data-requires-auth", "1");
         browse.append("Browse Posts", makeArrowSvg());
         actionsBox.appendChild(browse);
         actionsBox.hidden = false;
@@ -1344,7 +1312,6 @@ async function initHome() {
         const a = document.createElement("a");
         a.className = "open-for-link";
         a.href = `lost-found.html?city=${encodeURIComponent(loc.name || "")}`;
-        a.setAttribute("data-requires-auth", "1");
         a.textContent = loc.kind && loc.kind !== "City" ? `${loc.name} (${loc.kind})` : loc.name;
         box.appendChild(a);
       });
@@ -1362,7 +1329,6 @@ async function initHome() {
           const a = document.createElement("a");
           a.className = "open-for-link";
           a.href = `lost-found.html?city=${encodeURIComponent(loc.name || "")}`;
-          a.setAttribute("data-requires-auth", "1");
           a.textContent = loc.kind && loc.kind !== "City" ? `${loc.name} (${loc.kind})` : loc.name;
           box.appendChild(a);
         } else {
@@ -1500,6 +1466,61 @@ async function initHome() {
     hideMedia: true
   });
 
+  // Wire mobile header location pill cleanly to locations directory dialog
+  const locPill = $("#homeLocPill");
+  if (locPill) {
+    locPill.addEventListener("click", () => {
+      if (dirDialog) {
+        if (typeof renderDirectoryBody === "function") renderDirectoryBody();
+        openModalDialog(dirDialog);
+      } else {
+        location.href = "lost-found.html";
+      }
+    });
+    const firstCity = displayCities[0];
+    const cityLabel = currentAuthProfile?.cityName || firstCity?.name || "";
+    const provLabel = currentAuthProfile?.province || firstCity?.province || "";
+    if (cityLabel && $("#homeLocCity")) {
+      $("#homeLocCity").textContent = cityLabel;
+      if ($("#homeLocSub")) $("#homeLocSub").textContent = provLabel || "Pakistan";
+      if ($("#homeBannerSub")) $("#homeBannerSub").textContent = `${cityLabel} ka apna bharosa wala bazaar`;
+    }
+  }
+
+  // Populate compact Hero Wall strip from real verified returns only (no demo people)
+  const hwList = $("#homeHeroWallList");
+  const realStories = Array.isArray(showcase?.returnStories)
+    ? showcase.returnStories.filter(s => s && !s.isDemo).slice(0, 3)
+    : [];
+  if (hwList && realStories.length) {
+    const ns = "http://www.w3.org/2000/svg";
+    hwList.replaceChildren(...realStories.map(story => {
+      const item = document.createElement("a");
+      item.className = "wm-mh-hw-item";
+      item.href = "heroes.html";
+      const avatar = document.createElement("span");
+      avatar.className = "wm-mh-hw-avatar";
+      const nameText = String(story.helperName || story.cityName || "WM").trim();
+      const initials = nameText.split(/\s+/).map(p => p.charAt(0)).join("").slice(0, 2).toUpperCase() || "WM";
+      avatar.textContent = initials;
+      const crown = document.createElementNS(ns, "svg");
+      crown.setAttribute("viewBox", "0 0 24 24");
+      crown.setAttribute("fill", "currentColor");
+      crown.setAttribute("class", "wm-mh-hw-crown");
+      crown.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", "m3 7 4.5 4L12 5l4.5 6L21 7l-1.5 11h-15Z");
+      crown.appendChild(path);
+      avatar.appendChild(crown);
+      const name = document.createElement("strong");
+      name.textContent = story.helperName || story.cityName || "Verified Hero";
+      const sub = document.createElement("small");
+      sub.textContent = story.category ? `${story.category} wapas ki` : "Item wapas kiya";
+      item.append(avatar, name, sub);
+      return item;
+    }));
+  }
+
   $("#googleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#googleBtn")));
   $("#heroGoogleBtn")?.addEventListener("click", () => googleLogin($("#msg"), $("#heroGoogleBtn")));
   $("#mobileGoogleBtn")?.addEventListener("click", () => googleLogin($("#mobilePortalMsg") || $("#msg"), $("#mobileGoogleBtn")));
@@ -1546,63 +1567,129 @@ async function initHome() {
     const band = $("#homeDealsBand");
     const grid = $("#homeDealsGrid");
     if (!band || !grid) return;
-    try {
-      const res = await A.withTimeout(fetch("/api/public/deals"), 4500, "");
-      if (!res || !res.ok) return;
-      const data = await res.json();
-      const deals = Array.isArray(data.deals) ? data.deals.slice(0, 4) : [];
-      if (!deals.length) {
-        band.hidden = false;
-        return;
+
+    const makeCard = ({ href, title, imageUrl, price, originalPrice, discountPct }) => {
+      const card = document.createElement("a");
+      card.className = "wm-hd-card";
+      card.href = href;
+
+      const media = document.createElement("div");
+      media.className = "wm-hd-media";
+      if (discountPct >= 3) {
+        const badge = document.createElement("span");
+        badge.className = "wm-hd-off";
+        badge.textContent = `-${Math.round(discountPct)}%`;
+        media.appendChild(badge);
       }
-      const fmtLeft = ms => {
-        const totalMin = Math.floor(Math.max(0, Number(ms) || 0) / 60000);
-        const days = Math.floor(totalMin / 1440);
-        const hrs = Math.floor((totalMin % 1440) / 60);
-        const mins = totalMin % 60;
-        if (days > 0) return `${days}d ${hrs}h left`;
-        if (hrs > 0) return `${hrs}h ${mins}m left`;
-        return `${Math.max(1, mins)}m left`;
-      };
-      grid.replaceChildren(...deals.map(deal => {
-        const card = document.createElement("a");
-        card.className = "wm-deal-card wm-deal-card-textonly";
-        card.href = `shops.html?shop=${encodeURIComponent(deal.shopId || "")}#mktDealsSection`;
-        card.setAttribute("data-requires-auth", "1");
-        const body = document.createElement("div");
-        body.className = "wm-deal-body";
-        const meta = document.createElement("div");
-        meta.className = "wm-deal-meta";
-        const plan = document.createElement("span");
-        plan.className = "wm-deal-plan";
-        plan.textContent = deal.planId === "DEAL_7D" ? "7-Day Sale" : "Today’s Deal";
-        const timer = document.createElement("span");
-        timer.className = "wm-deal-timer";
-        timer.textContent = fmtLeft(deal.remainingMs);
-        meta.append(plan, timer);
-        const title = document.createElement("h3");
-        title.textContent = deal.productTitle || deal.headline || "Special Deal";
-        const shop = document.createElement("p");
-        shop.className = "wm-shop-sub";
-        shop.textContent = [deal.shopName, deal.shopCity].filter(Boolean).join(" · ");
-        const priceRow = document.createElement("div");
-        priceRow.className = "wm-deal-price-row";
-        const now = document.createElement("strong");
-        now.textContent = `Rs. ${Math.round(Number(deal.dealPrice) || 0).toLocaleString()}`;
+      if (imageUrl) {
+        const img = document.createElement("img");
+        img.src = imageUrl;
+        img.alt = title;
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.addEventListener("error", () => {
+          img.remove();
+          media.classList.add("is-empty");
+        }, { once: true });
+        media.appendChild(img);
+      } else {
+        media.classList.add("is-empty");
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.8");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("aria-hidden", "true");
+        const p1 = document.createElementNS(ns, "path");
+        p1.setAttribute("d", "M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z");
+        const p2 = document.createElementNS(ns, "path");
+        p2.setAttribute("d", "M3 6h18");
+        const p3 = document.createElementNS(ns, "path");
+        p3.setAttribute("d", "M16 10a4 4 0 0 1-8 0");
+        svg.append(p1, p2, p3);
+        media.appendChild(svg);
+      }
+
+      const body = document.createElement("div");
+      body.className = "wm-hd-body";
+      const h3 = document.createElement("h3");
+      h3.className = "wm-hd-title";
+      h3.textContent = title;
+
+      const foot = document.createElement("div");
+      foot.className = "wm-hd-foot";
+      const prices = document.createElement("div");
+      prices.className = "wm-hd-prices";
+      const now = document.createElement("strong");
+      now.textContent = `Rs ${Math.round(price).toLocaleString()}`;
+      prices.appendChild(now);
+      if (originalPrice > price) {
         const old = document.createElement("span");
-        old.className = "wm-price-old";
-        old.textContent = `Rs. ${Math.round(Number(deal.originalPrice) || 0).toLocaleString()}`;
-        const off = document.createElement("span");
-        off.className = "wm-deal-off";
-        off.textContent = `${Number(deal.discountPct) || 0}% OFF`;
-        priceRow.append(now, old, off);
-        const buyBtn = document.createElement("span");
-        buyBtn.className = "wm-deal-buy-btn";
-        buyBtn.textContent = "Buy Now →";
-        body.append(meta, title, shop, priceRow, buyBtn);
-        card.append(body);
-        return card;
-      }));
+        old.className = "wm-hd-old";
+        old.textContent = `Rs ${Math.round(originalPrice).toLocaleString()}`;
+        prices.appendChild(old);
+      }
+
+      const addBtn = document.createElement("span");
+      addBtn.className = "wm-hd-add";
+      addBtn.setAttribute("aria-hidden", "true");
+      addBtn.textContent = "+";
+
+      foot.append(prices, addBtn);
+      body.append(h3, foot);
+      card.append(media, body);
+      return card;
+    };
+
+    try {
+      const dealsRes = await A.withTimeout(fetch("/api/public/deals"), 4500, "").catch(() => null);
+      let cards = [];
+      if (dealsRes && dealsRes.ok) {
+        const data = await dealsRes.json().catch(() => ({}));
+        const deals = Array.isArray(data.deals) ? data.deals.slice(0, 4) : [];
+        cards = deals.map(deal => {
+          const price = Number(deal.dealPrice) || 0;
+          const orig = Number(deal.originalPrice) || 0;
+          const off = Number(deal.discountPct) || (orig > price && orig > 0 ? Math.round(((orig - price) / orig) * 100) : 0);
+          return makeCard({
+            href: `shops.html?shop=${encodeURIComponent(deal.shopId || "")}#mktDealsSection`,
+            title: deal.productTitle || deal.headline || "Special Deal",
+            imageUrl: String(deal.imageUrl || deal.productImageUrl || ""),
+            price,
+            originalPrice: orig,
+            discountPct: off
+          });
+        });
+      }
+
+      // If fewer than 4 active flash deals, top up or display real live Bazaar products (zero demo data)
+      if (!cards.length) {
+        const prodRes = await A.withTimeout(fetch("/api/public/products?limit=4"), 4500, "").catch(() => null);
+        if (prodRes && prodRes.ok) {
+          const pData = await prodRes.json().catch(() => ({}));
+          const prods = Array.isArray(pData.products) ? pData.products.slice(0, 4) : [];
+          cards = prods.map(prod => {
+            const price = Number(prod.price) || 0;
+            const orig = Number(prod.originalPrice) || 0;
+            const off = orig > price && orig > 0 ? Math.round(((orig - price) / orig) * 100) : 0;
+            return makeCard({
+              href: `shops.html?view=products&shop=${encodeURIComponent(prod.shopId || "")}`,
+              title: prod.title || prod.name || "Product",
+              imageUrl: String(prod.imageUrl || prod.photoUrl || ""),
+              price,
+              originalPrice: orig,
+              discountPct: off
+            });
+          });
+        }
+      }
+
+      if (cards.length) {
+        grid.replaceChildren(...cards);
+      }
       band.hidden = false;
     } catch { band.hidden = false; }
   })();
@@ -2782,65 +2869,3 @@ document.addEventListener("click", async event => {
 
 ({ home: initHome, contact: initContact, signup: initSignup, login: initLogin, profile: initProfile })[page]?.();
 
-// Auto-open the Create Account / Log In box on mobile app launch (once per session, logged-out only).
-(() => {
-  if (page !== "home") return;
-  const isMobile = window.matchMedia?.("(max-width: 860px)")?.matches;
-  const isCrawler = /Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(navigator.userAgent || "");
-  if (!isMobile || isCrawler) return;
-  const SEEN_KEY = "wm_mobile_auth_prompt_seen";
-  try { if (sessionStorage.getItem(SEEN_KEY) === "1") return; } catch { /* ignore */ }
-
-  const showGateIfGuest = async () => {
-    const user = currentAuthUser ?? await A.withTimeout(authReady, 3000, null);
-    if (user) return;
-    const gate = $("#authGateDialog");
-    if (!gate || gate.open) return;
-    try { sessionStorage.setItem(SEEN_KEY, "1"); } catch { /* ignore */ }
-    const kickerEl = gate.querySelector(".wm-hub-kicker");
-    const titleEl = $("#authGateTitle");
-    const subEl = $("#authGateSub");
-    const msgEl = $("#authGateMsg");
-    const loginLink = $("#authGateLoginLink");
-    const signupLink = $("#authGateSignupLink");
-    if (kickerEl) kickerEl.textContent = "Welcome to Wapas Mila";
-    if (titleEl) titleEl.textContent = "Create your free account";
-    if (subEl) subEl.textContent = "Use one free account for Lost & Found, Bazaar shopping, and your Rs. 0 commission online shop.";
-    if (msgEl) { msgEl.hidden = true; msgEl.textContent = ""; }
-    if (signupLink) signupLink.href = "signup.html";
-    if (loginLink) loginLink.href = "login.html";
-    if (typeof gate.showModal === "function") {
-      gate.showModal();
-    } else {
-      gate.setAttribute("open", "");
-    }
-  };
-
-  const scheduleAfterCurtain = () => {
-    const curtain = document.getElementById("wmIntroCurtain");
-    if (curtain && !curtain.hidden && !curtain.classList.contains("is-leaving")) {
-      let fired = false;
-      const fire = () => {
-        if (fired) return;
-        fired = true;
-        obs.disconnect();
-        window.setTimeout(showGateIfGuest, 260);
-      };
-      const obs = new MutationObserver(() => {
-        if (curtain.hidden || curtain.classList.contains("is-leaving")) fire();
-      });
-      obs.observe(curtain, { attributes: true, attributeFilter: ["hidden", "class"] });
-      window.setTimeout(() => {
-        if (curtain.hidden || curtain.classList.contains("is-leaving")) fire();
-      }, 5200);
-      return;
-    }
-    window.setTimeout(showGateIfGuest, 380);
-  };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", scheduleAfterCurtain, { once: true });
-  } else {
-    scheduleAfterCurtain();
-  }
-})();

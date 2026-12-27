@@ -9,19 +9,6 @@ const $ = s => document.querySelector(s);
 const nav = $("#navLinks");
 
 onAuthStateChanged(auth, async user => {
-  if (!user) {
-    location.href = "login.html?next=" + encodeURIComponent("heroes.html");
-    return;
-  }
-  const profile = await getProfile(user.uid).catch(() => null);
-  if (profile?.status === "PENDING") {
-    location.href = "pending.html";
-    return;
-  }
-  if (!canAccess(user, profile)) {
-    location.href = "profile.html";
-    return;
-  }
   const makeNavLink = (href, label, current = false) => {
     const a = document.createElement("a");
     a.href = href;
@@ -29,6 +16,25 @@ onAuthStateChanged(auth, async user => {
     if (current) a.setAttribute("aria-current", "page");
     return a;
   };
+  if (!user) {
+    const loginLink = makeNavLink("login.html?next=" + encodeURIComponent("heroes.html"), "Log In");
+    loginLink.className = "btn btn-ghost btn-sm";
+    const signupLink = makeNavLink("signup.html?next=" + encodeURIComponent("heroes.html"), "Sign Up Free →");
+    signupLink.className = "btn btn-primary btn-sm";
+    nav.replaceChildren(
+      makeNavLink("index.html", "Home"),
+      makeNavLink("about.html", "About"),
+      makeNavLink("lost-found.html", "Lost & Found"),
+      makeNavLink("heroes.html", "Heroes", true),
+      makeNavLink("community.html", "Community"),
+      loginLink,
+      signupLink
+    );
+    loadHeroes();
+    return;
+  }
+  const profile = await getProfile(user.uid).catch(() => null);
+  const allowed = canAccess(user, profile);
   const outBtn = document.createElement("button");
   outBtn.className = "btn btn-outline btn-sm";
   outBtn.id = "logoutBtn";
@@ -38,15 +44,16 @@ onAuthStateChanged(auth, async user => {
     await logout();
     location.href = "index.html";
   });
-  nav.replaceChildren(
+  const items = [
     makeNavLink("index.html", "Home"),
     makeNavLink("about.html", "About"),
     makeNavLink("lost-found.html", "Lost & Found"),
     makeNavLink("heroes.html", "Heroes", true),
-    makeNavLink("community.html", "Community"),
-    makeNavLink("workspace.html", "User Workspace"),
-    outBtn
-  );
+    makeNavLink("community.html", "Community")
+  ];
+  if (allowed) items.push(makeNavLink("workspace.html", "User Workspace"));
+  items.push(outBtn);
+  nav.replaceChildren(...items);
   loadHeroes();
 });
 

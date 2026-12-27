@@ -1078,6 +1078,17 @@ async function requireApproved(req, res, next) {
   }
 }
 
+async function optionalMemberUid(req) {
+  try {
+    const token = bearer(req);
+    if (!token) return "";
+    const decoded = await adminAuth.verifyIdToken(token, false);
+    return decoded?.uid || "";
+  } catch {
+    return "";
+  }
+}
+
 const POST_TYPES = ["LOST", "FOUND", "STOLEN"];
 const CATEGORIES = [
   "Mobile", "Wallet", "ID Card", "Keys", "Bag", "Laptop", "Watch", "Jewellery",
@@ -1691,12 +1702,13 @@ app.post("/api/posts/:id/photos/:index", requireApproved, async (req, res) => {
   }
 });
 
-app.get("/api/public/posts/:id", requireApproved, async (req, res) => {
+app.get("/api/public/posts/:id", async (req, res) => {
   try {
     if (!postIdPattern.test(req.params.id)) return res.status(404).json({ error: "Post not found." });
     const snap = await adminDb.doc("lost_found_posts/" + req.params.id).get();
     if (!snap.exists || !(await isPublicPost(snap.id, snap.data()))) return res.status(404).json({ error: "Post not found." });
-    const post = publicPost(snap.id, snap.data(), req.member.uid);
+    const viewerUid = await optionalMemberUid(req);
+    const post = publicPost(snap.id, snap.data(), viewerUid);
     post.photos = [];
     if (post.photoCount > 0) {
       const indexSet = new Set();
@@ -1726,8 +1738,9 @@ app.get("/api/public/posts/:id", requireApproved, async (req, res) => {
   }
 });
 
-app.get("/api/public/posts", requireApproved, async (req, res) => {
+app.get("/api/public/posts", async (req, res) => {
   try {
+    const viewerUid = await optionalMemberUid(req);
     const snapshot = await adminDb.collection("lost_found_posts")
       .where("status", "==", "APPROVED")
       .where("expiryDate", ">", Timestamp.now())
@@ -1737,7 +1750,7 @@ app.get("/api/public/posts", requireApproved, async (req, res) => {
       .get();
     const visibleDocuments = await filterPublicPosts(snapshot.docs);
     const posts = visibleDocuments
-      .map(document => publicPost(document.id, document.data(), req.member.uid))
+      .map(document => publicPost(document.id, document.data(), viewerUid))
       .sort((a, b) => toMs(b.publishedAt) - toMs(a.publishedAt));
     res.json({
       ok: true,
@@ -6426,6 +6439,73 @@ async function computeResellerWallet(uid) {
   };
 }
 
+// ---------- Shared User Notifications Bell API (Shops, Resellers, Partners & Members) ----------
+app.get("/api/my/notifications", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const snap = await adminDb.collection("notifications")
+      .where("uid", "==", uid)
+      .limit(40)
+      .get();
+    const notifications = snap.docs
+      .map(d => {
+        const data = d.data() || {};
+        return {
+          id: d.id,
+          type: String(data.type || "UPDATE"),
+          title: String(data.title || "Update").slice(0, 140),
+          message: String(data.message || "").slice(0, 420),
+          read: Boolean(data.read),
+          createdAt: toMs(data.createdAt),
+          readAt: toMs(data.readAt)
+        };
+      })
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const unreadCount = notifications.filter(n => !n.read).length;
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, notifications, unreadCount });
+  } catch (e) {
+    console.error("my/notifications error:", e);
+    res.status(500).json({ error: "Could not load notifications." });
+  }
+});
+
+app.post("/api/my/notifications/read-all", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const requestedIds = Array.isArray(req.body?.ids)
+      ? req.body.ids.map(v => String(v || "").trim()).filter(v => postIdPattern.test(v)).slice(0, 40)
+      : null;
+    const now = Timestamp.now();
+    let updated = 0;
+
+    if (requestedIds && requestedIds.length) {
+      await Promise.all(requestedIds.map(async id => {
+        const ref = adminDb.doc(`notifications/${id}`);
+        const snap = await ref.get();
+        if (!snap.exists || !ownsNotification(snap.data(), uid)) return;
+        if (!snap.data().read) {
+          await ref.update({ read: true, readAt: now });
+          updated++;
+        }
+      }));
+    } else {
+      const snap = await adminDb.collection("notifications")
+        .where("uid", "==", uid)
+        .limit(40)
+        .get();
+      const unreadDocs = snap.docs.filter(d => !d.data()?.read);
+      await Promise.all(unreadDocs.map(d => d.ref.update({ read: true, readAt: now })));
+      updated = unreadDocs.length;
+    }
+
+    res.json({ ok: true, updated });
+  } catch (e) {
+    console.error("my/notifications/read-all error:", e);
+    res.status(500).json({ error: "Could not mark notifications as read." });
+  }
+});
+
 // Reseller & Partner endpoints
 app.get("/api/my/partner-status", requireSignedIn, async (req, res) => {
   try {
@@ -6914,14 +6994,32 @@ app.post("/api/admin/shops/:shopId/:action", requireAdmin, async (req, res) => {
         description: `Pro Shop referral bonus (${shopData.name})`
       });
     }
-    if ((action === "approve" || action === "reject") && shopData.ownerUid) {
+    if ((action === "approve" || action === "reject" || action === "pro" || action === "feature") && shopData.ownerUid) {
+      const notifMap = {
+        approve: {
+          type: "SHOP_APPROVED",
+          title: `Shop Approved: ${shopData.name}`,
+          message: "Your shop is now live on Wapas Mila Local Shops! Share it on WhatsApp and add more products anytime."
+        },
+        pro: {
+          type: "SHOP_PRO",
+          title: `Pro Shop Active: ${shopData.name}`,
+          message: "Your store has been upgraded to PRO with priority trust badge and featured reach!"
+        },
+        feature: {
+          type: "SHOP_FEATURED",
+          title: `Shop Featured: ${shopData.name}`,
+          message: "Awesome news! Your shop is now featured for buyers across Wapas Mila Bazaar."
+        },
+        reject: {
+          type: "SHOP_STATUS",
+          title: `Shop Rejected: ${shopData.name}`,
+          message: `Your shop could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`
+        }
+      };
       await adminDb.collection("notifications").add({
         uid: shopData.ownerUid,
-        type: "SHOP_STATUS",
-        title: action === "approve" ? `Shop Approved: ${shopData.name}` : `Shop Rejected: ${shopData.name}`,
-        message: action === "approve"
-          ? "Your shop is now live on Wapas Mila Local Shops! Share it on WhatsApp and add more products anytime."
-          : `Your shop could not be approved.${adminNote ? ` Reason: ${adminNote}` : ""}`,
+        ...notifMap[action],
         read: false,
         createdAt: now
       }).catch(() => {});

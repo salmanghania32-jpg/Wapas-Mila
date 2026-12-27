@@ -3167,7 +3167,9 @@ function startNotifications() {
   notifUnsub?.();
   notifUnsub = onSnapshot(query(collection(db, "notifications"), where("uid", "==", user.uid), orderBy("createdAt", "desc"), limit(50)),
     snapshot => {
-      updateNotifUI(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
+      const items = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+      updateNotifUI(items);
+      try { window.wmBell?.handleSnapshot?.(items, user.uid); } catch { /* ignore */ }
     }, () => {});
 }
 let notificationItems = [];

@@ -412,11 +412,11 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
       '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>' +
       "<span>Home</span>" +
     "</a>" +
-    `<a class="wm-bnav-item${isBazaar ? " is-active" : ""}" href="shops.html" data-requires-auth="1"${isBazaar ? ' aria-current="page"' : ""}>` +
+    `<a class="wm-bnav-item${isBazaar ? " is-active" : ""}" href="shops.html"${isBazaar ? ' aria-current="page"' : ""}>` +
       '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span>' +
       "<span>Bazaar</span>" +
     "</a>" +
-    `<a class="wm-bnav-item wm-bnav-post${isPost ? " is-active" : ""}" href="post.html" data-requires-auth="1" aria-label="Post Lost or Found item"${isPost ? ' aria-current="page"' : ""}>` +
+    `<a class="wm-bnav-item wm-bnav-post${isPost ? " is-active" : ""}" href="lost-found.html?create=1" data-requires-auth="1" aria-label="Post Lost or Found item"${isPost ? ' aria-current="page"' : ""}>` +
       '<span class="wm-bnav-fab" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>' +
       "<span>Post</span>" +
     "</a>" +
@@ -458,11 +458,11 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
       '<div class="wm-sheet-account" id="wmSheetAccount"></div>' +
       '<div class="wm-sheet-label">Portals</div>' +
       '<div class="wm-sheet-grid">' +
-        '<a class="wm-sheet-tile" href="lost-found.html" data-requires-auth="1">' +
+        '<a class="wm-sheet-tile" href="lost-found.html">' +
           '<span class="wm-st-ico is-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><circle cx="12" cy="11.5" r="2.2"/></svg></span>' +
           "<strong>Lost &amp; Found</strong>" +
         "</a>" +
-        '<a class="wm-sheet-tile" href="partners.html" data-requires-auth="1">' +
+        '<a class="wm-sheet-tile" href="partners.html">' +
           '<span class="wm-st-ico is-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>' +
           "<strong>Partners</strong>" +
         "</a>" +
@@ -552,4 +552,16 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   }
 })();
 
-
+// ---------- Signature Wapas Mila Notification Bell (Shop, Reseller, Partner & Member Approvals) ----------
+(() => {
+  if (document.getElementById("wmBellLoader")) return;
+  const path = String(location.pathname || "");
+  if (path.startsWith("/wm-ops-7x9k") || path.includes("private-admin")) return;
+  const isCrawler = /Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(navigator.userAgent || "");
+  if (isCrawler) return;
+  const script = document.createElement("script");
+  script.id = "wmBellLoader";
+  script.type = "module";
+  script.src = "wm-bell.js?v=1";
+  document.head.appendChild(script);
+})();

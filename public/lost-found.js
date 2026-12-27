@@ -215,7 +215,21 @@ onAuthStateChanged(auth, async user => {
     buildNavLink("community.html", "Community")
   );
   if (!user) {
-    location.href = "login.html?next=" + encodeURIComponent("lost-found.html" + location.search);
+    profile = null;
+    const loginLink = buildNavLink("login.html?next=" + encodeURIComponent("lost-found.html" + location.search), "Log In");
+    loginLink.className = "btn btn-ghost btn-sm";
+    const signupLink = buildNavLink("signup.html?next=" + encodeURIComponent("lost-found.html" + location.search), "Sign Up Free →");
+    signupLink.className = "btn btn-primary btn-sm";
+    nav.append(loginLink, signupLink);
+    $("#submitPostCard").hidden = true;
+    const params = new URLSearchParams(location.search);
+    if (params.get("create") === "1") {
+      const nextCreate = "lost-found.html" + location.search;
+      location.href = "login.html?next=" + encodeURIComponent(nextCreate);
+      return;
+    }
+    if ($("#createCallout")) $("#createCallout").hidden = false;
+    await loadPosts();
     return;
   }
   const outBtn = document.createElement("button");
@@ -229,10 +243,6 @@ onAuthStateChanged(auth, async user => {
   } catch {
     profile = null;
     notice("Could not verify your account. Refresh and try again.", "error");
-  }
-  if (profile?.status === "PENDING" || profile?.status === "BLOCKED") {
-    location.replace("pending.html");
-    return;
   }
   initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
   const allowed = canAccess(user, profile);
@@ -248,6 +258,7 @@ onAuthStateChanged(auth, async user => {
     }
   }
   $("#submitPostCard").hidden = !allowed;
+  if ($("#createCallout")) $("#createCallout").hidden = allowed;
   const params = new URLSearchParams(location.search);
   const applyAutoLocation = res => {
     const statusEl = $("#oneClickPostLocStatus");
@@ -336,54 +347,9 @@ onAuthStateChanged(auth, async user => {
 });
 
 async function loadPosts() {
-  if (!configured) return notice("Firebase is not configured yet.", "warn");
-  if (!canAccess(currentUser, profile)) {
-    const box = $("#postList");
-    const isPending = profile?.status === "PENDING";
-    if (box) {
-      const gate = document.createElement("section");
-      gate.className = "search-auth-gate";
-
-      const mark = document.createElement("span");
-      mark.className = "gate-mark";
-      mark.setAttribute("aria-hidden", "true");
-      mark.textContent = isPending ? "⏳" : "🔒";
-
-      const heading = document.createElement("h2");
-      heading.textContent = isPending ? "Account Pending Approval" : "Approved Member Access Required";
-
-      const copy = document.createElement("p");
-      copy.textContent = isPending
-        ? "Your account is currently awaiting Admin approval. Check your approval status or request an Admin review."
-        : "Lost & Found browsing is available to approved, email-verified members.";
-
-      const actions = document.createElement("div");
-      actions.className = "gate-actions";
-      if (isPending) {
-        const a = document.createElement("a");
-        a.className = "btn";
-        a.href = "pending.html";
-        a.textContent = "Open Approval Status";
-        actions.append(a);
-      } else {
-        const a1 = document.createElement("a");
-        a1.className = "btn";
-        a1.href = "profile.html";
-        a1.textContent = "Check Account Status";
-        const a2 = document.createElement("a");
-        a2.className = "btn btn-outline";
-        a2.href = "login.html";
-        a2.textContent = "Log in";
-        actions.append(a1, a2);
-      }
-      gate.append(mark, heading, copy, actions);
-      box.replaceChildren(gate);
-    }
-    return;
-  }
   try {
     const result = await api("/public/posts");
-    posts = result.posts;
+    posts = Array.isArray(result.posts) ? result.posts : [];
     const citySelect = $("#lfCity");
     const selectedCity = citySelect.value || new URLSearchParams(location.search).get("city") || "";
     citySelect.replaceChildren(new Option("All cities", ""));
@@ -392,8 +358,8 @@ async function loadPosts() {
       .forEach(city => citySelect.add(new Option(city, city)));
     citySelect.value = selectedCity;
     renderPosts();
-  } catch (e) {
-    notice("Could not load posts. Check Firestore rules and indexes.", "error");
+  } catch {
+    notice("Could not load posts right now. Please refresh.", "error");
   }
 }
 
@@ -482,6 +448,26 @@ function renderPosts() {
     shareBtn.addEventListener("click", () => openLfShareDialog({ ...p, status: p.status || "APPROVED" }));
     acts.append(detailsLink, shareBtn);
 
+    const chatBtn = document.createElement("button");
+    chatBtn.type = "button";
+    chatBtn.className = "btn btn-sm chat";
+    chatBtn.textContent = "Chat with owner";
+    chatBtn.addEventListener("click", async () => {
+      if (!currentUser) {
+        location.href = "login.html?next=" + encodeURIComponent(`post.html?id=${p.id}`);
+        return;
+      }
+      if (!memberCanAct) {
+        notice("Your account must be approved and email-verified to start a chat.", "warn");
+        return;
+      }
+      try {
+        const out = await api("/chats", "POST", { postId: p.id });
+        location.href = "chat.html?chat=" + encodeURIComponent(out.chatId);
+      } catch (e) { notice(e.message, "error"); }
+    });
+    acts.append(chatBtn);
+
     if (memberCanAct) {
       const reportBtn = document.createElement("button");
       reportBtn.type = "button";
@@ -493,18 +479,7 @@ function renderPosts() {
         try { await api("/posts/" + encodeURIComponent(p.id) + "/report", "POST", { reason }); notice("Report submitted.", "success"); }
         catch (e) { notice(e.message, "error"); }
       });
-
-      const chatBtn = document.createElement("button");
-      chatBtn.type = "button";
-      chatBtn.className = "btn btn-sm chat";
-      chatBtn.textContent = "Chat with owner";
-      chatBtn.addEventListener("click", async () => {
-        try {
-          const out = await api("/chats", "POST", { postId: p.id });
-          location.href = "chat.html?chat=" + encodeURIComponent(out.chatId);
-        } catch (e) { notice(e.message, "error"); }
-      });
-      acts.append(reportBtn, chatBtn);
+      acts.append(reportBtn);
     }
 
     card.append(typeBadge, heading, desc, meta, acts);
@@ -884,6 +859,10 @@ $("#postPhotosClear")?.addEventListener("click", () => {
 
 $("#submitPostForm").addEventListener("submit", async e => {
   e.preventDefault();
+  if (!currentUser) {
+    location.href = "login.html?next=" + encodeURIComponent("lost-found.html?create=1");
+    return;
+  }
   if (!canAccess(currentUser, profile)) return notice("Only approved verified users can submit posts.", "warn");
   const selectedFiles = combinedPostFiles();
   const button = $("#submitPostBtn");
