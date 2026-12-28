@@ -501,7 +501,47 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   const closeBtn = document.getElementById("wmSheetClose");
   const accountBox = document.getElementById("wmSheetAccount");
   const logoutActionBtn = document.getElementById("wmSheetLogoutBtn");
-  let sheetAuthUser = null;
+  const SESSION_USER_KEY = "wm_session_user";
+  function readSessionHint() {
+    try {
+      const raw = localStorage.getItem(SESSION_USER_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.uid ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  function saveSessionHint(user) {
+    if (!user?.uid) return;
+    try {
+      const prev = readSessionHint();
+      const sameUid = prev && prev.uid === user.uid;
+      localStorage.setItem(SESSION_USER_KEY, JSON.stringify({
+        uid: user.uid,
+        displayName: String(user.displayName || (sameUid ? prev.displayName : "") || "").trim(),
+        email: String(user.email || (sameUid ? prev.email : "") || "").trim(),
+        photoURL: String(user.photoURL || (sameUid ? prev.photoURL : "") || "").trim(),
+        savedAt: Date.now()
+      }));
+    } catch { /* ignore */ }
+  }
+  function clearSessionHints() {
+    try {
+      localStorage.removeItem(SESSION_USER_KEY);
+      localStorage.removeItem("wm_user_first_name");
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("wm_profile_hint_")) localStorage.removeItem(key);
+      }
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith("wm_profile_hint_")) sessionStorage.removeItem(key);
+      }
+    } catch { /* ignore */ }
+  }
+
+  let sheetAuthUser = readSessionHint();
   let firebaseAuthRef = null;
   let firebaseSignOutFn = null;
 
@@ -586,6 +626,8 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
         firebaseSignOutFn = authMod.signOut;
         authMod.onAuthStateChanged(cfgMod.auth, user => {
           sheetAuthUser = user || null;
+          if (user) saveSessionHint(user);
+          else clearSessionHints();
           renderSheetAccount(sheetAuthUser);
         });
       }
@@ -595,6 +637,7 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   logoutActionBtn?.addEventListener("click", async () => {
     logoutActionBtn.disabled = true;
     logoutActionBtn.textContent = "Logging out...";
+    clearSessionHints();
     try {
       if (firebaseAuthRef && firebaseSignOutFn) {
         await firebaseSignOutFn(firebaseAuthRef);

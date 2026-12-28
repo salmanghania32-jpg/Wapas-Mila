@@ -340,11 +340,12 @@ function buildNav(user) {
   if (!user) {
     currentAuthProfile = null;
     currentIsAdmin = false;
-    try { localStorage.removeItem("wm_user_first_name"); } catch { /* ignore */ }
+    A.clearSessionUserHint();
     window.WapasMilaIntro?.setName?.("");
     if (page === "home" || page === "contact") updateHomeAuthViews(null, null, false);
     return;
   }
+  A.saveSessionUserHint(user);
   Promise.all([fetchProfileSafe(user.uid), user.getIdTokenResult().catch(() => ({ claims: {} }))]).then(([{ profile: p, error }, tok]) => {
     if (currentAuthUser?.uid !== user.uid) return;
     const claims = tok?.claims || {};
@@ -354,9 +355,7 @@ function buildNav(user) {
     currentAuthProfile = p;
     currentIsAdmin = isAdm;
     const displayWho = p?.fullName || user.displayName || "";
-    try {
-      if (displayWho) localStorage.setItem("wm_user_first_name", displayWho);
-    } catch { /* ignore */ }
+    A.saveSessionUserHint(user, p);
     window.WapasMilaIntro?.setName?.(displayWho);
     if (error && !isAdm) {
       if (page === "home" || page === "contact") updateHomeAuthViews(user, null, false);
@@ -1862,7 +1861,7 @@ async function initSignup() {
         return;
       }
       if (existingProfile) {
-        await afterLogin(signedIn, msg, { fromSignup: true });
+        await afterLogin(signedIn, msg, { fromSignup: Boolean(redirectUser && redirectUser.uid === signedIn.uid) });
       } else if (redirectUser && redirectUser.uid === signedIn.uid && !(await isAdminAccount(signedIn, null))) {
         location.replace("signup.html?complete=1");
       }
@@ -2519,10 +2518,15 @@ async function initLogin() {
       return;
     }
     if (!signedIn) return;
-    const { profile: p, error } = await fetchProfileSafe(signedIn.uid);
+    let { profile: p, error } = await fetchProfileSafe(signedIn.uid);
     if (error || !p) {
-      // Stay on the login page when the user has not submitted anything and has no completed profile.
-      return;
+      const hint = A.peekProfileHint(signedIn.uid);
+      if (hint && hint.status) {
+        p = hint;
+      } else {
+        // Stay on the login page when the user has not submitted anything and has no completed profile.
+        return;
+      }
     }
     if (p.status === "PENDING") {
       const nextTarget = safeNextTarget(q.get("next"));

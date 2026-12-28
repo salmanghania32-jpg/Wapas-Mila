@@ -1,5 +1,5 @@
 // Shared account services: validation, signup, login, profile and status helpers.
-import { auth, db, API_BASE, isFirestoreUnavailableError } from "./firebase-config.js";
+import { auth, db, API_BASE, isFirestoreUnavailableError, ensureAuthPersistence } from "./firebase-config.js";
 import { firebaseAuthDiagnostic } from "./auth-diagnostics.js";
 import {
   COUNTRY,
@@ -95,13 +95,66 @@ const profileInFlight = new Map();
 const profileMemoryCache = new Map();
 const PROFILE_MEM_TTL_MS = 15 * 1000;
 const PROFILE_HINT_PREFIX = "wm_profile_hint_";
-const PROFILE_HINT_TTL_MS = 30 * 1000;
+const PROFILE_HINT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_USER_KEY = "wm_session_user";
+
+function safeProfileSnapshot(uid, profile) {
+  if (!uid || !profile) return null;
+  const createdMs = typeof profile.createdAt?.toMillis === "function"
+    ? profile.createdAt.toMillis()
+    : (Number(profile.createdAtMs || 0) || Date.now());
+  return {
+    uid,
+    fullName: String(profile.fullName || ""),
+    email: String(profile.email || ""),
+    mobile: String(profile.mobile || ""),
+    cityName: String(profile.cityName || ""),
+    district: String(profile.district || ""),
+    province: String(profile.province || ""),
+    country: String(profile.country || COUNTRY),
+    provider: String(profile.provider || "password"),
+    role: String(profile.role || ""),
+    profilePhotoPath: String(profile.profilePhotoPath || `profile-photos/${uid}/avatar.jpg`),
+    status: String(profile.status || ""),
+    rejectionReason: String(profile.rejectionReason || ""),
+    blockReason: String(profile.blockReason || ""),
+    emailVerified: profile.emailVerified === true,
+    createdAtMs: createdMs
+  };
+}
+
+export function saveSessionUserHint(user, profile = null) {
+  if (!user?.uid) return;
+  try {
+    const payload = {
+      uid: user.uid,
+      displayName: String(profile?.fullName || user.displayName || "").trim(),
+      email: String(user.email || profile?.email || "").trim(),
+      photoURL: String(user.photoURL || "").trim(),
+      savedAt: Date.now()
+    };
+    localStorage.setItem(SESSION_USER_KEY, JSON.stringify(payload));
+    if (payload.displayName) localStorage.setItem("wm_user_first_name", payload.displayName);
+  } catch { /* ignore storage errors */ }
+}
+
+export function clearSessionUserHint() {
+  try {
+    localStorage.removeItem(SESSION_USER_KEY);
+    localStorage.removeItem("wm_user_first_name");
+  } catch { /* ignore storage errors */ }
+}
 
 export function saveProfileHint(uid, profile) {
   if (!uid || !profile) return;
   profileMemoryCache.set(uid, { savedAt: Date.now(), profile });
+  const snap = safeProfileSnapshot(uid, profile);
+  const serialized = JSON.stringify({ savedAt: Date.now(), profile: snap || profile });
   try {
-    sessionStorage.setItem(PROFILE_HINT_PREFIX + uid, JSON.stringify({ savedAt: Date.now(), profile }));
+    sessionStorage.setItem(PROFILE_HINT_PREFIX + uid, serialized);
+  } catch { /* ignore storage errors */ }
+  try {
+    localStorage.setItem(PROFILE_HINT_PREFIX + uid, serialized);
   } catch { /* ignore storage errors */ }
 }
 
@@ -109,18 +162,24 @@ export function peekProfileHint(uid) {
   if (!uid) return null;
   const mem = profileMemoryCache.get(uid);
   if (mem && Date.now() - mem.savedAt <= PROFILE_HINT_TTL_MS) return mem.profile;
-  try {
-    const raw = sessionStorage.getItem(PROFILE_HINT_PREFIX + uid);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || Date.now() - parsed.savedAt > PROFILE_HINT_TTL_MS || !parsed.profile) {
-      sessionStorage.removeItem(PROFILE_HINT_PREFIX + uid);
-      return null;
-    }
-    return parsed.profile;
-  } catch {
-    return null;
+  for (const store of [sessionStorage, localStorage]) {
+    try {
+      const raw = store.getItem(PROFILE_HINT_PREFIX + uid);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!parsed || Date.now() - parsed.savedAt > PROFILE_HINT_TTL_MS || !parsed.profile) {
+        store.removeItem(PROFILE_HINT_PREFIX + uid);
+        continue;
+      }
+      const hydrated = { ...parsed.profile };
+      if (!hydrated.createdAt && hydrated.createdAtMs) {
+        const ms = Number(hydrated.createdAtMs) || Date.now();
+        hydrated.createdAt = { toMillis: () => ms };
+      }
+      return hydrated;
+    } catch { /* try next store */ }
   }
+  return null;
 }
 
 export function invalidateProfileCache(uid) {
@@ -128,16 +187,19 @@ export function invalidateProfileCache(uid) {
     profileInFlight.delete(uid);
     profileMemoryCache.delete(uid);
     try { sessionStorage.removeItem(PROFILE_HINT_PREFIX + uid); } catch { /* ignore */ }
+    try { localStorage.removeItem(PROFILE_HINT_PREFIX + uid); } catch { /* ignore */ }
     return;
   }
   profileInFlight.clear();
   profileMemoryCache.clear();
-  try {
-    for (let i = sessionStorage.length - 1; i >= 0; i--) {
-      const key = sessionStorage.key(i);
-      if (key && key.startsWith(PROFILE_HINT_PREFIX)) sessionStorage.removeItem(key);
-    }
-  } catch { /* ignore */ }
+  for (const store of [sessionStorage, localStorage]) {
+    try {
+      for (let i = store.length - 1; i >= 0; i--) {
+        const key = store.key(i);
+        if (key && key.startsWith(PROFILE_HINT_PREFIX)) store.removeItem(key);
+      }
+    } catch { /* ignore */ }
+  }
 }
 
 export async function getProfile(uid, { force = false } = {}) {
@@ -560,6 +622,7 @@ export async function createProfile(user, data, provider, photoPath) {
 
 // ---------- auth actions ----------
 export async function registerWithEmail({ email, password, photoFile, ...data }) {
+  await ensureAuthPersistence();
   let cred;
   let resumedIncomplete = false;
   try {
@@ -613,16 +676,21 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
       if (sent) sessionStorage.setItem("wm_verify_email_sent_at", String(Date.now()));
     } catch { /* ignore storage errors */ }
   }
+  if (cred?.user) saveSessionUserHint(cred.user, { fullName: data.fullName, email: cred.user.email || email });
   return cred.user;
 }
 
 export async function loginWithEmail(email, password) {
-  return (await signInWithEmailAndPassword(auth, email, password)).user;
+  await ensureAuthPersistence();
+  const user = (await signInWithEmailAndPassword(auth, email, password)).user;
+  saveSessionUserHint(user);
+  return user;
 }
 
 export async function consumeGoogleRedirect() {
   try {
     const result = await getRedirectResult(auth);
+    if (result?.user) saveSessionUserHint(result.user);
     return result?.user || null;
   } catch {
     return null;
@@ -630,10 +698,13 @@ export async function consumeGoogleRedirect() {
 }
 
 export async function loginWithGoogle() {
+  await ensureAuthPersistence();
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   try {
-    return (await signInWithPopup(auth, provider)).user;
+    const user = (await signInWithPopup(auth, provider)).user;
+    saveSessionUserHint(user);
+    return user;
   } catch (error) {
     const inIframe = (() => { try { return window.self !== window.top; } catch { return true; } })();
     if (!inIframe && (error?.code === "auth/popup-blocked" || error?.code === "auth/operation-not-supported-in-this-environment")) {
@@ -733,6 +804,7 @@ export const resetPassword = email => sendPasswordResetEmail(auth, email);
 export const resendVerification = user => sendSmartEmailVerification(user);
 export const logout = () => {
   invalidateProfileCache();
+  clearSessionUserHint();
   return signOut(auth);
 };
 

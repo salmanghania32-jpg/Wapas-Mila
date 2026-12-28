@@ -1,5 +1,6 @@
 import { auth } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { processProductPhoto, detectProductDetails } from "./ai-photo.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null;
@@ -21,6 +22,18 @@ let shopRemoveCover = false;
 let prodImgDataUrl = "";
 let prodRemoveImg = false;
 
+// Meri Dukaan fast AI photo state
+const aiPhotoState = {
+  origDataUrl: "",
+  cleanDataUrl: "",
+  pick: "clean",
+  lastAutoTitle: "",
+  busy: false
+};
+let camStream = null;
+let camFacing = "environment";
+let newestPendingOrderId = "";
+
 // Interactive Logo Fit & Crop Studio state
 const logoState = {
   img: null,
@@ -35,7 +48,7 @@ const logoState = {
 let logoDragging = false;
 let logoDragStart = { x: 0, y: 0, panX: 0, panY: 0 };
 
-const ORDER_STATUSES = ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"];
+const ORDER_STATUSES = ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "RETURNED", "CANCELLED"];
 
 function fmtPkr(n) {
   return `Rs. ${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
@@ -423,6 +436,7 @@ function bindPaymentAccountChips() {
 function setDashTab(tab) {
   const hasShop = Boolean(selectedShopId);
   activeDashTab = hasShop ? tab : "settings";
+  document.body.classList.toggle("is-meri-dukaan", Boolean(hasShop && activeDashTab === "overview"));
   document.querySelectorAll("[data-sm-tab]").forEach(btn => {
     btn.classList.toggle("is-active", btn.getAttribute("data-sm-tab") === activeDashTab);
   });
@@ -664,6 +678,343 @@ function renderAnalyticsDashboard() {
 
   const activeShop = shopsCache.find(s => s.id === selectedShopId);
   if (activeShop) renderStoreHeader(activeShop);
+  renderMeriDukaanDashboard();
+}
+
+// ---------- Meri Dukaan Photo-Matched Dashboard ----------
+function fmtRsSpace(n) {
+  return `Rs ${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
+}
+
+function getPktDateKey(ms = Date.now()) {
+  const pkt = new Date(ms + 5 * 3600 * 1000);
+  return `${pkt.getUTCFullYear()}-${String(pkt.getUTCMonth() + 1).padStart(2, "0")}-${String(pkt.getUTCDate()).padStart(2, "0")}`;
+}
+
+function computeSalesMetrics() {
+  const todayKey = getPktDateKey(Date.now());
+  const yestKey = getPktDateKey(Date.now() - 24 * 3600 * 1000);
+  const monthPrefix = todayKey.slice(0, 7);
+  let todaySales = 0;
+  let yestSales = 0;
+  let todayOrders = 0;
+  let monthSales = 0;
+
+  for (const o of ordersCache) {
+    const st = String(o.status || "PENDING").toUpperCase();
+    if (st === "CANCELLED" || st === "RETURNED") continue;
+    const amt = Number(o.totalAmount) || 0;
+    const key = getPktDateKey(Number(o.createdAt) || Date.now());
+    if (key === todayKey) {
+      todaySales += amt;
+      todayOrders += 1;
+    } else if (key === yestKey) {
+      yestSales += amt;
+    }
+    if (key.startsWith(monthPrefix)) monthSales += amt;
+  }
+
+  if (analyticsCache?.today) {
+    const aRev = Number(analyticsCache.today.revenue) || 0;
+    const aOrd = Number(analyticsCache.today.orders) || 0;
+    if (aRev > todaySales) todaySales = aRev;
+    if (aOrd > todayOrders) todayOrders = aOrd;
+  }
+  if (analyticsCache?.summary) {
+    const totRev = Number(analyticsCache.summary.totalRevenue) || 0;
+    if (monthSales === 0 && totRev > 0) monthSales = totRev;
+  }
+
+  let deltaPct = 0;
+  let deltaUp = true;
+  if (yestSales > 0) {
+    deltaPct = Math.round(((todaySales - yestSales) / yestSales) * 100);
+    deltaUp = deltaPct >= 0;
+  } else if (todaySales > 0) {
+    deltaPct = 100;
+    deltaUp = true;
+  }
+  return { todaySales, todayOrders, monthSales, deltaPct, deltaUp };
+}
+
+function setMdProgress(pct, label, show = true) {
+  const wrap = $("#mdProgressWrap");
+  if (!wrap) return;
+  wrap.hidden = !show;
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+  if ($("#mdProgressFill")) $("#mdProgressFill").style.width = `${clamped}%`;
+  if ($("#mdProgressPct")) $("#mdProgressPct").textContent = `${clamped}%`;
+  if (label && $("#mdProgressLabel")) $("#mdProgressLabel").textContent = label;
+}
+
+function setMdQuickMsg(text, kind = "success") {
+  const el = $("#mdQuickMsg");
+  if (!el) return;
+  if (!text) { el.hidden = true; return; }
+  el.hidden = false;
+  el.className = `alert ${kind === "error" ? "alert-error" : kind === "info" ? "alert-info" : "alert-success"}`;
+  el.textContent = text;
+}
+
+function setAiPhotoSelection(pick) {
+  aiPhotoState.pick = pick === "original" ? "original" : "clean";
+  $("#mdPickOrigBtn")?.classList.toggle("is-selected", aiPhotoState.pick === "original");
+  $("#mdPickCleanBtn")?.classList.toggle("is-selected", aiPhotoState.pick === "clean");
+}
+
+function syncMdOpenState(isOpen) {
+  const toggle = $("#mdOpenToggle");
+  const label = $("#mdOpenLabel");
+  const trackText = toggle?.parentElement?.querySelector(".md-toggle-track b");
+  if (toggle) toggle.checked = Boolean(isOpen);
+  if (label) {
+    label.replaceChildren(
+      h("i", { "aria-hidden": "true" }),
+      document.createTextNode(isOpen ? " Dukaan Khuli hai" : " Dukaan Band hai")
+    );
+    label.classList.toggle("is-closed", !isOpen);
+  }
+  if (trackText) trackText.textContent = isOpen ? "ON" : "OFF";
+}
+
+function openQuickEditDialog(prod) {
+  const dlg = $("#smQuickEditDialog");
+  if (!dlg || !prod) return;
+  $("#mdEditProdId").value = prod.id;
+  $("#mdEditProdName").textContent = prod.title || "Product";
+  $("#mdEditPrice").value = String(Math.max(1, Math.round(Number(prod.price) || 0)));
+  $("#mdEditStock").value = String(prod.stockCount !== undefined && prod.stockCount !== null ? Math.max(0, Math.round(Number(prod.stockCount) || 0)) : (prod.stockStatus === "OUT_OF_STOCK" ? 0 : 10));
+  dlg.showModal();
+  $("#mdEditPrice").focus();
+}
+
+function renderMeriDukaanDashboard() {
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  if (!shop) return;
+
+  const logoWrap = $("#mdShopLogo");
+  if (logoWrap) {
+    const logoSrc = safeSrc(shop.logoUrl);
+    if (logoSrc) {
+      logoWrap.replaceChildren(h("img", { src: logoSrc, alt: `${shop.name} logo` }));
+      logoWrap.classList.add("has-img");
+    } else {
+      logoWrap.textContent = "🏪";
+      logoWrap.classList.remove("has-img");
+    }
+  }
+  if ($("#mdShopName")) $("#mdShopName").textContent = shop.name || "Meri Dukaan";
+  if ($("#mdShopCity")) $("#mdShopCity").textContent = `📍 ${shop.city || "Pakistan"}`;
+  syncMdOpenState(shop.isOpen !== false);
+
+  const m = computeSalesMetrics();
+  if ($("#mdTodaySales")) $("#mdTodaySales").textContent = fmtRsSpace(m.todaySales);
+  const deltaEl = $("#mdSalesDelta");
+  if (deltaEl) {
+    deltaEl.textContent = `${m.deltaUp ? "▲" : "▼"} ${Math.abs(m.deltaPct)}%`;
+    deltaEl.classList.toggle("is-down", !m.deltaUp);
+  }
+  if ($("#mdTodayOrders")) $("#mdTodayOrders").textContent = String(m.todayOrders);
+  if ($("#mdMonthSales")) $("#mdMonthSales").textContent = fmtRsSpace(m.monthSales);
+
+  // Set default category once if user hasn't picked a photo yet
+  const catSel = $("#mdProdCategory");
+  if (catSel && !aiPhotoState.origDataUrl && shop.category) {
+    const hasOpt = [...catSel.options].some(o => o.value === shop.category);
+    if (hasOpt) catSel.value = shop.category;
+  }
+
+  // Mere Product list (compact photo-matched rows)
+  const list = $("#mdProdsList");
+  if (list) {
+    const visible = productsCache.slice(0, 6);
+    if (!visible.length) {
+      list.replaceChildren(h("p", { class: "wm-mkt-empty" }, "Abhi koi product nahi hai. Upar se Photo Kheecho ya Gallery Se Lo."));
+    } else {
+      list.replaceChildren(...visible.map(prod => {
+        const src = safeSrc(prod.imageUrl);
+        const stockNum = prod.stockCount !== undefined && prod.stockCount !== null
+          ? Math.max(0, Math.round(Number(prod.stockCount) || 0))
+          : (prod.stockStatus === "OUT_OF_STOCK" ? 0 : 1);
+        const stockLabel = prod.stockStatus === "OUT_OF_STOCK" || stockNum === 0
+          ? "Stock 0"
+          : (prod.stockCount !== undefined && prod.stockCount !== null ? `Stock ${stockNum}` : "In Stock");
+        return h("div", { class: "md-prod-row" },
+          h("div", { class: "md-prod-thumb" },
+            src
+              ? h("img", { src, alt: prod.title || "Product", loading: "lazy" })
+              : h("span", { text: String(prod.title || "P").slice(0, 1).toUpperCase() })
+          ),
+          h("div", { class: "md-prod-copy" },
+            h("strong", { text: prod.title || "Product" }),
+            h("span", { text: `Rate ${fmtRsSpace(prod.price)} • ${stockLabel}` })
+          ),
+          h("button", {
+            type: "button",
+            class: "md-rate-btn",
+            onclick: () => openQuickEditDialog(prod)
+          }, "✎ Rate Badlo")
+        );
+      }));
+    }
+  }
+
+  // Naya Order Aaya Hai card (newest PENDING order)
+  const orderCard = $("#mdNewOrderCard");
+  if (orderCard) {
+    const pending = ordersCache.find(o => String(o.status || "PENDING").toUpperCase() === "PENDING");
+    if (!pending) {
+      orderCard.hidden = true;
+      newestPendingOrderId = "";
+    } else {
+      newestPendingOrderId = pending.id;
+      orderCard.hidden = false;
+      const qty = Math.max(1, Number(pending.quantity) || 1);
+      if ($("#mdNewOrderSummary")) {
+        $("#mdNewOrderSummary").textContent = `${pending.productTitle || "Product"} × ${qty}${pending.buyerName ? ` · ${pending.buyerName}` : ""}`;
+      }
+      if ($("#mdNewOrderMeta")) {
+        $("#mdNewOrderMeta").textContent = `${fmtRsSpace(pending.totalAmount)}${pending.city ? ` • ${pending.city}` : ""}`;
+      }
+    }
+  }
+}
+
+async function handleAiPhotoFile(fileOrBlob, fileName = "") {
+  if (!fileOrBlob || aiPhotoState.busy) return;
+  aiPhotoState.busy = true;
+  setMdQuickMsg("");
+  setMdProgress(10, "Photo choti ho rahi hai...", true);
+  try {
+    const result = await processProductPhoto(fileOrBlob, {
+      maxSide: 920,
+      onProgress: (pct, msg) => setMdProgress(pct, msg, true)
+    });
+    aiPhotoState.origDataUrl = result.originalDataUrl;
+    aiPhotoState.cleanDataUrl = result.cleanedDataUrl;
+    if ($("#mdOrigPreview")) $("#mdOrigPreview").src = result.originalDataUrl;
+    if ($("#mdCleanPreview")) $("#mdCleanPreview").src = result.cleanedDataUrl;
+    if ($("#mdCompareWrap")) $("#mdCompareWrap").hidden = false;
+    setAiPhotoSelection("clean");
+    setMdProgress(82, "AI packet se naam parh raha hai...", true);
+
+    const activeShop = shopsCache.find(s => s.id === selectedShopId);
+    const details = await detectProductDetails(
+      result.cleanedDataUrl,
+      fileName || fileOrBlob.name || "",
+      activeShop?.category || "Grocery & General"
+    );
+
+    const titleInput = $("#mdProdTitle");
+    if (titleInput && details.title && (!titleInput.value.trim() || titleInput.value.trim() === aiPhotoState.lastAutoTitle)) {
+      titleInput.value = details.title;
+      aiPhotoState.lastAutoTitle = details.title;
+    }
+    const catSel = $("#mdProdCategory");
+    if (catSel && details.category) {
+      const hasOpt = [...catSel.options].some(o => o.value === details.category);
+      if (hasOpt) catSel.value = details.category;
+    }
+    if ($("#mdOcrHint")) {
+      $("#mdOcrHint").textContent = details.ocrMatched
+        ? "(packet parh liya — zaroorat ho to badal lo)"
+        : "(galat ho to badal lo)";
+    }
+    setMdProgress(100, "Photo tayyar hai! Ab sirf Rate aur Stock likho.", true);
+    setTimeout(() => {
+      if (!aiPhotoState.busy) setMdProgress(0, "", false);
+    }, 1800);
+    $("#mdProdPrice")?.focus();
+  } catch (err) {
+    setMdProgress(0, "", false);
+    setMdQuickMsg(err.message || "Photo saaf nahi ho saki. Dobara try karein.", "error");
+  } finally {
+    aiPhotoState.busy = false;
+  }
+}
+
+async function stopCameraStream() {
+  if (camStream) {
+    for (const track of camStream.getTracks()) {
+      try { track.stop(); } catch { /* ignore */ }
+    }
+    camStream = null;
+  }
+  const vid = $("#mdCamVideo");
+  if (vid) vid.srcObject = null;
+}
+
+async function startCameraStream() {
+  const errEl = $("#mdCamError");
+  const vid = $("#mdCamVideo");
+  await stopCameraStream();
+  if (errEl) errEl.hidden = true;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (errEl) {
+      errEl.textContent = "Is browser me live camera nahi mila. Neeche Gallery button se photo lo.";
+      errEl.hidden = false;
+    }
+    return;
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: camFacing }, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false
+    });
+    if (vid) {
+      vid.srcObject = camStream;
+      await vid.play().catch(() => {});
+    }
+  } catch {
+    if (errEl) {
+      errEl.textContent = "Camera ki ijazat band hai. Browser settings me Allow karein ya Gallery se photo lo.";
+      errEl.hidden = false;
+    }
+  }
+}
+
+function postJsonWithUploadProgress(path, payload, token, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", path);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable && onProgress) {
+        onProgress(Math.min(96, Math.round((e.loaded / e.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let data = {};
+      try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch { data = {}; }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new Error(data.error || `Upload failed (${xhr.status}).`));
+    };
+    xhr.onerror = () => reject(new Error("Internet error — dobara try karein."));
+    xhr.send(JSON.stringify(payload));
+  });
+}
+
+async function handleMdOrderDecision(nextStatus) {
+  if (!newestPendingOrderId) return;
+  const acceptBtn = $("#mdAcceptOrderBtn");
+  const rejectBtn = $("#mdRejectOrderBtn");
+  if (acceptBtn) acceptBtn.disabled = true;
+  if (rejectBtn) rejectBtn.disabled = true;
+  try {
+    const data = await apiAuth(`/api/orders/${encodeURIComponent(newestPendingOrderId)}/status`, "POST", { status: nextStatus });
+    const idx = ordersCache.findIndex(o => o.id === newestPendingOrderId);
+    if (idx >= 0 && data.order) ordersCache[idx] = { ...ordersCache[idx], ...data.order };
+    renderOrders();
+    renderMeriDukaanDashboard();
+    loadAnalytics(selectedShopId);
+    showMsg(nextStatus === "CONFIRMED" ? "Order qabool ho gaya ✓" : "Order mana kar diya gaya.", "success");
+  } catch (err) {
+    showMsg(err.message || "Order update nahi ho saka.", "error", true);
+  } finally {
+    if (acceptBtn) acceptBtn.disabled = false;
+    if (rejectBtn) rejectBtn.disabled = false;
+  }
 }
 
 async function loadAnalytics(shopId) {
@@ -745,6 +1096,7 @@ function fillShopForm(shop) {
     $("#smProdSectionTitle").textContent = `Products — ${shop.name}`;
     if ($("#smOrdersSectionTitle")) $("#smOrdersSectionTitle").textContent = `Customer Orders — ${shop.name}`;
     renderMyDeals();
+    renderMeriDukaanDashboard();
   }
 }
 
@@ -827,6 +1179,7 @@ function renderProducts() {
   const cap = active?.planTier === "PRO" ? 100 : 20;
   $("#smProdCountLabel").textContent = `${productsCache.length} / ${cap} products (${active?.planTier || "FREE"} plan)`;
   if ($("#smNavProdCount")) $("#smNavProdCount").textContent = String(productsCache.length);
+  renderMeriDukaanDashboard();
 
   const q = String($("#smProdSearchInput")?.value || "").trim().toLowerCase();
   const visible = q
@@ -1564,7 +1917,190 @@ function captureShopReferralCode() {
   } catch { /* ignore storage errors */ }
 }
 
-captureShopReferralCode();
+  captureShopReferralCode();
+
+// ---------- Meri Dukaan AI Dashboard Event Wiring ----------
+$("#mdOpenToggle")?.addEventListener("change", async e => {
+  if (!selectedShopId) return;
+  const wantOpen = Boolean(e.target.checked);
+  syncMdOpenState(wantOpen);
+  try {
+    const data = await apiAuth(`/api/shops/${encodeURIComponent(selectedShopId)}/open`, "PATCH", { isOpen: wantOpen });
+    const s = shopsCache.find(x => x.id === selectedShopId);
+    if (s) s.isOpen = data.shop ? data.shop.isOpen !== false : wantOpen;
+    syncMdOpenState(s ? s.isOpen !== false : wantOpen);
+    showMsg(wantOpen ? "Dukaan ab KHULI hai ✓" : "Dukaan ab BAND mark hai.", "success");
+  } catch (err) {
+    syncMdOpenState(!wantOpen);
+    showMsg(err.message || "Switch update nahi ho saka.", "error", true);
+  }
+});
+
+$("#mdOpenCameraBtn")?.addEventListener("click", async () => {
+  const dlg = $("#smCameraDialog");
+  if (!dlg) return;
+  dlg.showModal();
+  await startCameraStream();
+});
+
+$("#mdCloseCamBtn")?.addEventListener("click", async () => {
+  await stopCameraStream();
+  $("#smCameraDialog")?.close();
+});
+
+$("#smCameraDialog")?.addEventListener("close", () => {
+  stopCameraStream();
+});
+
+$("#mdFlipCamBtn")?.addEventListener("click", async () => {
+  camFacing = camFacing === "environment" ? "user" : "environment";
+  await startCameraStream();
+});
+
+$("#mdCaptureBtn")?.addEventListener("click", async () => {
+  const vid = $("#mdCamVideo");
+  if (!vid || !vid.videoWidth) {
+    setMdQuickMsg("Camera tayyar nahi — Gallery se photo le lo.", "error");
+    return;
+  }
+  const c = document.createElement("canvas");
+  c.width = vid.videoWidth;
+  c.height = vid.videoHeight;
+  c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height);
+  c.toBlob(async blob => {
+    await stopCameraStream();
+    $("#smCameraDialog")?.close();
+    if (blob) await handleAiPhotoFile(blob, "camera-photo.jpg");
+  }, "image/jpeg", 0.88);
+});
+
+$("#mdCamFallbackInput")?.addEventListener("change", async e => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  await stopCameraStream();
+  $("#smCameraDialog")?.close();
+  await handleAiPhotoFile(file, file.name);
+});
+
+$("#mdGalleryInput")?.addEventListener("change", async e => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  await handleAiPhotoFile(file, file.name);
+});
+
+$("#mdPickOrigBtn")?.addEventListener("click", () => setAiPhotoSelection("original"));
+$("#mdPickCleanBtn")?.addEventListener("click", () => setAiPhotoSelection("clean"));
+
+$("#mdQuickProdForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!selectedShopId || !currentUser) return;
+  setMdQuickMsg("");
+  const title = $("#mdProdTitle").value.trim();
+  const category = $("#mdProdCategory").value || "Grocery & General";
+  const price = Math.round(Number($("#mdProdPrice").value) || 0);
+  const stockRaw = $("#mdProdStock").value;
+  const stockCount = stockRaw === "" ? 10 : Math.max(0, Math.round(Number(stockRaw) || 0));
+
+  if (title.length < 2) { setMdQuickMsg("Product ka naam likho.", "error"); $("#mdProdTitle").focus(); return; }
+  if (price < 1) { setMdQuickMsg("Sahi rate (Rs) likho.", "error"); $("#mdProdPrice").focus(); return; }
+
+  const btn = $("#mdLiveSubmitBtn");
+  const oldLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Live ho raha hai...";
+  setMdProgress(6, "Upload shuru ho raha hai...", true);
+
+  const chosenImg = aiPhotoState.pick === "original" ? aiPhotoState.origDataUrl : aiPhotoState.cleanDataUrl;
+  const payload = {
+    title,
+    category,
+    price,
+    stockCount,
+    stockStatus: stockCount === 0 ? "OUT_OF_STOCK" : "IN_STOCK",
+    ...(chosenImg ? { imageDataUrl: chosenImg } : {}),
+    ...(aiPhotoState.origDataUrl ? { originalImageDataUrl: aiPhotoState.origDataUrl } : {})
+  };
+
+  try {
+    const token = await currentUser.getIdToken();
+    const data = await postJsonWithUploadProgress(
+      `/api/shops/${encodeURIComponent(selectedShopId)}/products`,
+      payload,
+      token,
+      pct => setMdProgress(pct, `Upload ho raha hai... ${pct}%`, true)
+    );
+    setMdProgress(100, "Product bazaar me LIVE ho gaya! ✓", true);
+    if (data.product) productsCache.unshift(data.product);
+    const s = shopsCache.find(x => x.id === selectedShopId);
+    if (s) s.productCount = productsCache.length;
+
+    // Reset quick form for next product
+    $("#mdQuickProdForm").reset();
+    $("#mdProdStock").value = "10";
+    aiPhotoState.origDataUrl = "";
+    aiPhotoState.cleanDataUrl = "";
+    aiPhotoState.lastAutoTitle = "";
+    if ($("#mdCompareWrap")) $("#mdCompareWrap").hidden = true;
+    renderShopTabs();
+    renderProducts();
+    loadAnalytics(selectedShopId);
+    setMdQuickMsg(`"${title}" (${fmtRsSpace(price)}) bazaar me LIVE ho gaya!`, "success");
+    setTimeout(() => setMdProgress(0, "", false), 2200);
+  } catch (err) {
+    setMdProgress(0, "", false);
+    setMdQuickMsg(err.message || "Product upload nahi ho saka.", "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldLabel;
+  }
+});
+
+$("#mdCloseEditBtn")?.addEventListener("click", () => $("#smQuickEditDialog")?.close());
+$("#mdQuickEditForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const id = $("#mdEditProdId").value.trim();
+  const prod = productsCache.find(p => p.id === id);
+  if (!prod) return;
+  const price = Math.round(Number($("#mdEditPrice").value) || 0);
+  const stockCount = Math.max(0, Math.round(Number($("#mdEditStock").value) || 0));
+  if (price < 1) return;
+  const btn = $("#mdEditSaveBtn");
+  btn.disabled = true;
+  try {
+    const data = await apiAuth(`/api/products/${encodeURIComponent(id)}`, "PUT", {
+      title: prod.title,
+      category: prod.category,
+      price,
+      originalPrice: prod.originalPrice || 0,
+      stockCount,
+      stockStatus: stockCount === 0 ? "OUT_OF_STOCK" : "IN_STOCK",
+      resellerBonus: prod.resellerBonus || 0,
+      description: prod.description || ""
+    });
+    const idx = productsCache.findIndex(p => p.id === id);
+    if (idx >= 0 && data.product) productsCache[idx] = data.product;
+    $("#smQuickEditDialog")?.close();
+    renderProducts();
+    loadAnalytics(selectedShopId);
+    showMsg(`${prod.title} update ho gaya (${fmtRsSpace(price)} · Stock ${stockCount}).`, "success");
+  } catch (err) {
+    showMsg(err.message || "Rate update nahi ho saka.", "error", true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#mdSeeAllProdsBtn")?.addEventListener("click", () => setDashTab("products"));
+$("#mdDealBarBtn")?.addEventListener("click", () => {
+  setDashTab("deals");
+  $("#smDealsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  syncDealOrigPriceFromProduct();
+  updateDealDiscountHint();
+});
+$("#mdAcceptOrderBtn")?.addEventListener("click", () => handleMdOrderDecision("CONFIRMED"));
+$("#mdRejectOrderBtn")?.addEventListener("click", () => handleMdOrderDecision("CANCELLED"));
 
 onAuthStateChanged(auth, user => {
   currentUser = user;
@@ -1576,5 +2112,7 @@ onAuthStateChanged(auth, user => {
   $("#smWorkspace").hidden = !user;
   if (user) {
     loadMyShops().finally(() => captureShopReferralCode());
+  } else {
+    document.body.classList.remove("is-meri-dukaan");
   }
 });

@@ -279,6 +279,10 @@ if ("serviceWorker" in navigator) {
 
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (!hadController || reloadingForUpdate) return;
+      const p = String(location.pathname || "").toLowerCase();
+      if (p.endsWith("/login.html") || p.endsWith("/signup.html") || p.endsWith("/verify-email.html") || p.endsWith("/post.html")) {
+        return;
+      }
       try {
         const last = Number(sessionStorage.getItem("wm_sw_reloaded_at") || "0");
         if (last && (Date.now() - last) < 10000) return;

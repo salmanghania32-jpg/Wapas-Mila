@@ -558,7 +558,7 @@ function samplePath(route) {
 
 test("every registered Express API route dispatches to a Worker handler", async () => {
   const expressSource = await readFile(new URL("../server/index.js", import.meta.url), "utf8");
-  const expressRoutes = Array.from(expressSource.matchAll(/app\.(get|post|put|delete)\("([^"]+)"/g))
+  const expressRoutes = Array.from(expressSource.matchAll(/app\.(get|post|put|patch|delete)\("([^"]+)"/g))
     .map(match => `${match[1].toUpperCase()} ${match[2]}`)
     .filter(route => route !== "GET /api/health")
     .sort();
@@ -569,7 +569,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 147);
+  assert.equal(apiRouteInventory.length, 151);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",

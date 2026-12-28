@@ -71,9 +71,20 @@ function waOrderHref(phone, text) {
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
-const urlRef = new URLSearchParams(location.search).get("ref") || "";
+const urlRef = (new URLSearchParams(location.search).get("ref") || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20);
 if (urlRef) {
-  try { sessionStorage.setItem("wm_ref_code", urlRef.toUpperCase().slice(0, 20)); } catch { /* ignore */ }
+  try {
+    sessionStorage.setItem("wm_ref_code", urlRef);
+    const clickKey = `wm_ref_clicked_${urlRef}`;
+    if (!sessionStorage.getItem(clickKey)) {
+      sessionStorage.setItem(clickKey, "1");
+      fetch("/api/public/reseller-click", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: urlRef })
+      }).catch(() => {});
+    }
+  } catch { /* ignore */ }
 }
 
 function activeRefCode() {

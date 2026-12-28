@@ -6,12 +6,29 @@ const $$ = s => [...document.querySelectorAll(s)];
 
 let currentUser = null;
 let currentCode = "";
+let currentPartnerCode = "";
 let currentReseller = null;
 let currentPartner = null;
 let workspaceData = null;
+let partnerWorkspaceData = null;
 let editingReseller = false;
 let editingPartner = false;
-const MIN_WITHDRAW = 1000;
+let showAllOrders = false;
+let showAllPartnerShops = false;
+let earningsHidden = false;
+const MIN_WITHDRAW = 500;
+const PARTNER_REF_KEY = "wm_partner_ref_code";
+
+// Capture partner invite code (?pref=CODE or ?ref=CODE) for automatic team linking
+try {
+  const sp = new URLSearchParams(location.search);
+  const incomingRef = (sp.get("pref") || sp.get("ref") || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20);
+  if (incomingRef) localStorage.setItem(PARTNER_REF_KEY, incomingRef);
+} catch { /* ignore */ }
+
+function getSavedPartnerRef() {
+  try { return (localStorage.getItem(PARTNER_REF_KEY) || "").trim(); } catch { return ""; }
+}
 
 function h(tag, attrs = {}, ...kids) {
   const node = document.createElement(tag);
@@ -39,8 +56,41 @@ function safeSrc(url) {
   } catch { return ""; }
 }
 
+const fmtRs = n => `Rs ${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
 const fmtPkr = n => `Rs. ${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
 const fmtDate = ms => (ms ? new Date(ms).toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" }) : "—");
+
+function fmtRelativeUrdu(ms) {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  const now = new Date();
+  const timeStr = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+  const startOfDay = dt => new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+  const diffDays = Math.round((startOfDay(now) - startOfDay(d)) / (24 * 60 * 60 * 1000));
+  if (diffDays === 0) return `Aaj, ${timeStr}`;
+  if (diffDays === 1) return `Kal, ${timeStr}`;
+  return `${d.toLocaleDateString("en-PK", { day: "numeric", month: "short" })}, ${timeStr}`;
+}
+
+function toWaPhone(num) {
+  const digits = String(num || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("92")) return digits;
+  if (digits.startsWith("0")) return `92${digits.slice(1)}`;
+  return `92${digits}`;
+}
+
+function waDirectHref(num, text) {
+  const ph = toWaPhone(num);
+  return ph ? `https://wa.me/${ph}?text=${encodeURIComponent(String(text || ""))}` : `https://wa.me/?text=${encodeURIComponent(String(text || ""))}`;
+}
+
+const waShareHref = text => `https://wa.me/?text=${encodeURIComponent(String(text || ""))}`;
+
+function firstName(str, fallback = "Dost") {
+  const clean = String(str || "").trim();
+  return clean ? clean.split(/\s+/)[0].slice(0, 22) : fallback;
+}
 
 function showMsg(text, kind = "info") {
   const el = $("#partnerMsg");
@@ -67,12 +117,10 @@ function syncCopyFallback(text) {
     ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
     ta.style.top = "-9999px";
-    ta.style.left = "-9999px";
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.focus();
     ta.select();
-    ta.setSelectionRange(0, ta.value.length);
     const ok = document.execCommand("copy");
     document.body.removeChild(ta);
     return ok;
@@ -111,45 +159,6 @@ async function copyText(text, successMsg, btn = null) {
   }
 }
 
-const waShareHref = text => `https://wa.me/?text=${encodeURIComponent(String(text || ""))}`;
-
-function renderGiftBanner({ mountId, storageKey, kicker, title, message, perks }) {
-  const mount = $(mountId);
-  if (!mount) return;
-  try {
-    if (localStorage.getItem(storageKey) === "1") {
-      mount.replaceChildren();
-      return;
-    }
-  } catch { /* ignore */ }
-  const giftSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  giftSvg.setAttribute("viewBox", "0 0 24 24");
-  giftSvg.setAttribute("fill", "none");
-  giftSvg.setAttribute("stroke", "currentColor");
-  giftSvg.setAttribute("stroke-width", "2");
-  giftSvg.setAttribute("stroke-linecap", "round");
-  giftSvg.setAttribute("stroke-linejoin", "round");
-  giftSvg.innerHTML = '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>';
-  const closeBtn = h("button", { type: "button", class: "wm-gift-close", onclick: () => {
-    try { localStorage.setItem(storageKey, "1"); } catch { /* ignore */ }
-    mount.replaceChildren();
-  } }, "Got it ✓");
-  mount.replaceChildren(
-    h("div", { class: "wm-gift-banner", role: "status" },
-      h("div", { class: "wm-gift-main" },
-        h("div", { class: "wm-gift-icon", "aria-hidden": "true" }, giftSvg),
-        h("div", { class: "wm-gift-copy" },
-          h("span", { class: "wm-gift-kicker", text: kicker }),
-          h("h3", { text: title }),
-          h("p", { text: message }),
-          perks?.length ? h("div", { class: "wm-gift-perks" }, ...perks.map(p => h("span", { class: "wm-gift-perk", text: p }))) : null
-        )
-      ),
-      closeBtn
-    )
-  );
-}
-
 async function apiAuth(path, method = "GET", body) {
   if (!currentUser) throw new Error("Please log in first.");
   const token = await currentUser.getIdToken();
@@ -166,6 +175,26 @@ async function apiAuth(path, method = "GET", body) {
   return data;
 }
 
+function setAvatar(el, name) {
+  if (!el) return;
+  const photo = safeSrc(currentUser?.photoURL);
+  if (photo) {
+    el.replaceChildren(h("img", { src: photo, alt: name || "Profile", referrerpolicy: "no-referrer" }));
+  } else {
+    const init = String(name || "U").trim().slice(0, 1).toUpperCase() || "U";
+    el.replaceChildren(h("span", { text: init }));
+  }
+}
+
+function updateDashboardBodyClass() {
+  const activeRes = $("#reseller") && !$("#reseller").hidden;
+  const activePart = $("#partner") && !$("#partner").hidden;
+  const resApproved = Boolean(currentReseller && (currentReseller.status === "APPROVED" || currentReseller.status === "ACTIVE") && !editingReseller);
+  const partApproved = Boolean(currentPartner && currentPartner.status === "APPROVED" && !editingPartner);
+  document.body.classList.toggle("is-reseller-dashboard", activeRes && resApproved);
+  document.body.classList.toggle("is-partner-dashboard", activePart && partApproved);
+}
+
 // ---------- Top Workspace Tabs ----------
 function switchWsTab(tab, updateHash = true) {
   const target = tab === "partner" ? "partner" : "reseller";
@@ -174,11 +203,12 @@ function switchWsTab(tab, updateHash = true) {
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-selected", active ? "true" : "false");
   });
-  $("#reseller").hidden = target !== "reseller";
-  $("#partner").hidden = target !== "partner";
+  if ($("#reseller")) $("#reseller").hidden = target !== "reseller";
+  if ($("#partner")) $("#partner").hidden = target !== "partner";
   if (updateHash && location.hash !== `#${target}`) {
     history.replaceState(null, "", `#${target}`);
   }
+  updateDashboardBodyClass();
 }
 
 $$(".wm-ws-tab").forEach(btn => btn.addEventListener("click", () => switchWsTab(btn.dataset.wsTab)));
@@ -200,11 +230,10 @@ syncTabFromHash();
 // ---------- Reseller Workspace Inner Tabs ----------
 function switchRwSubtab(name) {
   $$(".wm-rw-subtab").forEach(b => b.classList.toggle("is-active", b.dataset.rwTab === name));
-  $("#rwTabCatalog").hidden = name !== "catalog";
-  $("#rwTabLinks").hidden = name !== "links";
-  $("#rwTabCommissions").hidden = name !== "commissions";
-  $("#rwTabWithdrawals").hidden = name !== "withdrawals";
-  $("#rwTabShops").hidden = name !== "shops";
+  if ($("#rwTabCatalog")) $("#rwTabCatalog").hidden = name !== "catalog";
+  if ($("#rwTabLinks")) $("#rwTabLinks").hidden = name !== "links";
+  if ($("#rwTabWithdrawals")) $("#rwTabWithdrawals").hidden = name !== "withdrawals";
+  if ($("#rwTabShops")) $("#rwTabShops").hidden = name !== "shops";
 }
 $$(".wm-rw-subtab").forEach(b => b.addEventListener("click", () => switchRwSubtab(b.dataset.rwTab)));
 
@@ -229,7 +258,7 @@ async function loadPublicPartners() {
   }
 }
 
-// ---------- Reseller Rendering ----------
+// ---------- Helpers ----------
 function detailBox(label, val) {
   return h("div", { class: "wm-ws-detail-box" },
     h("small", { text: label }),
@@ -237,35 +266,50 @@ function detailBox(label, val) {
   );
 }
 
+function statusChipClass(status) {
+  if (status === "APPROVED" || status === "PAID") return "is-approved";
+  if (status === "REJECTED" || status === "CANCELLED" || status === "RETURNED") return "is-rejected";
+  return "is-pending";
+}
+
+function orderBadgeInfo(status) {
+  if (status === "APPROVED" || status === "PAID") return { cls: "is-paid", text: "✓ Paid" };
+  if (status === "RETURNED" || status === "CANCELLED" || status === "REJECTED") return { cls: "is-wapsi", text: "Wapsi" };
+  return { cls: "is-pending", text: "Pending" };
+}
+
+// ---------- RESELLER DASHBOARD ----------
 function prefillResellerForm(r) {
   if (!r) return;
-  $("#resFullName").value = r.displayName || currentUser?.displayName || "";
-  $("#resPhone").value = r.phone || "";
-  $("#resCity").value = r.city || "";
-  $("#resArea").value = r.area || "";
-  $("#resPayoutMethod").value = r.payoutMethod || "EASYPAISA";
-  $("#resPayoutTitle").value = r.payoutTitle || r.displayName || "";
-  $("#resPayoutNumber").value = r.payoutNumber || "";
-  $("#resChannel").value = r.promotionChannel || "WhatsApp Groups & Status";
-  $("#resNote").value = r.note || "";
+  if ($("#resFullName")) $("#resFullName").value = r.displayName || currentUser?.displayName || "";
+  if ($("#resPhone")) $("#resPhone").value = r.phone || "";
+  if ($("#resCity")) $("#resCity").value = r.city || "";
+  if ($("#resArea")) $("#resArea").value = r.area || "";
+  if ($("#resPayoutMethod")) $("#resPayoutMethod").value = r.payoutMethod === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
+  if ($("#resPayoutTitle")) $("#resPayoutTitle").value = r.payoutTitle || r.displayName || "";
+  if ($("#resPayoutNumber")) $("#resPayoutNumber").value = r.payoutNumber || "";
+  if ($("#resChannel")) $("#resChannel").value = r.promotionChannel || "WhatsApp Groups & Status";
+  if ($("#resNote")) $("#resNote").value = r.note || "";
 }
 
 function renderResellerGate(r) {
   const statusCard = $("#resellerStatusCard");
   const applyCard = $("#resellerApplyCard");
   const wsBox = $("#resellerWorkspaceBox");
+  if (!statusCard || !applyCard || !wsBox) return;
 
   if (!r) {
     statusCard.hidden = true;
     wsBox.hidden = true;
     applyCard.hidden = false;
-    $("#resellerApplyHeading").textContent = "Apply for Reseller Workspace";
+    $("#resellerApplyHeading").textContent = "Apply for Reseller Dashboard";
     $("#resellerSubmitBtn").textContent = "Submit Reseller Application";
     $("#cancelResellerEditBtn").hidden = true;
     if (currentUser) {
       if (!$("#resFullName").value) $("#resFullName").value = currentUser.displayName || "";
       if (!$("#resPayoutTitle").value) $("#resPayoutTitle").value = currentUser.displayName || "";
     }
+    updateDashboardBodyClass();
     return;
   }
 
@@ -274,6 +318,7 @@ function renderResellerGate(r) {
     statusCard.hidden = true;
     applyCard.hidden = true;
     wsBox.hidden = false;
+    updateDashboardBodyClass();
     return;
   }
 
@@ -285,6 +330,7 @@ function renderResellerGate(r) {
     $("#resellerApplyHeading").textContent = "Update Reseller Details";
     $("#resellerSubmitBtn").textContent = "Save & Submit for Review";
     $("#cancelResellerEditBtn").hidden = false;
+    updateDashboardBodyClass();
     return;
   }
 
@@ -303,7 +349,7 @@ function renderResellerGate(r) {
     title.textContent = "Your reseller application could not be approved yet";
     desc.textContent = r.adminNote
       ? `Admin note: ${r.adminNote}. Update your details below and resubmit for review.`
-      : "Please double-check your name, phone, and payout wallet details, then resubmit.";
+      : "Please double-check your name, phone, and Easypaisa/JazzCash details, then resubmit.";
   } else if (status === "SUSPENDED") {
     chip.textContent = "Suspended";
     title.textContent = "Your reseller workspace is temporarily paused";
@@ -311,7 +357,7 @@ function renderResellerGate(r) {
   } else {
     chip.textContent = "Pending Admin Approval";
     title.textContent = "Your reseller application is under Admin review";
-    desc.textContent = "Once Admin verifies your details and payout wallet, your full Reseller Workspace (approved product catalog, custom pricing links, automatic commissions & Rs. 1,000 minimum withdrawals) will unlock automatically here.";
+    desc.textContent = "Admin approval ke baad aapka naya Reseller Dashboard (referral link & code, products, automatic kamai aur Rs. 500 Easypaisa / JazzCash withdrawal) khud unlock ho jayega.";
   }
 
   $("#resellerSubmittedGrid").replaceChildren(
@@ -324,6 +370,110 @@ function renderResellerGate(r) {
     detailBox("Promotion Channel", r.promotionChannel),
     detailBox("Assigned Code", r.code)
   );
+  updateDashboardBodyClass();
+}
+
+function renderResellerAmounts() {
+  if (!workspaceData) return;
+  const w = workspaceData.wallet || {};
+  const mask = "Rs ••••";
+  if ($("#rdTodayEarned")) $("#rdTodayEarned").textContent = earningsHidden ? mask : fmtRs(w.todayEarnings);
+  if ($("#rdMonthEarned")) $("#rdMonthEarned").textContent = earningsHidden ? mask : fmtRs(w.monthEarnings);
+  if ($("#rdPendingEarned")) $("#rdPendingEarned").textContent = earningsHidden ? mask : fmtRs(w.pendingCommission);
+  if ($("#rdPaidEarned")) $("#rdPaidEarned").textContent = earningsHidden ? mask : fmtRs(w.paidEarnings ?? w.totalEarned);
+  const eyeBtn = $("#rdEyeToggle");
+  if (eyeBtn) eyeBtn.setAttribute("aria-pressed", earningsHidden ? "true" : "false");
+}
+
+function buildProductShareUrl(prod, price) {
+  return `${location.origin}/shops.html?shop=${encodeURIComponent(prod.shopId)}&product=${encodeURIComponent(prod.id)}&ref=${encodeURIComponent(currentCode)}&rp=${encodeURIComponent(price)}`;
+}
+
+function buildProductWaMessage(prod, price) {
+  const orig = Number(prod.originalPrice) || 0;
+  const priceLine = orig > price ? `Rate: ${fmtRs(price)} (Pehle ${fmtRs(orig)})` : `Rate: ${fmtRs(price)}`;
+  return `${prod.title}\n${priceLine}\nDukaan: ${prod.shopName} (${prod.shopCity})\nOrder karein (COD / Easypaisa / JazzCash):\n${buildProductShareUrl(prod, price)}\nReferral Code: ${currentCode}`;
+}
+
+function renderBestsellers() {
+  const grid = $("#rdBestsellersGrid");
+  if (!grid || !workspaceData) return;
+  const products = Array.isArray(workspaceData.products) ? workspaceData.products : [];
+  const top = products.slice(0, 4);
+  if (!top.length) {
+    grid.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi approved products nahi hain. Jald naye products aa jayenge." }));
+    return;
+  }
+  grid.replaceChildren(...top.map((prod, idx) => {
+    const imgUrl = safeSrc(prod.imageUrl);
+    const price = prod.savedLink ? prod.savedLink.customPrice : prod.basePrice;
+    const orig = Number(prod.originalPrice) || 0;
+    const earn = Math.max(0, Number(prod.estimatedCommission) || 0) + Math.max(0, price - Number(prod.basePrice || 0));
+    const waHref = waShareHref(buildProductWaMessage(prod, price));
+    return h("article", { class: `rd-bs-card${idx === 0 ? " is-top" : ""}` },
+      h("div", { class: "rd-bs-media" },
+        idx === 0 ? h("span", { class: "rd-bs-badge", text: "#1 BEST SELLER" }) : null,
+        imgUrl
+          ? h("img", { src: imgUrl, alt: prod.title, loading: "lazy" })
+          : h("div", { class: "wm-shop-ph-icon", text: (prod.category || "P").slice(0, 1).toUpperCase() })
+      ),
+      h("div", { class: "rd-bs-body" },
+        h("h4", { text: prod.title }),
+        h("p", { class: "rd-bs-meta", text: [prod.category, prod.shopCity].filter(Boolean).join(" • ") }),
+        h("div", { class: "rd-bs-prices" },
+          h("strong", { text: fmtRs(price) }),
+          orig > price ? h("del", { text: fmtRs(orig) }) : null
+        ),
+        h("div", { class: "rd-bs-earn", text: `Tumhari Kamai ${fmtRs(earn)}` }),
+        h("a", {
+          class: `rd-bs-share${idx === 0 ? " is-solid" : ""}`,
+          href: waHref,
+          target: "_blank",
+          rel: "noopener noreferrer"
+        }, "Share Karo")
+      )
+    );
+  }));
+}
+
+function renderResellerOrders() {
+  const listEl = $("#rdOrdersList");
+  const seeAllBtn = $("#rdSeeAllOrdersBtn");
+  if (!listEl || !workspaceData) return;
+  const all = Array.isArray(workspaceData.commissions) ? workspaceData.commissions : [];
+  if (seeAllBtn) {
+    seeAllBtn.hidden = all.length <= 4;
+    seeAllBtn.textContent = showAllOrders ? "Kam Dekho ›" : "Sab Dekho ›";
+  }
+  const items = showAllOrders ? all : all.slice(0, 4);
+  if (!items.length) {
+    listEl.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi koi order nahi aaya. Apna link share karke kamai shuru karein." }));
+    return;
+  }
+  listEl.replaceChildren(...items.map(c => {
+    const imgUrl = safeSrc(c.productImageUrl);
+    const badge = orderBadgeInfo(c.status);
+    const title = c.productTitle || c.description || c.shopName || "Referral Order";
+    const subParts = [];
+    if (c.orderCode) subParts.push(`#${c.orderCode}`);
+    else if (c.kind === "PRO_UPGRADE") subParts.push("Pro Shop Bonus");
+    subParts.push(fmtRelativeUrdu(c.createdAt));
+    return h("div", { class: "rd-order-row" },
+      h("div", { class: "rd-order-thumb" },
+        imgUrl
+          ? h("img", { src: imgUrl, alt: title, loading: "lazy" })
+          : h("span", { text: (title || "P").slice(0, 1).toUpperCase() })
+      ),
+      h("div", { class: "rd-order-copy" },
+        h("strong", { text: title }),
+        h("span", { text: subParts.join(" • ") })
+      ),
+      h("div", { class: "rd-order-right" },
+        h("strong", { class: badge.cls === "is-wapsi" ? "is-cut" : "", text: badge.cls === "is-wapsi" ? `-${fmtRs(c.amount)}` : fmtRs(c.amount) }),
+        h("span", { class: `rd-status-pill ${badge.cls}`, text: badge.text })
+      )
+    );
+  }));
 }
 
 function renderCatalog() {
@@ -367,13 +517,10 @@ function renderCatalog() {
     const updateProfit = () => {
       const val = Math.round(Number(priceInput.value) || prod.basePrice);
       const extraMargin = Math.max(0, val - prod.basePrice);
-      profitLine.textContent = `Auto Commission: ${fmtPkr(prod.estimatedCommission)} · Extra Price Margin: ${fmtPkr(extraMargin)} · Total Est: ${fmtPkr(prod.estimatedCommission + extraMargin)}`;
+      profitLine.textContent = `Auto Kamai: ${fmtRs(prod.estimatedCommission)} · Extra Margin: ${fmtRs(extraMargin)} · Total: ${fmtRs(prod.estimatedCommission + extraMargin)}`;
     };
     updateProfit();
     priceInput.addEventListener("input", updateProfit);
-
-    const buildShareUrl = price => `${location.origin}/shops.html?shop=${encodeURIComponent(prod.shopId)}&product=${encodeURIComponent(prod.id)}&ref=${encodeURIComponent(currentCode)}&rp=${encodeURIComponent(price)}`;
-    const buildAdPost = price => `${prod.title}\nPrice: ${fmtPkr(price)}\nStore: ${prod.shopName} (${prod.shopCity})\nOrder safely (COD / Online): ${buildShareUrl(price)}`;
 
     const saveBtn = h("button", { type: "button", class: "btn btn-sm" }, saved ? "Update Link" : "Save My Link");
     saveBtn.addEventListener("click", async () => {
@@ -382,7 +529,7 @@ function renderCatalog() {
       saveBtn.textContent = "Saving...";
       try {
         await apiAuth("/api/reseller/links", "POST", { productId: prod.id, customPrice });
-        showMsg(`Link saved for "${prod.title}" at ${fmtPkr(customPrice)}!`, "success");
+        showMsg(`Link saved for "${prod.title}" at ${fmtRs(customPrice)}!`, "success");
         await loadResellerWorkspace();
       } catch (err) {
         showMsg(err.message, "error");
@@ -394,35 +541,35 @@ function renderCatalog() {
     const copyLinkBtn = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "Copy Link");
     copyLinkBtn.addEventListener("click", () => {
       const price = Math.max(prod.basePrice, Math.round(Number(priceInput.value) || prod.basePrice));
-      copyText(buildShareUrl(price), "Trackable referral product link copied!", copyLinkBtn);
+      copyText(buildProductShareUrl(prod, price), "Referral product link copied!", copyLinkBtn);
     });
 
     const waBtn = h("a", {
       class: "btn btn-whatsapp btn-sm",
-      href: waShareHref(buildAdPost(defaultCustom)),
+      href: waShareHref(buildProductWaMessage(prod, defaultCustom)),
       target: "_blank",
       rel: "noopener noreferrer"
     }, "WhatsApp");
     priceInput.addEventListener("input", () => {
       const price = Math.max(prod.basePrice, Math.round(Number(priceInput.value) || prod.basePrice));
-      waBtn.setAttribute("href", waShareHref(buildAdPost(price)));
+      waBtn.setAttribute("href", waShareHref(buildProductWaMessage(prod, price)));
     });
 
     const imgUrl = safeSrc(prod.imageUrl);
     return h("article", { class: `wm-aff-card${saved ? " is-saved" : ""}` },
       h("div", { class: "wm-aff-media" },
         imgUrl ? h("img", { src: imgUrl, alt: prod.title, loading: "lazy" }) : h("div", { class: "wm-shop-ph-icon", text: (prod.category || "P").slice(0, 1).toUpperCase() }),
-        h("span", { class: "wm-aff-comm-badge", text: `+${fmtPkr(prod.estimatedCommission)} Auto Comm.` })
+        h("span", { class: "wm-aff-comm-badge", text: `+${fmtRs(prod.estimatedCommission)} Kamai` })
       ),
       h("div", { class: "wm-aff-body" },
         h("p", { class: "wm-aff-meta", text: `${prod.shopName} · ${prod.shopCity} · ${prod.category}` }),
         h("h3", { text: prod.title }),
         h("div", { class: "wm-aff-price-row" },
-          h("span", { class: "hint", text: "Shop Base Price" }),
-          h("strong", { text: fmtPkr(prod.basePrice) })
+          h("span", { class: "hint", text: "Shop Rate" }),
+          h("strong", { text: fmtRs(prod.basePrice) })
         ),
         h("div", { class: "wm-aff-margin-box" },
-          h("label", { text: "Set Your Selling Price (PKR):" }),
+          h("label", { text: "Apna Selling Rate (Rs):" }),
           h("div", { class: "wm-aff-margin-row" },
             priceInput,
             saved ? h("span", { class: "wm-ws-status-chip is-approved", text: "Saved" }) : null
@@ -439,24 +586,21 @@ function renderSavedLinks() {
   const wrap = $("#rwLinksWrap");
   if (!wrap || !workspaceData) return;
   const links = Array.isArray(workspaceData.links) ? workspaceData.links : [];
-  $("#rwLinksCount").textContent = String(links.length);
+  if ($("#rwLinksCount")) $("#rwLinksCount").textContent = String(links.length);
   if (!links.length) {
-    wrap.replaceChildren(h("div", { class: "wm-ws-gate-card" },
-      h("p", { class: "wm-mkt-empty", text: "You haven't saved any product links yet. Open Live Products Catalog, set your selling price, and click Save My Link." })
-    ));
+    wrap.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi koi link save nahi hai. Full Catalog se apna selling rate set kar ke Save karein." }));
     return;
   }
   const rows = links.map(lnk => {
     const shareUrl = `${location.origin}${lnk.sharePath || `/shops.html?shop=${encodeURIComponent(lnk.shopId)}&product=${encodeURIComponent(lnk.productId)}&ref=${encodeURIComponent(currentCode)}`}`;
-    const waText = `${lnk.productTitle}\nPrice: ${fmtPkr(lnk.customPrice)}\nStore: ${lnk.shopName} (${lnk.shopCity})\nOrder safely (COD / Online): ${shareUrl}`;
-    const copyRowBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy Link");
-    copyRowBtn.addEventListener("click", () => copyText(shareUrl, "Product referral link copied!", copyRowBtn));
+    const waText = `${lnk.productTitle}\nRate: ${fmtRs(lnk.customPrice)}\nDukaan: ${lnk.shopName} (${lnk.shopCity})\nOrder karein:\n${shareUrl}\nReferral Code: ${currentCode}`;
+    const copyRowBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy");
+    copyRowBtn.addEventListener("click", () => copyText(shareUrl, "Link copied!", copyRowBtn));
     const removeBtn = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "Remove");
     removeBtn.addEventListener("click", async () => {
       removeBtn.disabled = true;
       try {
         await apiAuth(`/api/reseller/links/${encodeURIComponent(lnk.id)}`, "DELETE");
-        showMsg("Saved link removed.", "success");
         await loadResellerWorkspace();
       } catch (err) {
         showMsg(err.message, "error");
@@ -465,10 +609,10 @@ function renderSavedLinks() {
     });
     return h("tr", {},
       h("td", {}, h("strong", { text: lnk.productTitle }), h("div", { class: "hint", text: `${lnk.shopName} · ${lnk.shopCity}` })),
-      h("td", { text: fmtPkr(lnk.basePrice) }),
-      h("td", {}, h("strong", { text: fmtPkr(lnk.customPrice) })),
-      h("td", { text: fmtPkr(lnk.margin) }),
-      h("td", { text: `${lnk.ordersCount || 0} orders (${fmtPkr(lnk.totalSales || 0)})` }),
+      h("td", { text: fmtRs(lnk.basePrice) }),
+      h("td", {}, h("strong", { text: fmtRs(lnk.customPrice) })),
+      h("td", { text: fmtRs(lnk.margin) }),
+      h("td", { text: `${lnk.ordersCount || 0} orders` }),
       h("td", {},
         h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
           h("a", { class: "btn btn-whatsapp btn-sm", href: waShareHref(waText), target: "_blank", rel: "noopener noreferrer" }, "WhatsApp"),
@@ -481,11 +625,11 @@ function renderSavedLinks() {
   wrap.replaceChildren(h("div", { class: "wm-ledger-wrap" },
     h("table", { class: "wm-ledger-table" },
       h("thead", {}, h("tr", {},
-        h("th", { text: "Product & Store" }),
-        h("th", { text: "Shop Price" }),
-        h("th", { text: "My Price" }),
-        h("th", { text: "Extra Margin" }),
-        h("th", { text: "Performance" }),
+        h("th", { text: "Product" }),
+        h("th", { text: "Shop Rate" }),
+        h("th", { text: "My Rate" }),
+        h("th", { text: "Margin" }),
+        h("th", { text: "Orders" }),
         h("th", { text: "Actions" })
       )),
       h("tbody", {}, ...rows)
@@ -493,64 +637,25 @@ function renderSavedLinks() {
   ));
 }
 
-function statusChipClass(status) {
-  if (status === "APPROVED" || status === "PAID") return "is-approved";
-  if (status === "REJECTED" || status === "CANCELLED") return "is-rejected";
-  return "is-pending";
-}
-
-function renderCommissions() {
-  const wrap = $("#rwCommissionsWrap");
-  if (!wrap || !workspaceData) return;
-  const list = Array.isArray(workspaceData.commissions) ? workspaceData.commissions : [];
-  if (!list.length) {
-    wrap.replaceChildren(h("div", { class: "wm-ws-gate-card" },
-      h("p", { class: "wm-mkt-empty", text: "No commissions yet. When a buyer orders through your referral link or a referred shop upgrades to Pro, your earnings appear here automatically." })
-    ));
+function renderWithdrawalsTable(wrapId, list) {
+  const wrap = $(wrapId);
+  if (!wrap) return;
+  if (!Array.isArray(list) || !list.length) {
+    wrap.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi koi withdrawal request nahi hai. Kam se kam Rs 500 hone par Paisa Nikalo dabayein." }));
     return;
   }
   wrap.replaceChildren(h("div", { class: "wm-ledger-wrap" },
     h("table", { class: "wm-ledger-table" },
       h("thead", {}, h("tr", {},
         h("th", { text: "Date" }),
-        h("th", { text: "Type" }),
-        h("th", { text: "Details" }),
-        h("th", { text: "Amount" }),
-        h("th", { text: "Status" })
-      )),
-      h("tbody", {}, ...list.map(c => h("tr", {},
-        h("td", { text: fmtDate(c.createdAt) }),
-        h("td", { text: c.kind === "ORDER_REFERRAL" ? "Product Order" : "Pro Shop Bonus" }),
-        h("td", { text: c.description || c.orderCode || c.shopName || "Referral bonus" }),
-        h("td", {}, h("strong", { text: fmtPkr(c.amount) })),
-        h("td", {}, h("span", { class: `wm-ws-status-chip ${statusChipClass(c.status)}`, text: c.status }))
-      )))
-    )
-  ));
-}
-
-function renderWithdrawals() {
-  const wrap = $("#rwWithdrawalsWrap");
-  if (!wrap || !workspaceData) return;
-  const list = Array.isArray(workspaceData.withdrawals) ? workspaceData.withdrawals : [];
-  if (!list.length) {
-    wrap.replaceChildren(h("div", { class: "wm-ws-gate-card" },
-      h("p", { class: "wm-mkt-empty", text: "No withdrawal requests yet. Once your Available Balance reaches Rs. 1,000, request a payout anytime from the panel above." })
-    ));
-    return;
-  }
-  wrap.replaceChildren(h("div", { class: "wm-ledger-wrap" },
-    h("table", { class: "wm-ledger-table" },
-      h("thead", {}, h("tr", {},
-        h("th", { text: "Date" }),
-        h("th", { text: "Amount" }),
-        h("th", { text: "Payout Account" }),
+        h("th", { text: "Rakham" }),
+        h("th", { text: "Account" }),
         h("th", { text: "Status" }),
-        h("th", { text: "TX Ref / Note" })
+        h("th", { text: "Ref" })
       )),
       h("tbody", {}, ...list.map(w => h("tr", {},
         h("td", { text: fmtDate(w.createdAt) }),
-        h("td", {}, h("strong", { text: fmtPkr(w.amount) })),
+        h("td", {}, h("strong", { text: fmtRs(w.amount) })),
         h("td", { text: `${w.payoutMethod || ""} · ${w.payoutNumber || ""}` }),
         h("td", {}, h("span", { class: `wm-ws-status-chip ${statusChipClass(w.status)}`, text: w.status })),
         h("td", { text: [w.txRef ? `Ref: ${w.txRef}` : "", w.adminNote || ""].filter(Boolean).join(" · ") || "—" })
@@ -564,16 +669,14 @@ function renderReferredShops() {
   if (!wrap || !workspaceData) return;
   const shops = Array.isArray(workspaceData.referredShops) ? workspaceData.referredShops : [];
   if (!shops.length) {
-    wrap.replaceChildren(h("div", { class: "wm-ws-gate-card" },
-      h("p", { class: "wm-mkt-empty", text: "No referred shops yet. Share your referral code with local shopkeepers to earn Rs. 150 per Pro upgrade." })
-    ));
+    wrap.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi koi dukaan refer nahi hui. Upar Dukaan Invite Link share karein." }));
     return;
   }
   wrap.replaceChildren(h("div", { class: "wm-ledger-wrap" },
     h("table", { class: "wm-ledger-table" },
       h("thead", {}, h("tr", {},
-        h("th", { text: "Shop Name" }),
-        h("th", { text: "City" }),
+        h("th", { text: "Dukaan" }),
+        h("th", { text: "Shehar" }),
         h("th", { text: "Plan" }),
         h("th", { text: "Status" })
       )),
@@ -599,64 +702,88 @@ async function loadResellerWorkspace() {
     currentReseller = data.reseller;
     currentCode = data.reseller.code;
     const w = data.wallet || {};
+    const lvl = data.level || { number: 1, name: "Bronze Reseller", nextName: "Silver", nextBonusPct: 10, progressPct: 0, ordersRemaining: 5 };
     const avail = Number(w.availableBalance) || 0;
     const reserved = Number(w.reservedWithdrawals) || 0;
     const minW = Number(w.minWithdraw) || MIN_WITHDRAW;
 
-    $("#rwWelcomeTitle").textContent = `Welcome, ${data.reseller.displayName || "Reseller"}`;
-    $("#rwWalletLine").textContent = `${data.reseller.city || ""} · Payout: ${data.reseller.payoutMethod || "EASYPAISA"} (${data.reseller.payoutNumber || ""})`;
-    $("#myRefCodeText").textContent = currentCode;
-    const waStoreBtn = $("#waShareStoreBtn");
-    if (waStoreBtn && currentCode) {
-      const storeUrl = `${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`;
-      waStoreBtn.href = waShareHref(`Assalam-o-Alaikum! Wapas Mila par verified shops se online order karein ya apni dukaan FREE online karein.\nReferral Code: ${currentCode}\nLink: ${storeUrl}`);
-    }
-    renderGiftBanner({
-      mountId: "#resellerGiftBannerMount",
-      storageKey: `wm_gift_reseller_${currentUser.uid}`,
-      kicker: "Congratulations · Welcome Gift Unlocked",
-      title: `Mubarak ho, ${data.reseller.displayName || "Reseller"}! Aapka Reseller Workspace Approve ho gaya`,
-      message: "Aap ko Wapas Mila ka official verified reseller badge aur full earning workspace unlock ho chuka hai. Ab aap apni selling price set kar ke products share karein aur automatic commissions kamayein.",
-      perks: ["Verified Reseller Badge", "Custom Selling Price Links", "1-Tap WhatsApp Share", "Rs. 1,000 Min. Withdrawal"]
-    });
+    const rName = firstName(data.reseller.displayName, "Reseller");
+    if ($("#rdGreeting")) $("#rdGreeting").textContent = `Salaam ${rName}, 👋`;
+    setAvatar($("#rdAvatar"), data.reseller.displayName);
 
+    const lvlShort = String(lvl.name || "Bronze").replace(/\s*Reseller$/i, "");
+    if ($("#rdLevelName")) $("#rdLevelName").textContent = lvl.name || "Bronze Reseller";
+    if ($("#rdLevelNum")) $("#rdLevelNum").textContent = `Level ${lvl.number || 1}`;
+    if ($("#rdTierShort")) $("#rdTierShort").textContent = lvlShort;
+    const badgeEl = $("#rdLevelBadge");
+    if (badgeEl) {
+      const slug = lvlShort.toLowerCase();
+      badgeEl.className = `rd-level-badge is-${["bronze", "silver", "gold", "platinum"].includes(slug) ? slug : "bronze"}`;
+    }
+
+    const delta = Number(w.todayVsYesterdayPct) || 0;
+    if ($("#rdDeltaPill")) $("#rdDeltaPill").textContent = `${delta >= 0 ? "↗" : "↘"} ${delta >= 0 ? "+" : ""}${delta}% kal se`;
+    renderResellerAmounts();
+
+    // Agla Level progress
+    if (lvl.nextName) {
+      if ($("#rdNextLevelTitle")) $("#rdNextLevelTitle").textContent = `Agla Level ${lvl.nextName}`;
+      if ($("#rdNextLevelPct")) $("#rdNextLevelPct").textContent = `${lvl.progressPct}%`;
+      if ($("#rdNextLevelFill")) $("#rdNextLevelFill").style.width = `${lvl.progressPct}%`;
+      if ($("#rdNextLevelTrack")) $("#rdNextLevelTrack").setAttribute("aria-valuenow", String(lvl.progressPct));
+      if ($("#rdNextLevelSub")) $("#rdNextLevelSub").textContent = `Sirf ${lvl.ordersRemaining} order aur, kamai ${lvl.nextBonusPct}% zyada milegi.`;
+    } else {
+      if ($("#rdNextLevelTitle")) $("#rdNextLevelTitle").textContent = "Top Level Achieved!";
+      if ($("#rdNextLevelPct")) $("#rdNextLevelPct").textContent = "100%";
+      if ($("#rdNextLevelFill")) $("#rdNextLevelFill").style.width = "100%";
+      if ($("#rdNextLevelSub")) $("#rdNextLevelSub").textContent = "Aap Platinum Reseller hain — sab se zyada kamai active hai!";
+    }
+
+    // Referral code & links
+    if ($("#myRefCodeText")) $("#myRefCodeText").textContent = currentCode;
+    if ($("#rdCodeInline")) $("#rdCodeInline").textContent = currentCode;
     const uniqueRefUrl = `${location.origin}${data.reseller.referralLinkPath || `/shops.html?ref=${encodeURIComponent(currentCode)}`}`;
     const shopInviteUrl = `${location.origin}${data.reseller.shopInvitePath || `/shop-manager.html?ref=${encodeURIComponent(currentCode)}`}`;
-    if ($("#rwRefLinkInput")) $("#rwRefLinkInput").value = uniqueRefUrl;
     if ($("#rwShopInviteInput")) $("#rwShopInviteInput").value = shopInviteUrl;
     if ($("#rwWaShareLinkBtn")) {
-      const waText = `Assalam-o-Alaikum! Wapas Mila Buy Anything se verified products order karein (COD / Easypaisa / JazzCash):\n${uniqueRefUrl}\nReferral Code: ${currentCode}`;
-      $("#rwWaShareLinkBtn").href = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+      const waText = `Assalam-o-Alaikum! Wapas Mila Bazaar se verified products order karein (COD / Easypaisa / JazzCash):\n${uniqueRefUrl}\nReferral Code: ${currentCode}`;
+      $("#rwWaShareLinkBtn").href = waShareHref(waText);
     }
 
-    $("#kpiAvailable").textContent = fmtPkr(avail);
-    $("#kpiPending").textContent = fmtPkr(w.pendingCommission);
-    $("#kpiEarned").textContent = fmtPkr(w.totalEarned);
-    $("#kpiWithdrawn").textContent = fmtPkr(w.totalWithdrawn);
-    $("#kpiShared").textContent = String(w.totalProductsShared || 0);
-    $("#kpiOrders").textContent = String(w.totalOrdersGenerated || 0);
+    // KPI tiles: Click, Order, Wapsi
+    if ($("#rdClicksCount")) $("#rdClicksCount").textContent = String(w.clicks || 0);
+    if ($("#rdOrdersCount")) $("#rdOrdersCount").textContent = String(w.totalOrdersGenerated || 0);
+    if ($("#rdWapsiCount")) $("#rdWapsiCount").textContent = String(w.returnedOrders || 0);
 
+    // Withdraw modal prep
+    if ($("#kpiAvailable")) $("#kpiAvailable").textContent = fmtPkr(avail);
     const pct = Math.min(100, Math.round((avail / minW) * 100));
-    $("#withdrawProgressFill").style.width = `${pct}%`;
-    $("#withdrawProgressText").textContent = `${fmtPkr(avail)} / ${fmtPkr(minW)} ready to withdraw (${pct}%)`;
-    $("#withdrawReservedText").textContent = reserved > 0 ? `${fmtPkr(reserved)} pending payout` : "";
-
-    $("#rwPayMethod").textContent = data.reseller.payoutMethod || "—";
-    $("#rwPayTitle").textContent = data.reseller.payoutTitle || data.reseller.displayName || "—";
-    $("#rwPayNumber").textContent = data.reseller.payoutNumber || "—";
+    if ($("#withdrawProgressFill")) $("#withdrawProgressFill").style.width = `${pct}%`;
+    if ($("#withdrawProgressText")) $("#withdrawProgressText").textContent = `${fmtRs(avail)} / ${fmtRs(minW)} ready (${pct}%)`;
+    if ($("#withdrawReservedText")) $("#withdrawReservedText").textContent = reserved > 0 ? `${fmtRs(reserved)} pending` : "";
+    if ($("#rwPayTitle")) $("#rwPayTitle").textContent = data.reseller.payoutTitle || data.reseller.displayName || "—";
+    if ($("#rwPayNumber")) $("#rwPayNumber").textContent = data.reseller.payoutNumber || "—";
+    const savedMethod = data.reseller.payoutMethod === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
+    const rRadio = document.querySelector(`input[name="rdPayMethod"][value="${savedMethod}"]`);
+    if (rRadio) rRadio.checked = true;
 
     const canWithdraw = avail >= minW;
-    $("#rwWithdrawBtn").disabled = !canWithdraw;
-    $("#rwWithdrawAmount").max = String(Math.max(minW, avail));
-    $("#rwWithdrawAmount").value = canWithdraw ? String(avail) : "";
-    $("#rwWithdrawHint").textContent = canWithdraw
-      ? `You can withdraw between ${fmtPkr(minW)} and ${fmtPkr(avail)} to your locked account.`
-      : `Earn ${fmtPkr(minW - avail)} more in Available Balance to unlock payout requests.`;
+    if ($("#rwWithdrawBtn")) $("#rwWithdrawBtn").disabled = !canWithdraw;
+    if ($("#rwWithdrawAmount")) {
+      $("#rwWithdrawAmount").max = String(Math.max(minW, avail));
+      $("#rwWithdrawAmount").value = canWithdraw ? String(avail) : "";
+    }
+    if ($("#rwWithdrawHint")) {
+      $("#rwWithdrawHint").textContent = canWithdraw
+        ? `${fmtRs(minW)} se ${fmtRs(avail)} tak Easypaisa / JazzCash me mangwayein.`
+        : `Paisa nikalnay ke liye ${fmtRs(minW - avail)} aur kamayein.`;
+    }
 
+    renderBestsellers();
+    renderResellerOrders();
     renderCatalog();
     renderSavedLinks();
-    renderCommissions();
-    renderWithdrawals();
+    renderWithdrawalsTable("#rwWithdrawalsWrap", data.withdrawals);
     renderReferredShops();
     renderResellerGate(data.reseller);
   } catch (err) {
@@ -664,11 +791,12 @@ async function loadResellerWorkspace() {
   }
 }
 
-// ---------- Partner Rendering ----------
+// ---------- PARTNER DASHBOARD ----------
 function renderPartnerGate(p) {
   const pendingCard = $("#partnerPendingCard");
   const applyCard = $("#partnerApplyCard");
   const wsBox = $("#partnerWorkspaceBox");
+  if (!pendingCard || !applyCard || !wsBox) return;
 
   if (!p) {
     pendingCard.hidden = true;
@@ -677,36 +805,15 @@ function renderPartnerGate(p) {
     if (currentUser && $("#partName") && !$("#partName").value) {
       $("#partName").value = currentUser.displayName || "";
     }
+    updateDashboardBodyClass();
     return;
   }
 
-  if (p.status === "APPROVED") {
+  if (p.status === "APPROVED" && !editingPartner) {
     pendingCard.hidden = true;
     applyCard.hidden = true;
     wsBox.hidden = false;
-    $("#pwTitle").textContent = p.shopName || p.name || "Partner Workspace";
-    $("#pwSubtitle").textContent = `${p.city}${p.area ? ` · ${p.area}` : ""} · Listed live in the Wapas Mila Approved Partners Directory`;
-    $("#pwRoleBadge").textContent = p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point";
-    const pCode = p.partnerCode || "";
-    const pRefUrl = pCode ? `${location.origin}${p.referralLinkPath || `/shops.html?ref=${encodeURIComponent(pCode)}`}` : `${location.origin}/partners.html`;
-    const pInviteUrl = pCode ? `${location.origin}${p.shopInvitePath || `/shop-manager.html?ref=${encodeURIComponent(pCode)}`}` : `${location.origin}${p.directoryLinkPath || `/partners.html`}`;
-    if ($("#pwPartnerCodeText")) $("#pwPartnerCodeText").textContent = pCode || "ACTIVE";
-    if ($("#pwRefLinkInput")) $("#pwRefLinkInput").value = pRefUrl;
-    if ($("#pwDirLinkInput")) $("#pwDirLinkInput").value = pInviteUrl;
-    if ($("#pwWaShareBtn")) {
-      const waText = `Assalam-o-Alaikum! Main Wapas Mila ka Verified ${p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point"} hoon (${p.city}).\nApni shop FREE online karein ya verified shopping karein:\n${pRefUrl}\nPartner Code: ${pCode}`;
-      $("#pwWaShareBtn").href = `https://wa.me/?text=${encodeURIComponent(waText)}`;
-    }
-    $("#pwHours").value = p.operatingHours || "9:00 AM – 9:00 PM";
-    $("#pwAddress").value = p.address || "";
-    $("#pwNote").value = p.message || "";
-    $("#pwProfileMeta").replaceChildren(
-      detailBox("Partner Code", pCode || "Active"),
-      detailBox("Full Name", p.name),
-      detailBox("WhatsApp", p.whatsapp),
-      detailBox("City", p.city),
-      detailBox("Area / Bazaar", p.area || "—")
-    );
+    updateDashboardBodyClass();
     return;
   }
 
@@ -714,6 +821,7 @@ function renderPartnerGate(p) {
   if (editingPartner) {
     pendingCard.hidden = true;
     applyCard.hidden = false;
+    updateDashboardBodyClass();
     return;
   }
 
@@ -726,7 +834,7 @@ function renderPartnerGate(p) {
   $("#partnerStatusTitle").textContent = rejected ? "Partner application needs revision" : "Your partner application is under review";
   $("#partnerStatusDesc").textContent = rejected
     ? (p.adminNote ? `Admin note: ${p.adminNote}` : "Please check your details and resubmit your application.")
-    : "Admin is verifying your shop/office details and WhatsApp number. Your verified Partner Workspace unlocks once approved.";
+    : "Admin approval ke baad aapka naya Partner Dashboard (Rs 200 dukaan, Rs 150 deal, 10% team hissa) unlock ho jayega.";
   $("#editPartnerAppBtn").hidden = !rejected;
   $("#partnerSubmittedGrid").replaceChildren(
     detailBox("Role", p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point"),
@@ -734,8 +842,230 @@ function renderPartnerGate(p) {
     detailBox("Shop / Office", p.shopName || "—"),
     detailBox("City / Area", [p.area, p.city].filter(Boolean).join(", ")),
     detailBox("WhatsApp", p.whatsapp),
-    detailBox("Hours", p.operatingHours || "9:00 AM – 9:00 PM")
+    detailBox("Payout", p.payoutMethod || "EASYPAISA")
   );
+  updateDashboardBodyClass();
+}
+
+function renderPartnerShops() {
+  const wrap = $("#pdShopsList");
+  const toggleBtn = $("#pdToggleAllShopsBtn");
+  if (!wrap || !partnerWorkspaceData) return;
+  const shops = Array.isArray(partnerWorkspaceData.shops) ? partnerWorkspaceData.shops : [];
+  if ($("#pdShopsCount")) $("#pdShopsCount").textContent = String(shops.length);
+  if (toggleBtn) {
+    toggleBtn.hidden = shops.length <= 4;
+    toggleBtn.textContent = showAllPartnerShops ? "Kam Dekho ›" : "Sab Dekho ›";
+  }
+  const items = showAllPartnerShops ? shops : shops.slice(0, 4);
+  if (!items.length) {
+    wrap.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi koi dukaan add nahi hui. Upar Nayi Dukaan Add Karo dabayein." }));
+    return;
+  }
+  wrap.replaceChildren(...items.map(s => {
+    let badgeText = "Free Shop";
+    let badgeCls = "is-free";
+    let icoCls = "is-paid";
+    if (s.state === "DEAL_ACTIVE") {
+      badgeText = "● Deal Chal Rahi";
+      badgeCls = "is-deal";
+      icoCls = "is-deal";
+    } else if (s.state === "EXPIRED") {
+      badgeText = "● Mahina Khatam";
+      badgeCls = "is-expired";
+      icoCls = "is-expired";
+    } else if (s.state === "EXPIRING_SOON") {
+      badgeText = `● ${Math.max(1, s.daysLeft || 1)} Din Bache`;
+      badgeCls = "is-expired";
+      icoCls = "is-expired";
+    } else if (s.state === "PAID") {
+      badgeText = "✓ Mahina Paid";
+      badgeCls = "is-paid";
+      icoCls = "is-paid";
+    }
+    const waText = (s.state === "EXPIRED" || s.state === "EXPIRING_SOON")
+      ? `Assalam-o-Alaikum ${s.name}! Aapki Wapas Mila dukaan ka mahina ${s.state === "EXPIRED" ? "khatam ho gaya hai" : `${Math.max(1, s.daysLeft || 1)} din me khatam hone wala hai`}. Renew karane ke liye rabta karein.`
+      : `Assalam-o-Alaikum ${s.name}! Wapas Mila Partner se rabta.`;
+    return h("div", { class: "pd-shop-row" },
+      h("div", { class: `pd-shop-ico ${icoCls}`, "aria-hidden": "true", text: "🏪" }),
+      h("div", { class: "pd-shop-copy" },
+        h("strong", { text: s.name }),
+        h("span", { text: [s.city, badgeText.replace(/^[●✓]\s*/, "")].filter(Boolean).join(" • ") })
+      ),
+      h("span", { class: `pd-shop-badge ${badgeCls}`, text: badgeText }),
+      h("a", {
+        class: "pd-wa-circle",
+        href: waDirectHref(s.whatsapp, waText),
+        target: "_blank",
+        rel: "noopener noreferrer",
+        "aria-label": `${s.name} WhatsApp`
+      }, "WA")
+    );
+  }));
+}
+
+function renderPartnerTeam() {
+  const wrap = $("#pdTeamList");
+  if (!wrap || !partnerWorkspaceData) return;
+  const team = Array.isArray(partnerWorkspaceData.team) ? partnerWorkspaceData.team : [];
+  if ($("#pdTeamCount")) $("#pdTeamCount").textContent = `${team.length} Member${team.length === 1 ? "" : "s"}`;
+  if (!team.length) {
+    wrap.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi koi reseller team me nahi. Reseller Banao button se invite bhejein." }));
+    return;
+  }
+  wrap.replaceChildren(...team.map(m => h("div", { class: "pd-team-row" },
+    h("div", { class: "pd-team-avatar", "aria-hidden": "true", text: firstName(m.displayName, "R").slice(0, 1).toUpperCase() }),
+    h("div", { class: "pd-team-copy" },
+      h("strong", { text: m.displayName }),
+      h("span", { text: `Reseller • ${m.city || "Pakistan"}` })
+    ),
+    h("div", { class: "pd-share-chip" },
+      h("small", { text: "Mera Hissa" }),
+      h("strong", { text: fmtRs(m.partnerShareEarned) })
+    )
+  )));
+}
+
+async function loadPartnerWorkspace() {
+  if (!currentUser) return;
+  try {
+    const data = await apiAuth("/api/partner/workspace");
+    if (!data.approved) return;
+    partnerWorkspaceData = data;
+    currentPartner = data.partner;
+    currentPartnerCode = data.partner.partnerCode || "";
+    const p = data.partner;
+    const w = data.wallet || {};
+    const lvl = data.level || { number: 1, name: "Bronze Partner", shortName: "Bronze", nextName: "Silver", progressPct: 0, shopsRemaining: 3 };
+
+    const pName = firstName(p.name || p.shopName, "Partner");
+    if ($("#pdGreeting")) $("#pdGreeting").textContent = `Salaam ${pName} 👋`;
+    setAvatar($("#pdAvatar"), p.name || p.shopName);
+    if ($("#pdAreaBadge")) $("#pdAreaBadge").textContent = `📍 ${p.city || "Pakistan"} Area Partner`;
+    if ($("#pdLevelText")) $("#pdLevelText").textContent = `${lvl.name} Level ${lvl.number}`;
+    if ($("#pdLevelPill")) $("#pdLevelPill").textContent = `★ Level ${lvl.number}`;
+    if ($("#pdLevelIcon")) $("#pdLevelIcon").textContent = lvl.number >= 4 ? "💎" : "🏆";
+    if ($("#pdLevelBadge")) {
+      $("#pdLevelBadge").className = `pd-level-badge ${lvl.number >= 4 ? "is-diamond" : "is-gold"}`;
+    }
+
+    if ($("#pdTodayEarned")) $("#pdTodayEarned").textContent = fmtRs(w.todayEarnings);
+    if ($("#pdMonthEarned")) $("#pdMonthEarned").textContent = fmtRs(w.monthEarnings);
+    if ($("#pdPendingEarned")) $("#pdPendingEarned").textContent = fmtRs(w.pendingEarnings);
+    if ($("#pdPaidEarned")) $("#pdPaidEarned").textContent = fmtRs(w.paidEarnings);
+
+    // Yellow Aaj Ka Kaam card (3-day expiry warning)
+    const exp = Array.isArray(data.expiringShops) ? data.expiringShops : [];
+    const taskCard = $("#pdTaskCard");
+    const taskText = $("#pdTaskText");
+    const taskWa = $("#pdTaskWaBtn");
+    if (exp.length) {
+      if (taskCard) taskCard.classList.add("has-alert");
+      if (taskText) {
+        taskText.textContent = exp.length === 1
+          ? `${exp[0].name} ka mahina khatam honay wala hai`
+          : `${exp.length} dukaanon ka mahina khatam honay wala hai`;
+      }
+      if (taskWa) {
+        const firstShop = exp[0];
+        const msg = `Assalam-o-Alaikum ${firstShop.name}! Aapki Wapas Mila dukaan ka mahina ${firstShop.state === "EXPIRED" ? "khatam ho gaya hai" : `${Math.max(1, firstShop.daysLeft || 1)} din me khatam hone wala hai`}. Renew karane ke liye rabta karein.`;
+        taskWa.href = waDirectHref(firstShop.whatsapp, msg);
+        taskWa.hidden = false;
+      }
+    } else {
+      if (taskCard) taskCard.classList.remove("has-alert");
+      if (taskText) taskText.textContent = "Sab dukaanen safe hain — 3 din me koi expiry nahi.";
+      if (taskWa) taskWa.hidden = true;
+    }
+
+    // Agla Level progress
+    if (lvl.nextName) {
+      if ($("#pdNextLevelTitle")) $("#pdNextLevelTitle").textContent = `Agla Level ${lvl.nextName}`;
+      if ($("#pdNextLevelPct")) $("#pdNextLevelPct").textContent = `${lvl.progressPct}%`;
+      if ($("#pdNextLevelFill")) $("#pdNextLevelFill").style.width = `${lvl.progressPct}%`;
+      if ($("#pdNextLevelTrack")) $("#pdNextLevelTrack").setAttribute("aria-valuenow", String(lvl.progressPct));
+      if ($("#pdNextLevelRemain")) $("#pdNextLevelRemain").textContent = `Sirf ${lvl.shopsRemaining} dukaanen aur`;
+      if ($("#pdNextLevelGoal")) $("#pdNextLevelGoal").textContent = `${lvl.nextName} bannay ke liye`;
+    } else {
+      if ($("#pdNextLevelTitle")) $("#pdNextLevelTitle").textContent = "Diamond Partner Complete!";
+      if ($("#pdNextLevelPct")) $("#pdNextLevelPct").textContent = "100%";
+      if ($("#pdNextLevelFill")) $("#pdNextLevelFill").style.width = "100%";
+      if ($("#pdNextLevelRemain")) $("#pdNextLevelRemain").textContent = "Top level unlocked";
+      if ($("#pdNextLevelGoal")) $("#pdNextLevelGoal").textContent = "Shabash!";
+    }
+
+    // Kamai Kahan Se Aayi
+    const sAmt = Number(w.fromShops) || 0;
+    const dAmt = Number(w.fromDeals) || 0;
+    const tAmt = Number(w.fromTeam) || 0;
+    const maxSrc = Math.max(1, sAmt + dAmt + tAmt);
+    if ($("#pdFromShops")) $("#pdFromShops").textContent = fmtRs(sAmt);
+    if ($("#pdFromDeals")) $("#pdFromDeals").textContent = fmtRs(dAmt);
+    if ($("#pdFromTeam")) $("#pdFromTeam").textContent = fmtRs(tAmt);
+    if ($("#pdBarShops")) $("#pdBarShops").style.width = `${Math.round((sAmt / maxSrc) * 100)}%`;
+    if ($("#pdBarDeals")) $("#pdBarDeals").style.width = `${Math.round((dAmt / maxSrc) * 100)}%`;
+    if ($("#pdBarTeam")) $("#pdBarTeam").style.width = `${Math.round((tAmt / maxSrc) * 100)}%`;
+
+    // 2 Big Action Buttons
+    const shopInviteUrl = `${location.origin}${p.shopInvitePath || `/shop-manager.html?ref=${encodeURIComponent(currentPartnerCode)}`}`;
+    const resellerInviteUrl = `${location.origin}${p.resellerInvitePath || `/partners.html?pref=${encodeURIComponent(currentPartnerCode)}#reseller`}`;
+    if ($("#pdAddShopBtn")) $("#pdAddShopBtn").href = shopInviteUrl;
+    if ($("#pdAddResellerBtn")) {
+      const inviteWa = `Assalam-o-Alaikum! Wapas Mila par Reseller ban kar mahana achi kamai karein (zero investment).\nMera Partner Code: ${currentPartnerCode}\nApply karein: ${resellerInviteUrl}`;
+      $("#pdAddResellerBtn").href = waShareHref(inviteWa);
+      $("#pdAddResellerBtn").target = "_blank";
+      $("#pdAddResellerBtn").rel = "noopener noreferrer";
+    }
+
+    // Mera Link
+    const pRefUrl = `${location.origin}${p.referralLinkPath || `/shops.html?ref=${encodeURIComponent(currentPartnerCode)}`}`;
+    if ($("#pwPartnerCodeText")) $("#pwPartnerCodeText").textContent = currentPartnerCode || "PARTNER";
+    if ($("#pwRefLinkInput")) $("#pwRefLinkInput").value = pRefUrl;
+    if ($("#pwDirLinkInput")) $("#pwDirLinkInput").value = shopInviteUrl;
+    if ($("#pwWaShareBtn")) {
+      const waText = `Assalam-o-Alaikum! Main Wapas Mila ka Verified ${p.city || ""} Area Partner hoon.\nApni dukaan online karein ya verified shopping karein:\n${pRefUrl}\nPartner Code: ${currentPartnerCode}`;
+      $("#pwWaShareBtn").href = waShareHref(waText);
+    }
+
+    // Settings inputs
+    if ($("#pwPayoutMethod")) $("#pwPayoutMethod").value = p.payoutMethod === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
+    if ($("#pwPayoutNumber")) $("#pwPayoutNumber").value = p.payoutNumber || p.whatsapp || "";
+    if ($("#pwHours")) $("#pwHours").value = p.operatingHours || "9:00 AM – 9:00 PM";
+    if ($("#pwAddress")) $("#pwAddress").value = p.address || "";
+    if ($("#pwNote")) $("#pwNote").value = p.message || "";
+
+    // Withdraw modal
+    const avail = Number(w.availableBalance) || 0;
+    const reserved = Number(w.reservedWithdrawals) || 0;
+    const minW = Number(w.minWithdraw) || MIN_WITHDRAW;
+    const pct = Math.min(100, Math.round((avail / minW) * 100));
+    if ($("#pdAvailableBalance")) $("#pdAvailableBalance").textContent = fmtPkr(avail);
+    if ($("#pdWithdrawFill")) $("#pdWithdrawFill").style.width = `${pct}%`;
+    if ($("#pdWithdrawProgressText")) $("#pdWithdrawProgressText").textContent = `${fmtRs(avail)} / ${fmtRs(minW)} ready (${pct}%)`;
+    if ($("#pdWithdrawReservedText")) $("#pdWithdrawReservedText").textContent = reserved > 0 ? `${fmtRs(reserved)} pending` : "";
+    if ($("#pdWithdrawNumber")) $("#pdWithdrawNumber").value = p.payoutNumber || p.whatsapp || "";
+    const pMethod = p.payoutMethod === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
+    const pRadio = document.querySelector(`input[name="pdPayMethod"][value="${pMethod}"]`);
+    if (pRadio) pRadio.checked = true;
+    const canW = avail >= minW;
+    if ($("#pdWithdrawBtn")) $("#pdWithdrawBtn").disabled = !canW;
+    if ($("#pdWithdrawAmount")) {
+      $("#pdWithdrawAmount").max = String(Math.max(minW, avail));
+      $("#pdWithdrawAmount").value = canW ? String(avail) : "";
+    }
+    if ($("#pdWithdrawHint")) {
+      $("#pdWithdrawHint").textContent = canW
+        ? `${fmtRs(minW)} se ${fmtRs(avail)} tak Easypaisa / JazzCash me mangwayein.`
+        : `Paisa nikalnay ke liye ${fmtRs(minW - avail)} aur kamayein.`;
+    }
+
+    renderPartnerShops();
+    renderPartnerTeam();
+    renderWithdrawalsTable("#pdWithdrawalsWrap", data.withdrawals);
+    renderPartnerGate(p);
+  } catch (err) {
+    showMsg(err.message, "error");
+  }
 }
 
 // ---------- Initial Status Loader ----------
@@ -746,87 +1076,109 @@ async function loadMyPartnerStatus() {
     currentReseller = data.reseller || null;
     currentPartner = data.partner || null;
     if (currentReseller?.code) currentCode = currentReseller.code;
+    if (currentPartner?.partnerCode) currentPartnerCode = currentPartner.partnerCode;
     renderResellerGate(currentReseller);
     renderPartnerGate(currentPartner);
-    if (currentReseller && currentReseller.status === "APPROVED") {
-      await loadResellerWorkspace();
+    const tasks = [];
+    if (currentReseller && (currentReseller.status === "APPROVED" || currentReseller.status === "ACTIVE")) {
+      tasks.push(loadResellerWorkspace());
     }
+    if (currentPartner && currentPartner.status === "APPROVED") {
+      tasks.push(loadPartnerWorkspace());
+    }
+    await Promise.all(tasks);
   } catch (err) {
     showMsg(err.message, "error");
   }
 }
 
 // ---------- Event Listeners ----------
-$("#editResellerAppBtn")?.addEventListener("click", () => {
-  editingReseller = true;
-  renderResellerGate(currentReseller);
-});
-$("#cancelResellerEditBtn")?.addEventListener("click", () => {
-  editingReseller = false;
-  renderResellerGate(currentReseller);
-});
-$("#editPartnerAppBtn")?.addEventListener("click", () => {
-  editingPartner = true;
-  renderPartnerGate(currentPartner);
-});
+$("#editResellerAppBtn")?.addEventListener("click", () => { editingReseller = true; renderResellerGate(currentReseller); });
+$("#cancelResellerEditBtn")?.addEventListener("click", () => { editingReseller = false; renderResellerGate(currentReseller); });
+$("#editPartnerAppBtn")?.addEventListener("click", () => { editingPartner = true; renderPartnerGate(currentPartner); });
 
 $("#rwProdSearch")?.addEventListener("input", renderCatalog);
 $("#rwProdCategory")?.addEventListener("change", renderCatalog);
 $("#rwRefreshBtn")?.addEventListener("click", () => loadResellerWorkspace());
+$("#rdRefreshTopBtn")?.addEventListener("click", () => loadResellerWorkspace());
+$("#pdRefreshTopBtn")?.addEventListener("click", () => loadPartnerWorkspace());
+
+$("#rdEyeToggle")?.addEventListener("click", () => {
+  earningsHidden = !earningsHidden;
+  renderResellerAmounts();
+});
+
+$("#rdLevelJumpBtn")?.addEventListener("click", () => {
+  $("#rdLevelCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
+$("#rdSeeAllProdsBtn")?.addEventListener("click", () => {
+  switchRwSubtab("catalog");
+  $("#rdToolsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+$("#rdSeeAllOrdersBtn")?.addEventListener("click", () => {
+  showAllOrders = !showAllOrders;
+  renderResellerOrders();
+});
+
+$("#pdToggleAllShopsBtn")?.addEventListener("click", () => {
+  showAllPartnerShops = !showAllPartnerShops;
+  renderPartnerShops();
+});
+
+$("#rdOpenWithdrawBtn")?.addEventListener("click", () => {
+  const dlg = $("#rdWithdrawDialog");
+  showInlineMsg("#rwWithdrawMsg", "");
+  if (dlg?.showModal) dlg.showModal();
+  else if (dlg) dlg.open = true;
+});
+$("#rdCloseWithdrawBtn")?.addEventListener("click", () => $("#rdWithdrawDialog")?.close());
+
+$("#pdOpenWithdrawBtn")?.addEventListener("click", () => {
+  const dlg = $("#pdWithdrawDialog");
+  showInlineMsg("#pdWithdrawMsg", "");
+  if (dlg?.showModal) dlg.showModal();
+  else if (dlg) dlg.open = true;
+});
+$("#pdCloseWithdrawBtn")?.addEventListener("click", () => $("#pdWithdrawDialog")?.close());
 
 $("#copyRefCodeBtn")?.addEventListener("click", e => {
   if (currentCode) copyText(currentCode, `Referral code ${currentCode} copied!`, e.currentTarget);
 });
-$("#copyRefLinkBtn")?.addEventListener("click", e => {
-  if (currentCode) copyText(`${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`, "Referral store link copied!", e.currentTarget);
-});
-$("#copyRefPitchBtn")?.addEventListener("click", e => {
+$("#rwCopyUniqueLinkBtn")?.addEventListener("click", e => {
   if (!currentCode) return;
-  const shopUrl = `${location.origin}/shops.html?ref=${encodeURIComponent(currentCode)}`;
-  const pitch = `Assalam-o-Alaikum! Wapas Mila par verified shops se online order karein ya apni dukaan FREE online karein (zero commission).\nReferral Code: ${currentCode}\nLink: ${shopUrl}`;
-  copyText(pitch, "WhatsApp pitch copied!", e.currentTarget);
+  const url = `${location.origin}${workspaceData?.reseller?.referralLinkPath || `/shops.html?ref=${encodeURIComponent(currentCode)}`}`;
+  copyText(url, "Referral link copied!", e.currentTarget);
+});
+$("#rwCopyShopInviteBtn")?.addEventListener("click", e => {
+  const val = $("#rwShopInviteInput")?.value;
+  if (val) copyText(val, "Shop invite link copied!", e.currentTarget);
 });
 
-$("#rwCopyUniqueLinkBtn")?.addEventListener("click", () => {
-  const val = $("#rwRefLinkInput")?.value;
-  if (val) copyText(val, "Unique referral link copied!");
-});
-$("#rwCopyShopInviteBtn")?.addEventListener("click", () => {
-  const val = $("#rwShopInviteInput")?.value;
-  if (val) copyText(val, "Shop invite referral link copied!");
-});
-$("#pwCopyCodeBtn")?.addEventListener("click", () => {
-  const val = currentPartner?.partnerCode || $("#pwPartnerCodeText")?.textContent || "";
-  if (val) copyText(val, `Partner code ${val} copied!`);
-});
-$("#pwCopyRefLinkBtn")?.addEventListener("click", () => {
+$("#pwCopyRefLinkBtn")?.addEventListener("click", e => {
   const val = $("#pwRefLinkInput")?.value;
-  if (val) copyText(val, "Unique partner referral link copied!");
-});
-$("#pwCopyDirLinkBtn")?.addEventListener("click", () => {
-  const val = $("#pwDirLinkInput")?.value;
-  if (val) copyText(val, "Partner shop-invite link copied!");
+  if (val) copyText(val, "Partner link copied!", e.currentTarget);
 });
 
 $("#resellerApplyForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   showInlineMsg("#resellerFormMsg", "");
   if (!currentUser) {
-    showInlineMsg("#resellerFormMsg", "Please log in first to submit your reseller application.", "error");
     location.href = "login.html?next=partners.html";
     return;
   }
   const fullName = $("#resFullName").value.trim();
   const phone = $("#resPhone").value.trim();
   const city = $("#resCity").value.trim();
-  const payoutMethod = $("#resPayoutMethod").value;
+  const payoutMethod = $("#resPayoutMethod").value === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
   const payoutTitle = $("#resPayoutTitle").value.trim();
   const payoutNumber = $("#resPayoutNumber").value.trim();
-  if (fullName.length < 2) { showInlineMsg("#resellerFormMsg", "Please enter your Full Name.", "error"); $("#resFullName").focus(); return; }
-  if (phone.replace(/\D/g, "").length < 10) { showInlineMsg("#resellerFormMsg", "Please enter a valid Pakistani WhatsApp / phone number (e.g. 03001234567).", "error"); $("#resPhone").focus(); return; }
-  if (city.length < 2) { showInlineMsg("#resellerFormMsg", "Please enter your City name.", "error"); $("#resCity").focus(); return; }
-  if (payoutTitle.length < 2) { showInlineMsg("#resellerFormMsg", "Please enter your Payout Account Title.", "error"); $("#resPayoutTitle").focus(); return; }
-  if (payoutNumber.length < 6) { showInlineMsg("#resellerFormMsg", "Please enter a valid Payout Account Number or IBAN.", "error"); $("#resPayoutNumber").focus(); return; }
+  if (fullName.length < 2) { showInlineMsg("#resellerFormMsg", "Apna poora naam likhein.", "error"); $("#resFullName").focus(); return; }
+  if (phone.replace(/\D/g, "").length < 10) { showInlineMsg("#resellerFormMsg", "Sahi WhatsApp number likhein (e.g. 03001234567).", "error"); $("#resPhone").focus(); return; }
+  if (city.length < 2) { showInlineMsg("#resellerFormMsg", "Apna shehar likhein.", "error"); $("#resCity").focus(); return; }
+  if (payoutTitle.length < 2) { showInlineMsg("#resellerFormMsg", "Account title likhein.", "error"); $("#resPayoutTitle").focus(); return; }
+  if (payoutNumber.replace(/\D/g, "").length < 10) { showInlineMsg("#resellerFormMsg", "Sahi Easypaisa ya JazzCash number likhein.", "error"); $("#resPayoutNumber").focus(); return; }
 
   const btn = $("#resellerSubmitBtn");
   const origText = btn.textContent;
@@ -834,22 +1186,19 @@ $("#resellerApplyForm")?.addEventListener("submit", async e => {
   btn.textContent = "Submitting...";
   try {
     const data = await apiAuth("/api/resellers/join", "POST", {
-      fullName,
-      phone,
-      city,
+      fullName, phone, city,
       area: $("#resArea").value.trim(),
-      payoutMethod,
-      payoutTitle,
-      payoutNumber,
+      payoutMethod, payoutTitle, payoutNumber,
       promotionChannel: $("#resChannel").value,
-      note: $("#resNote").value.trim()
+      note: $("#resNote").value.trim(),
+      partnerCode: getSavedPartnerRef()
     });
     editingReseller = false;
     currentReseller = data.reseller;
     currentCode = data.reseller.code;
     const okText = data.reseller.status === "APPROVED"
-      ? "Reseller details updated!"
-      : `Reseller application submitted (Code: ${data.reseller.code})! Admin approval ke baad aapka unique link aur Reseller Workspace unlock ho jayega.`;
+      ? "Reseller details update ho gayin!"
+      : `Application submit ho gayi (Code: ${data.reseller.code})! Admin approval ke baad aapka Reseller Dashboard unlock ho jayega.`;
     showMsg(okText, "success");
     showInlineMsg("#resellerFormMsg", okText, "success");
     await loadMyPartnerStatus();
@@ -866,18 +1215,41 @@ $("#rwWithdrawForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   const btn = $("#rwWithdrawBtn");
   const amount = Math.round(Number($("#rwWithdrawAmount").value) || 0);
+  const method = document.querySelector('input[name="rdPayMethod"]:checked')?.value || "EASYPAISA";
   if (amount < MIN_WITHDRAW) {
-    showInlineMsg("#rwWithdrawMsg", `Minimum withdrawal is ${fmtPkr(MIN_WITHDRAW)}.`, "error");
+    showInlineMsg("#rwWithdrawMsg", `Kam se kam withdrawal ${fmtRs(MIN_WITHDRAW)} hai.`, "error");
     return;
   }
   btn.disabled = true;
   showInlineMsg("#rwWithdrawMsg", "");
   try {
-    await apiAuth("/api/reseller/withdrawals", "POST", { amount });
-    showInlineMsg("#rwWithdrawMsg", `Withdrawal request for ${fmtPkr(amount)} submitted! Admin will transfer to your locked payout account and attach TX reference.`, "success");
+    await apiAuth("/api/reseller/withdrawals", "POST", { amount, payoutMethod: method });
+    showInlineMsg("#rwWithdrawMsg", `${fmtRs(amount)} ki request (${method}) bhej di gayi hai!`, "success");
     await loadResellerWorkspace();
   } catch (err) {
     showInlineMsg("#rwWithdrawMsg", err.message, "error");
+    btn.disabled = false;
+  }
+});
+
+$("#pdWithdrawForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = $("#pdWithdrawBtn");
+  const amount = Math.round(Number($("#pdWithdrawAmount").value) || 0);
+  const method = document.querySelector('input[name="pdPayMethod"]:checked')?.value || "EASYPAISA";
+  const payoutNumber = $("#pdWithdrawNumber")?.value.trim() || "";
+  if (amount < MIN_WITHDRAW) {
+    showInlineMsg("#pdWithdrawMsg", `Kam se kam withdrawal ${fmtRs(MIN_WITHDRAW)} hai.`, "error");
+    return;
+  }
+  btn.disabled = true;
+  showInlineMsg("#pdWithdrawMsg", "");
+  try {
+    await apiAuth("/api/partner/withdrawals", "POST", { amount, payoutMethod: method, payoutNumber });
+    showInlineMsg("#pdWithdrawMsg", `${fmtRs(amount)} ki request (${method}) bhej di gayi hai!`, "success");
+    await loadPartnerWorkspace();
+  } catch (err) {
+    showInlineMsg("#pdWithdrawMsg", err.message, "error");
     btn.disabled = false;
   }
 });
@@ -886,16 +1258,17 @@ $("#partnerForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   showInlineMsg("#partnerFormMsg", "");
   if (!currentUser) {
-    showInlineMsg("#partnerFormMsg", "Please log in first to submit your partner application.", "error");
     location.href = "login.html?next=partners.html#partner";
     return;
   }
   const name = $("#partName").value.trim();
   const city = $("#partCity").value.trim();
   const whatsapp = $("#partWhatsapp").value.trim();
-  if (name.length < 2) { showInlineMsg("#partnerFormMsg", "Please enter your Full Name.", "error"); $("#partName").focus(); return; }
-  if (city.length < 2) { showInlineMsg("#partnerFormMsg", "Please enter your City name.", "error"); $("#partCity").focus(); return; }
-  if (whatsapp.replace(/\D/g, "").length < 10) { showInlineMsg("#partnerFormMsg", "Please enter a valid Pakistani WhatsApp number (e.g. 03001234567).", "error"); $("#partWhatsapp").focus(); return; }
+  const payoutMethod = $("#partPayoutMethod")?.value === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
+  const payoutNumber = ($("#partPayoutNumber")?.value || whatsapp).trim();
+  if (name.length < 2) { showInlineMsg("#partnerFormMsg", "Apna poora naam likhein.", "error"); $("#partName").focus(); return; }
+  if (city.length < 2) { showInlineMsg("#partnerFormMsg", "Apna shehar likhein.", "error"); $("#partCity").focus(); return; }
+  if (whatsapp.replace(/\D/g, "").length < 10) { showInlineMsg("#partnerFormMsg", "Sahi WhatsApp number likhein.", "error"); $("#partWhatsapp").focus(); return; }
 
   const btn = $("#partnerSubmitBtn");
   const origText = btn.textContent;
@@ -909,13 +1282,15 @@ $("#partnerForm")?.addEventListener("submit", async e => {
       city,
       area: $("#partArea").value.trim(),
       whatsapp,
+      payoutMethod,
+      payoutNumber,
       operatingHours: $("#partHours").value.trim(),
       address: $("#partAddress").value.trim(),
       message: $("#partMessage").value.trim()
     });
     editingPartner = false;
     const pCode = data.partner?.partnerCode ? ` (Code: ${data.partner.partnerCode})` : "";
-    const okText = `Partner application submitted${pCode}! Admin approval ke baad aapka unique link aur Partner Workspace unlock ho jayega.`;
+    const okText = `Partner application submit ho gayi${pCode}! Admin approval ke baad dashboard unlock ho jayega.`;
     showMsg(okText, "success");
     showInlineMsg("#partnerFormMsg", okText, "success");
     $("#partnerForm").reset();
@@ -938,10 +1313,12 @@ $("#pwUpdateForm")?.addEventListener("submit", async e => {
     const data = await apiAuth("/api/partner/workspace", "PUT", {
       operatingHours: $("#pwHours").value.trim(),
       address: $("#pwAddress").value.trim(),
-      message: $("#pwNote").value.trim()
+      message: $("#pwNote").value.trim(),
+      payoutMethod: $("#pwPayoutMethod")?.value || "EASYPAISA",
+      payoutNumber: $("#pwPayoutNumber")?.value.trim() || ""
     });
     currentPartner = data.partner;
-    showInlineMsg("#pwSaveMsg", "Partner directory profile updated!", "success");
+    showInlineMsg("#pwSaveMsg", "Settings save ho gayin!", "success");
     loadPublicPartners();
   } catch (err) {
     showInlineMsg("#pwSaveMsg", err.message, "error");
@@ -952,7 +1329,7 @@ $("#pwUpdateForm")?.addEventListener("submit", async e => {
 
 onAuthStateChanged(auth, user => {
   currentUser = user;
-  $("#partnerAuthNotice").hidden = Boolean(user);
+  if ($("#partnerAuthNotice")) $("#partnerAuthNotice").hidden = Boolean(user);
   const loginLink = $("#partnersLoginLink");
   if (loginLink) {
     loginLink.textContent = user ? "My Account" : "Login";

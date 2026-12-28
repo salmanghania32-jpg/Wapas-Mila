@@ -12,11 +12,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=78">
+<link rel="stylesheet" href="style.css?v=87">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
-<title>My Shop Manager — Wapas Mila Shops</title>
+<title>Meri Dukaan — Wapas Mila</title>
 </head>
 <body data-page="shop-manager" class="wm-portal-body">
 <div id="configBanner" class="config-banner" hidden></div>
@@ -98,86 +98,188 @@
     </nav>
 
     <div class="wm-sm-layout">
-      <!-- OVERVIEW & ANALYTICS PANEL -->
-      <section class="card wm-sm-card" id="smOverviewSection" hidden>
-        <div class="wm-sm-card-head">
-          <div>
-            <h2>Today &amp; Weekly Business Analytics</h2>
-            <p class="hint" id="smAnalyticsUpdated">Live summary of orders, revenue, stock, and ratings for this shop.</p>
+      <!-- MERI DUKAAN DASHBOARD (Photo-matched Easy Mobile-First View) -->
+      <section class="md-shell" id="smOverviewSection" hidden>
+        <!-- Shop Header Card + Dukaan Khuli Hai Switch -->
+        <div class="md-shop-banner">
+          <div class="md-shop-ico" id="mdShopLogo" aria-hidden="true">🏪</div>
+          <div class="md-shop-info">
+            <h2 id="mdShopName">Meri Dukaan</h2>
+            <span id="mdShopCity">📍 Pakistan</span>
           </div>
-          <button class="btn btn-outline btn-sm" type="button" id="smRefreshAnalyticsBtn">Refresh Stats</button>
+          <label class="md-open-switch" title="Dukaan Khuli ya Band">
+            <span class="md-open-label" id="mdOpenLabel"><i aria-hidden="true"></i> Dukaan Khuli hai</span>
+            <input type="checkbox" id="mdOpenToggle" checked>
+            <span class="md-toggle-track" aria-hidden="true"><b>ON</b></span>
+          </label>
         </div>
 
-        <div class="wm-kpi-grid">
-          <article class="wm-kpi-card is-highlight">
-            <span class="wm-kpi-label">Today’s Orders</span>
-            <strong class="wm-kpi-value" id="kpiTodayOrders">0</strong>
-            <span class="wm-kpi-sub" id="kpiTodayRevenue">Rs. 0 today</span>
-          </article>
-          <article class="wm-kpi-card">
-            <span class="wm-kpi-label">This Week (7 Days)</span>
-            <strong class="wm-kpi-value" id="kpiWeekOrders">0</strong>
-            <span class="wm-kpi-sub" id="kpiWeekRevenue">Rs. 0 sales</span>
-          </article>
-          <article class="wm-kpi-card">
-            <span class="wm-kpi-label">Pending Orders</span>
-            <strong class="wm-kpi-value" id="kpiPendingOrders">0</strong>
-            <span class="wm-kpi-sub">Need confirmation</span>
-          </article>
-          <article class="wm-kpi-card">
-            <span class="wm-kpi-label">Delivered</span>
-            <strong class="wm-kpi-value" id="kpiDeliveredOrders">0</strong>
-            <span class="wm-kpi-sub" id="kpiTotalRevenue">Rs. 0 total sales</span>
-          </article>
-          <article class="wm-kpi-card">
-            <span class="wm-kpi-label">Products Listed</span>
-            <strong class="wm-kpi-value" id="kpiTotalProducts">0</strong>
-            <span class="wm-kpi-sub" id="kpiStockSplit">0 in stock · 0 out</span>
-          </article>
-          <article class="wm-kpi-card">
-            <span class="wm-kpi-label">Shop Rating</span>
-            <strong class="wm-kpi-value" id="kpiAvgRating">—</strong>
-            <span class="wm-kpi-sub" id="kpiReviewCount">0 customer reviews</span>
-          </article>
-        </div>
-
-        <div class="wm-sm-overview-grid">
-          <div class="wm-sm-panel">
-            <div class="wm-sm-panel-head">
-              <div>
-                <h3>Last 7 Days Performance</h3>
-                <small id="smChartSubtitle">Daily orders count across the past week (PKT)</small>
-              </div>
-              <div class="wm-chart-toggle" role="tablist" aria-label="Chart metric">
-                <button type="button" class="is-active" data-chart-mode="orders">Orders</button>
-                <button type="button" data-chart-mode="revenue">Sales (Rs.)</button>
+        <!-- 2 Green KPI Cards: Aaj Ki Sale & Order / Mahine Ki Sale -->
+        <div class="md-kpi-row">
+          <div class="md-kpi-card is-main">
+            <span class="md-kpi-lbl">🛒 Aaj Ki Sale</span>
+            <div class="md-kpi-val-line">
+              <strong id="mdTodaySales">Rs 0</strong>
+              <span class="md-delta-pill" id="mdSalesDelta">▲ 0%</span>
+            </div>
+          </div>
+          <div class="md-kpi-card is-sub">
+            <span class="md-kpi-lbl">📋 Order</span>
+            <div class="md-kpi-split">
+              <strong id="mdTodayOrders">0</strong>
+              <div class="md-month-box">
+                <small>Mahine Ki Sale</small>
+                <b id="mdMonthSales">Rs 0</b>
               </div>
             </div>
-            <div class="wm-weekly-chart" id="smWeeklyChart"></div>
-          </div>
-
-          <div class="wm-sm-panel">
-            <div class="wm-sm-panel-head">
-              <div>
-                <h3>Order Status Pipeline</h3>
-                <small id="smPipelineTotal">0 total orders received</small>
-              </div>
-              <button type="button" class="btn btn-outline btn-sm" id="smGoOrdersBtn">Manage</button>
-            </div>
-            <div class="wm-pipeline-list" id="smPipelineList"></div>
           </div>
         </div>
 
-        <div class="wm-sm-panel">
-          <div class="wm-sm-panel-head">
+        <!-- AI Se Product Lagao (100% Free, Zero API Key, Instant Client-Side) -->
+        <div class="md-ai-card" id="mdAiCard">
+          <div class="md-ai-head">
+            <div class="md-ai-badge-ico" aria-hidden="true">AI</div>
+            <div class="md-ai-copy">
+              <h3>AI Se Product Lagao</h3>
+              <p>Photo lo, AI khud saaf karke naam aur category likh dega</p>
+            </div>
+            <span class="md-free-pill">FREE</span>
+          </div>
+
+          <div class="md-ai-btn-row">
+            <button type="button" class="md-cam-btn is-primary" id="mdOpenCameraBtn">
+              <span class="md-cb-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+              </span>
+              <span><strong>Photo Kheecho</strong><small>Camera se lo</small></span>
+            </button>
+            <label class="md-cam-btn is-outline">
+              <span class="md-cb-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>
+              </span>
+              <span><strong>Gallery Se Lo</strong><small>Photo chun lo</small></span>
+              <input type="file" id="mdGalleryInput" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+            </label>
+          </div>
+
+          <!-- Upload / Cleaning Progress Bar -->
+          <div class="md-progress-wrap" id="mdProgressWrap" hidden>
+            <div class="md-progress-line">
+              <span id="mdProgressLabel">Photo choti aur saaf ho rahi hai...</span>
+              <strong id="mdProgressPct">0%</strong>
+            </div>
+            <div class="md-progress-track"><span id="mdProgressFill" style="width:0%"></span></div>
+          </div>
+
+          <!-- Side-by-Side Photo Picker: Pehle vs AI Ne Saaf Kar Di -->
+          <div class="md-compare-row" id="mdCompareWrap" hidden>
+            <button type="button" class="md-compare-card" id="mdPickOrigBtn" data-photo-pick="original">
+              <img id="mdOrigPreview" alt="Pehle wali asal photo">
+              <span class="md-cmp-tag is-orig">Pehle</span>
+            </button>
+            <span class="md-compare-arrow" aria-hidden="true">→</span>
+            <button type="button" class="md-compare-card is-selected" id="mdPickCleanBtn" data-photo-pick="clean">
+              <img id="mdCleanPreview" alt="AI ne saaf kar di photo">
+              <span class="md-cmp-tag is-clean">AI Ne Saaf Kar Di ✓</span>
+            </button>
+          </div>
+
+          <!-- Auto-filled Form: Sirf Rate aur Stock likho -> Product Live Karo -->
+          <form id="mdQuickProdForm" class="md-ai-form" novalidate>
+            <div class="md-ai-form-title">🤖 AI ne khud likha <small id="mdOcrHint">(galat ho to badal lo)</small></div>
+            <div class="md-ai-grid">
+              <div class="md-field">
+                <label for="mdProdTitle">Naam</label>
+                <input id="mdProdTitle" required maxlength="100" placeholder="e.g. Cheeni 1kg">
+              </div>
+              <div class="md-field">
+                <label for="mdProdCategory">Category</label>
+                <select id="mdProdCategory">
+                  <option value="Grocery & General">Kiryana</option>
+                  <option value="Mobile & Electronics">Mobile &amp; Electronics</option>
+                  <option value="Clothing & Fashion">Kapray &amp; Fashion</option>
+                  <option value="Food & Bakery">Khana &amp; Bakery</option>
+                  <option value="Pharmacy & Health">Dawai / Health</option>
+                  <option value="Beauty & Salon">Beauty &amp; Care</option>
+                  <option value="Home & Hardware">Ghar &amp; Hardware</option>
+                  <option value="Bikes & Auto">Bikes &amp; Auto</option>
+                  <option value="Books & Stationery">Books &amp; Stationery</option>
+                  <option value="Agriculture & Livestock">Zaraat / Agriculture</option>
+                  <option value="Services & Repair">Services &amp; Repair</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div class="md-field">
+                <label for="mdProdPrice">Rate Likho (Rs)</label>
+                <input id="mdProdPrice" type="number" min="1" max="100000000" inputmode="numeric" required placeholder="e.g. 145">
+              </div>
+              <div class="md-field">
+                <label for="mdProdStock">Stock Likho</label>
+                <input id="mdProdStock" type="number" min="0" max="1000000" inputmode="numeric" value="10" placeholder="e.g. 50">
+              </div>
+            </div>
+            <button type="submit" class="md-live-btn" id="mdLiveSubmitBtn">Product Live Karo 🚀</button>
+            <div id="mdQuickMsg" class="alert" hidden style="margin-top:8px"></div>
+          </form>
+        </div>
+
+        <!-- Mere Product List + Rate Badlo -->
+        <section class="md-list-card" aria-labelledby="mdProdsHeading">
+          <div class="rd-sec-head">
+            <h3 id="mdProdsHeading">🛒 Mere Product</h3>
+            <button type="button" class="rd-sec-link" id="mdSeeAllProdsBtn">Sab Dekho ›</button>
+          </div>
+          <div id="mdProdsList" class="md-prods-list">
+            <p class="wm-mkt-empty">Abhi koi product nahi hai. Upar se Photo Kheecho ya Gallery Se Lo.</p>
+          </div>
+        </section>
+
+        <!-- Yellow Aaj Ki Deal Lagao Button -->
+        <button type="button" class="md-deal-bar" id="mdDealBarBtn">
+          <span>📣 Aaj Ki Deal Lagao</span>
+          <span aria-hidden="true">→</span>
+        </button>
+
+        <!-- Naya Order Aaya Hai (Qabool Karo / Mana Karo) -->
+        <div class="md-order-alert" id="mdNewOrderCard" hidden>
+          <div class="md-oa-head">
             <div>
-              <h3>Recent Orders</h3>
-              <small>Quick glance at your newest customer orders.</small>
+              <h3>Naya Order Aaya Hai</h3>
+              <p id="mdNewOrderSummary">—</p>
+              <strong id="mdNewOrderMeta">—</strong>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" id="smGoProductsBtn">+ Add / Edit Products</button>
+            <span class="md-abhi-pill">Abhi Abhi</span>
           </div>
-          <div id="smRecentOrdersList" class="wm-orders-list"></div>
+          <div class="md-oa-actions">
+            <button type="button" class="md-oa-btn is-accept" id="mdAcceptOrderBtn">Qabool Karo ✓</button>
+            <button type="button" class="md-oa-btn is-reject" id="mdRejectOrderBtn">Mana Karo ✕</button>
+          </div>
         </div>
+
+        <!-- Extra Full Stats Toggle (keeps full existing analytics accessible) -->
+        <details class="pd-settings-acc md-analytics-acc">
+          <summary>Haftay Ki Sale &amp; Mukammal Analytics</summary>
+          <div class="pd-settings-inner">
+            <div class="wm-kpi-grid" style="margin-bottom:14px">
+              <article class="wm-kpi-card is-highlight"><span class="wm-kpi-label">Aaj Ke Orders</span><strong class="wm-kpi-value" id="kpiTodayOrders">0</strong><span class="wm-kpi-sub" id="kpiTodayRevenue">Rs. 0</span></article>
+              <article class="wm-kpi-card"><span class="wm-kpi-label">Is Haftay (7 Din)</span><strong class="wm-kpi-value" id="kpiWeekOrders">0</strong><span class="wm-kpi-sub" id="kpiWeekRevenue">Rs. 0</span></article>
+              <article class="wm-kpi-card"><span class="wm-kpi-label">Pending</span><strong class="wm-kpi-value" id="kpiPendingOrders">0</strong><span class="wm-kpi-sub">Confirm karein</span></article>
+              <article class="wm-kpi-card"><span class="wm-kpi-label">Delivered</span><strong class="wm-kpi-value" id="kpiDeliveredOrders">0</strong><span class="wm-kpi-sub" id="kpiTotalRevenue">Rs. 0 total</span></article>
+              <article class="wm-kpi-card"><span class="wm-kpi-label">Products</span><strong class="wm-kpi-value" id="kpiTotalProducts">0</strong><span class="wm-kpi-sub" id="kpiStockSplit">0 in stock</span></article>
+              <article class="wm-kpi-card"><span class="wm-kpi-label">Rating</span><strong class="wm-kpi-value" id="kpiAvgRating">—</strong><span class="wm-kpi-sub" id="kpiReviewCount">0 reviews</span></article>
+            </div>
+            <div class="wm-sm-panel">
+              <div class="wm-sm-panel-head">
+                <div><h3>Last 7 Days</h3><small id="smChartSubtitle">Daily orders count (PKT)</small></div>
+                <div class="wm-chart-toggle" role="tablist" aria-label="Chart metric">
+                  <button type="button" class="is-active" data-chart-mode="orders">Orders</button>
+                  <button type="button" data-chart-mode="revenue">Sales</button>
+                </div>
+              </div>
+              <div class="wm-weekly-chart" id="smWeeklyChart"></div>
+            </div>
+          </div>
+        </details>
       </section>
 
       <!-- CREATE / EDIT SHOP SETTINGS CARD -->
@@ -602,6 +704,47 @@
   </div>
 </main>
 
+<dialog id="smCameraDialog" class="md-cam-modal" aria-labelledby="mdCamTitle">
+  <div class="rd-modal-head">
+    <h3 id="mdCamTitle">Product Ki Photo Kheecho</h3>
+    <button type="button" class="rd-modal-close" id="mdCloseCamBtn" aria-label="Camera band karo">&times;</button>
+  </div>
+  <div class="md-cam-stage">
+    <video id="mdCamVideo" autoplay playsinline muted></video>
+    <p id="mdCamError" class="md-cam-err" hidden></p>
+  </div>
+  <div class="md-cam-controls">
+    <button type="button" class="btn btn-outline btn-sm" id="mdFlipCamBtn">Camera Palto</button>
+    <button type="button" class="md-shutter-btn" id="mdCaptureBtn" aria-label="Photo lo">●</button>
+    <label class="btn btn-outline btn-sm" style="cursor:pointer">
+      Gallery
+      <input type="file" id="mdCamFallbackInput" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
+    </label>
+  </div>
+</dialog>
+
+<dialog id="smQuickEditDialog" class="rd-modal" aria-labelledby="mdEditTitle">
+  <div class="rd-modal-head">
+    <h3 id="mdEditTitle">Rate Badlo</h3>
+    <button type="button" class="rd-modal-close" id="mdCloseEditBtn" aria-label="Band karein">&times;</button>
+  </div>
+  <form id="mdQuickEditForm" class="wm-partner-form">
+    <input type="hidden" id="mdEditProdId">
+    <p id="mdEditProdName" style="margin:0 0 10px;font-weight:700"></p>
+    <div class="wm-form-2col wm-mobile-2col">
+      <div class="field">
+        <label for="mdEditPrice">Naya Rate (Rs)</label>
+        <input id="mdEditPrice" type="number" min="1" inputmode="numeric" required>
+      </div>
+      <div class="field">
+        <label for="mdEditStock">Stock</label>
+        <input id="mdEditStock" type="number" min="0" inputmode="numeric" required>
+      </div>
+    </div>
+    <button type="submit" class="rd-btn rd-btn-wa" style="width:100%" id="mdEditSaveBtn">Save Karo</button>
+  </form>
+</dialog>
+
 <dialog id="smConfirmDialog" class="wm-shop-dialog" style="max-width:420px;padding:22px">
   <h2 id="smConfirmTitle" style="margin:0 0 8px;font-size:1.15rem">Confirm Action</h2>
   <p id="smConfirmText" style="margin:0 0 18px;color:var(--mute)"></p>
@@ -621,8 +764,8 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Shops</span><span>Standalone Local Bazaar Portal</span></div>
 </footer>
 
-<script src="site.js?v=15" defer></script>
-<script type="module" src="shop-manager.js?v=7"></script>
+<script src="site.js?v=16" defer></script>
+<script type="module" src="shop-manager.js?v=8"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

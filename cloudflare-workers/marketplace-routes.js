@@ -20,7 +20,7 @@ const EARN_HIGHLIGHTS_COLLECTION = "earn_highlights";
 
 const STANDARD_DELIVERY_FEE = 150;
 const FREE_DELIVERY_THRESHOLD = 3000;
-const MIN_WITHDRAWAL_PKR = 1000;
+const MIN_WITHDRAWAL_PKR = 500;
 
 const EARN_PLANS = Object.freeze([
   {
@@ -368,8 +368,49 @@ const SHOP_CATEGORIES = new Set([
   "Home & Furniture", "Agriculture & Seeds", "Other"
 ]);
 
-const PAYOUT_METHODS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "NAYAPAY", "BANK"]);
-const ORDER_STATUSES = new Set(["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]);
+const PAYOUT_METHODS = new Set(["EASYPAISA", "JAZZCASH"]);
+const ORDER_STATUSES = new Set(["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "RETURNED", "CANCELLED"]);
+const RESELLER_LEVELS = [
+  { number: 1, name: "Bronze", minOrders: 0, bonusPct: 0 },
+  { number: 2, name: "Silver", minOrders: 5, bonusPct: 10 },
+  { number: 3, name: "Gold", minOrders: 15, bonusPct: 15 },
+  { number: 4, name: "Platinum", minOrders: 30, bonusPct: 25 }
+];
+function computeResellerLevel(deliveredOrders) {
+  const count = Math.max(0, Math.floor(Number(deliveredOrders) || 0));
+  let idx = 0;
+  for (let i = 0; i < RESELLER_LEVELS.length; i++) {
+    if (count >= RESELLER_LEVELS[i].minOrders) idx = i;
+  }
+  const current = RESELLER_LEVELS[idx];
+  const next = RESELLER_LEVELS[idx + 1] || null;
+  if (!next) {
+    return { number: current.number, name: current.name, bonusPct: current.bonusPct, nextName: "", nextBonusPct: 0, progressPct: 100, ordersRemaining: 0, deliveredOrders: count, currentThreshold: current.minOrders, nextThreshold: current.minOrders };
+  }
+  const span = Math.max(1, next.minOrders - current.minOrders);
+  return {
+    number: current.number,
+    name: current.name,
+    bonusPct: current.bonusPct,
+    nextName: next.name,
+    nextBonusPct: next.bonusPct,
+    progressPct: Math.min(100, Math.round((Math.max(0, count - current.minOrders) / span) * 100)),
+    ordersRemaining: Math.max(0, next.minOrders - count),
+    deliveredOrders: count,
+    currentThreshold: current.minOrders,
+    nextThreshold: next.minOrders
+  };
+}
+function pktDayBounds(nowMs = Date.now()) {
+  const PKT_OFFSET = 5 * 60 * 60 * 1000;
+  const shifted = new Date(nowMs + PKT_OFFSET);
+  const todayStart = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - PKT_OFFSET;
+  return {
+    todayStart,
+    yesterdayStart: todayStart - 24 * 60 * 60 * 1000,
+    monthStart: Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1) - PKT_OFFSET
+  };
+}
 const PAYMENT_METHODS = new Set(["COD", "ONLINE_EASYPAISA", "ONLINE_JAZZCASH", "ONLINE_BANK"]);
 const DEAL_PAYMENT_METHODS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "BANK"]);
 const DEAL_MAX_ACTIVE = 6;
@@ -555,6 +596,7 @@ export function registerMarketplaceRoutes(helpers) {
       logoMediaId: d.logoMediaId || "",
       logoUrl: d.logoMediaId ? `/api/public/media/${d.logoMediaId}` : "",
       isHandoverPoint: Boolean(d.isHandoverPoint),
+      isOpen: d.isOpen !== false,
       planTier: d.planTier || "FREE",
       featured: Boolean(d.featured),
       verified: d.status === "APPROVED",
@@ -600,9 +642,12 @@ export function registerMarketplaceRoutes(helpers) {
       originalPrice: Number(d.originalPrice) || 0,
       category: d.category || "Other",
       stockStatus: d.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK",
+      stockCount: Math.max(0, Math.floor(Number(d.stockCount) || 0)),
       description: d.description || "",
       imageMediaId: d.imageMediaId || "",
       imageUrl: d.imageMediaId ? `/api/public/media/${d.imageMediaId}` : "",
+      originalImageMediaId: d.originalImageMediaId || "",
+      originalImageUrl: d.originalImageMediaId ? `/api/public/media/${d.originalImageMediaId}` : "",
       resellerBonus: Number(d.resellerBonus) || 0,
       createdAt: tsMs(d.createdAt),
       updatedAt: tsMs(d.updatedAt)
@@ -782,14 +827,14 @@ export function registerMarketplaceRoutes(helpers) {
     });
   }
 
-  async function computeResellerWallet(db, uid) {
+  async function computeResellerWallet(db, uid, clickCount = 0) {
     const [commRows, wRows, linkRows] = await Promise.all([
       db.queryCollection(COMMISSIONS_COLLECTION, { filters: [fieldFilter("resellerUid", uid)], limit: 300 }),
       db.queryCollection(RESELLER_WITHDRAWALS_COLLECTION, { filters: [fieldFilter("resellerUid", uid)], limit: 150 }),
       db.queryCollection(RESELLER_LINKS_COLLECTION, { filters: [fieldFilter("resellerUid", uid)], limit: 200 })
     ]);
     const commissions = commRows
-      .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt) }))
+      .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), approvedAt: tsMs(d.fields?.approvedAt) }))
       .sort((a, b) => b.createdAt - a.createdAt);
     const withdrawals = wRows
       .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), paidAt: tsMs(d.fields?.paidAt) }))
@@ -798,6 +843,7 @@ export function registerMarketplaceRoutes(helpers) {
       .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), updatedAt: tsMs(d.fields?.updatedAt) }))
       .sort((a, b) => b.updatedAt - a.updatedAt);
 
+    const isDeducted = c => c.status === "CANCELLED" || c.status === "RETURNED";
     const pendingCommission = commissions
       .filter(c => c.status === "PENDING")
       .reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
@@ -816,21 +862,164 @@ export function registerMarketplaceRoutes(helpers) {
 
     const availableBalance = Math.max(0, approvedEarned - legacyPaid - withdrawnPaid - reservedWithdrawals);
     const totalWithdrawn = legacyPaid + withdrawnPaid;
-    const totalOrdersGenerated = commissions.filter(c => c.kind === "ORDER_REFERRAL" && c.status !== "CANCELLED").length;
+    const totalOrdersGenerated = commissions.filter(c => c.kind === "ORDER_REFERRAL" && !isDeducted(c)).length;
+    const returnedOrders = commissions.filter(c => c.kind === "ORDER_REFERRAL" && isDeducted(c)).length;
+    const deliveredOrders = commissions.filter(c => c.kind === "ORDER_REFERRAL" && (c.status === "APPROVED" || c.status === "PAID")).length;
+    const { todayStart, yesterdayStart, monthStart } = pktDayBounds();
+    const activeComms = commissions.filter(c => !isDeducted(c));
+    const commTime = c => Number(c.approvedAt || c.createdAt || 0);
+    const todayEarnings = activeComms.filter(c => commTime(c) >= todayStart).reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const yesterdayEarnings = activeComms.filter(c => commTime(c) >= yesterdayStart && commTime(c) < todayStart).reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const monthEarnings = activeComms.filter(c => commTime(c) >= monthStart).reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const todayVsYesterdayPct = yesterdayEarnings > 0
+      ? Math.round(((todayEarnings - yesterdayEarnings) / yesterdayEarnings) * 100)
+      : (todayEarnings > 0 ? 100 : 0);
 
     return {
       commissions,
       withdrawals,
       links,
+      level: computeResellerLevel(deliveredOrders),
       wallet: {
         minWithdraw: MIN_WITHDRAWAL_PKR,
         totalEarned: approvedEarned,
+        paidEarnings: approvedEarned,
         pendingCommission,
         availableBalance,
         reservedWithdrawals,
         totalWithdrawn,
+        todayEarnings,
+        yesterdayEarnings,
+        todayVsYesterdayPct,
+        monthEarnings,
+        clicks: Math.max(0, Math.floor(Number(clickCount) || 0)),
         totalProductsShared: links.length,
-        totalOrdersGenerated
+        totalOrdersGenerated,
+        deliveredOrders,
+        returnedOrders
+      }
+    };
+  }
+
+  // ---------- Partner Earnings, Levels & Withdrawals ----------
+  const PARTNER_COMMISSIONS_COLLECTION = "partner_commissions";
+  const PARTNER_WITHDRAWALS_COLLECTION = "partner_withdrawals";
+  const PARTNER_SHOP_MONTHLY_BONUS = 200;
+  const PARTNER_DEAL_BONUS = 150;
+  const PARTNER_TEAM_COMMISSION_PCT = 10;
+  const PARTNER_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+  const PARTNER_EXPIRY_WARN_MS = 3 * 24 * 60 * 60 * 1000;
+
+  const PARTNER_LEVELS = [
+    { number: 1, name: "Bronze Partner", shortName: "Bronze", minShops: 0 },
+    { number: 2, name: "Silver Partner", shortName: "Silver", minShops: 3 },
+    { number: 3, name: "Gold Partner", shortName: "Gold", minShops: 8 },
+    { number: 4, name: "Diamond Partner", shortName: "Diamond", minShops: 15 }
+  ];
+
+  function computePartnerLevel(shopCount) {
+    const count = Math.max(0, Math.floor(Number(shopCount) || 0));
+    let idx = 0;
+    for (let i = 0; i < PARTNER_LEVELS.length; i++) {
+      if (count >= PARTNER_LEVELS[i].minShops) idx = i;
+    }
+    const current = PARTNER_LEVELS[idx];
+    const next = PARTNER_LEVELS[idx + 1] || null;
+    if (!next) {
+      return {
+        number: current.number, name: current.name, shortName: current.shortName,
+        nextName: "", progressPct: 100, shopsRemaining: 0, totalShops: count,
+        currentThreshold: current.minShops, nextThreshold: current.minShops
+      };
+    }
+    const span = Math.max(1, next.minShops - current.minShops);
+    const doneInTier = Math.max(0, count - current.minShops);
+    return {
+      number: current.number, name: current.name, shortName: current.shortName,
+      nextName: next.shortName,
+      progressPct: Math.min(100, Math.round((doneInTier / span) * 100)),
+      shopsRemaining: Math.max(0, next.minShops - count),
+      totalShops: count,
+      currentThreshold: current.minShops, nextThreshold: next.minShops
+    };
+  }
+
+  async function findApprovedPartnerByCode(db, rawCode) {
+    const code = normalizeReferralCode(rawCode);
+    if (!code) return null;
+    const rows = await db.queryCollection(PARTNERS_COLLECTION, {
+      filters: [fieldFilter("partnerCode", code)],
+      limit: 1
+    });
+    if (!rows.length) return null;
+    const id = uidFromDocument(rows[0]);
+    const data = rows[0].fields || {};
+    if (data.status !== "APPROVED" || !data.uid) return null;
+    return { id, ...data };
+  }
+
+  async function creditPartnerCommission(db, { commId, partnerCode, excludeUid = "", kind, amount, status = "APPROVED", description = "", shopId = "", shopName = "", resellerUid = "", resellerName = "", orderId = "", orderCode = "" }) {
+    const amt = Math.round(Number(amount) || 0);
+    if (!commId || amt <= 0) return null;
+    const partner = await findApprovedPartnerByCode(db, partnerCode);
+    if (!partner || (excludeUid && partner.uid === excludeUid)) return null;
+    const existing = await readDocument(db, `${PARTNER_COMMISSIONS_COLLECTION}/${commId}`);
+    if (existing) return existing;
+    const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+    const rec = {
+      partnerUid: partner.uid,
+      partnerId: partner.id,
+      partnerCode: partner.partnerCode,
+      kind, amount: amt, status,
+      description: String(description || "").slice(0, 200),
+      shopId: String(shopId || ""),
+      shopName: String(shopName || "").slice(0, 100),
+      resellerUid: String(resellerUid || ""),
+      resellerName: String(resellerName || "").slice(0, 100),
+      orderId: String(orderId || ""),
+      orderCode: String(orderCode || ""),
+      createdAt: nowTs,
+      ...(status === "APPROVED" ? { approvedAt: nowTs } : {})
+    };
+    await db.setDocument(`${PARTNER_COMMISSIONS_COLLECTION}/${commId}`, rec);
+    return rec;
+  }
+
+  async function computePartnerWallet(db, uid) {
+    const [commRows, wRows] = await Promise.all([
+      db.queryCollection(PARTNER_COMMISSIONS_COLLECTION, { filters: [fieldFilter("partnerUid", uid)], limit: 300 }),
+      db.queryCollection(PARTNER_WITHDRAWALS_COLLECTION, { filters: [fieldFilter("partnerUid", uid)], limit: 150 })
+    ]);
+    const commissions = commRows
+      .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), approvedAt: tsMs(d.fields?.approvedAt) }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const withdrawals = wRows
+      .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), paidAt: tsMs(d.fields?.paidAt) }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+
+    const isDeducted = c => c.status === "CANCELLED" || c.status === "REJECTED" || c.status === "RETURNED";
+    const pendingEarnings = commissions.filter(c => c.status === "PENDING").reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const approvedEarned = commissions.filter(c => c.status === "APPROVED" || c.status === "PAID").reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const withdrawnPaid = withdrawals.filter(w => w.status === "PAID").reduce((s, w) => s + Math.max(0, Number(w.amount) || 0), 0);
+    const reservedWithdrawals = withdrawals.filter(w => w.status === "PENDING_ADMIN" || w.status === "APPROVED").reduce((s, w) => s + Math.max(0, Number(w.amount) || 0), 0);
+    const availableBalance = Math.max(0, approvedEarned - withdrawnPaid - reservedWithdrawals);
+
+    const { todayStart, monthStart } = pktDayBounds();
+    const activeComms = commissions.filter(c => !isDeducted(c));
+    const commTime = c => Number(c.approvedAt || c.createdAt || 0);
+    const todayEarnings = activeComms.filter(c => commTime(c) >= todayStart).reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const monthEarnings = activeComms.filter(c => commTime(c) >= monthStart).reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const fromShops = activeComms.filter(c => c.kind === "SHOP_MONTHLY").reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const fromDeals = activeComms.filter(c => c.kind === "DEAL_BONUS").reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+    const fromTeam = activeComms.filter(c => c.kind === "TEAM_SHARE").reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0);
+
+    return {
+      commissions, withdrawals,
+      wallet: {
+        minWithdraw: MIN_WITHDRAWAL_PKR,
+        todayEarnings, monthEarnings, pendingEarnings,
+        paidEarnings: approvedEarned, availableBalance, reservedWithdrawals,
+        totalWithdrawn: withdrawnPaid, fromShops, fromDeals, fromTeam
       }
     };
   }
@@ -1305,6 +1494,22 @@ export function registerMarketplaceRoutes(helpers) {
     }
   });
 
+  register("PATCH", "/api/shops/:shopId/open", "auth", async ({ authUser, params, body, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const current = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!current) return apiError("Shop not found.", 404);
+      if (current.ownerUid !== authUser.uid) return apiError("You can only update your own shop.", 403);
+      const isOpen = body?.isOpen !== false;
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, { isOpen, updatedAt: FirestoreTimestamp.fromMillis(Date.now()) });
+      return json({ ok: true, isOpen });
+    } catch (e) {
+      cleanError(e, "Shop open toggle");
+      return apiError("Could not update shop status.");
+    }
+  });
+
   register("DELETE", "/api/shops/:shopId", "auth", async ({ authUser, params, db }) => {
     try {
       const shopId = String(params.shopId || "");
@@ -1372,25 +1577,35 @@ export function registerMarketplaceRoutes(helpers) {
       const price = Math.round(Number(body?.price) || 0);
       const originalPrice = Math.max(0, Math.round(Number(body?.originalPrice) || 0));
       const category = SHOP_CATEGORIES.has(body?.category) ? body.category : (shopData.category || "Other");
-      const stockStatus = body?.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK";
+      const stockCount = body?.stockCount !== undefined && body?.stockCount !== ""
+        ? Math.max(0, Math.min(1000000, Math.floor(Number(body.stockCount) || 0)))
+        : 10;
+      const stockStatus = body?.stockStatus === "OUT_OF_STOCK" || stockCount === 0 ? "OUT_OF_STOCK" : "IN_STOCK";
       const description = text(body?.description, 0, 500) || "";
       const resellerBonus = Math.max(0, Math.min(50000, Math.round(Number(body?.resellerBonus) || 0)));
       if (!title || price <= 0 || price > 100000000) {
         return apiError("Please enter a valid product title and price (PKR).", 400);
       }
       let imageMediaId = "";
+      let originalImageMediaId = "";
       if (body?.imageDataUrl) {
         const saved = await saveShopMediaImage(db, authUser.uid, body.imageDataUrl);
         if (saved.error) return apiError(saved.error, 400);
         imageMediaId = saved.mediaId;
+      }
+      if (body?.originalImageDataUrl && body.originalImageDataUrl !== body.imageDataUrl) {
+        const savedOrig = await saveShopMediaImage(db, authUser.uid, body.originalImageDataUrl);
+        if (!savedOrig.error && savedOrig.mediaId) originalImageMediaId = savedOrig.mediaId;
+      } else if (imageMediaId) {
+        originalImageMediaId = imageMediaId;
       }
       const productId = `prd_${randomHex(8)}`;
       const nowTs = FirestoreTimestamp.fromMillis(Date.now());
       const record = {
         shopId,
         ownerUid: authUser.uid,
-        title, price, originalPrice, category, stockStatus, description, resellerBonus,
-        imageMediaId,
+        title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
+        imageMediaId, originalImageMediaId,
         createdAt: nowTs,
         updatedAt: nowTs
       };
@@ -1414,25 +1629,31 @@ export function registerMarketplaceRoutes(helpers) {
       const price = Math.round(Number(body?.price) || 0);
       const originalPrice = Math.max(0, Math.round(Number(body?.originalPrice) || 0));
       const category = SHOP_CATEGORIES.has(body?.category) ? body.category : current.category;
-      const stockStatus = body?.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK";
+      const stockCount = body?.stockCount !== undefined && body?.stockCount !== ""
+        ? Math.max(0, Math.min(1000000, Math.floor(Number(body.stockCount) || 0)))
+        : (Number(current.stockCount) || 0);
+      const stockStatus = body?.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : (body?.stockCount !== undefined && stockCount === 0 ? "OUT_OF_STOCK" : "IN_STOCK");
       const description = text(body?.description, 0, 500) || "";
       const resellerBonus = Math.max(0, Math.min(50000, Math.round(Number(body?.resellerBonus) || 0)));
       if (!title || price <= 0 || price > 100000000) {
         return apiError("Please enter a valid product title and price.", 400);
       }
       let imageMediaId = current.imageMediaId || "";
+      let originalImageMediaId = current.originalImageMediaId || "";
       if (body?.removeImage) {
         if (imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
+        if (originalImageMediaId && originalImageMediaId !== imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${originalImageMediaId}`).catch(() => {});
         imageMediaId = "";
+        originalImageMediaId = "";
       } else if (body?.imageDataUrl) {
         const saved = await saveShopMediaImage(db, authUser.uid, body.imageDataUrl);
         if (saved.error) return apiError(saved.error, 400);
-        if (imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
+        if (imageMediaId && imageMediaId !== originalImageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
         imageMediaId = saved.mediaId;
       }
       const patch = {
-        title, price, originalPrice, category, stockStatus, description, resellerBonus,
-        imageMediaId, updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+        title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
+        imageMediaId, originalImageMediaId, updatedAt: FirestoreTimestamp.fromMillis(Date.now())
       };
       await db.updateDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`, patch);
       return json({ ok: true, product: serializeProduct(productId, { ...current, ...patch }) });
@@ -1560,18 +1781,20 @@ export function registerMarketplaceRoutes(helpers) {
       const city = text(body?.city, 2, 60);
       const area = text(body?.area, 0, 100) || "";
       const payoutMethodRaw = String(body?.payoutMethod || "EASYPAISA").toUpperCase();
-      const payoutMethod = PAYOUT_METHODS.has(payoutMethodRaw) ? payoutMethodRaw : "EASYPAISA";
+      if (!PAYOUT_METHODS.has(payoutMethodRaw)) {
+        return apiError("Sirf Easypaisa ya JazzCash allowed hai. Bank transfer available nahi hai.", 400);
+      }
+      const payoutMethod = payoutMethodRaw;
       const payoutTitle = text(body?.payoutTitle, 2, 80) || fullName;
       const payoutNumberRaw = text(body?.payoutNumber, 6, 60) || "";
-      const payoutNumber = payoutMethod === "BANK"
-        ? payoutNumberRaw.replace(/\s+/g, "").toUpperCase()
-        : normalizePkWhatsapp(payoutNumberRaw);
+      const payoutNumber = normalizePkWhatsapp(payoutNumberRaw);
       const promotionChannel = text(body?.promotionChannel, 0, 80) || "WhatsApp & Social Media";
       const note = text(body?.note, 0, 500) || "";
+      const partnerCodeInput = normalizeReferralCode(body?.partnerCode || body?.referralCode || "");
 
       if (!fullName || !city) return apiError("Please enter your full name and city.", 400);
       if (!phone) return apiError("Please enter a valid Pakistani WhatsApp/phone number (e.g. 03001234567).", 400);
-      if (!payoutNumber) return apiError("Please enter a valid payout account number (e.g. 03001234567 or IBAN).", 400);
+      if (!payoutNumber) return apiError("Please enter a valid Easypaisa or JazzCash mobile number (e.g. 03001234567).", 400);
 
       const dupRows = await db.queryCollection(RESELLERS_COLLECTION, {
         filters: [fieldFilter("payoutNumber", payoutNumber)],
@@ -1590,6 +1813,7 @@ export function registerMarketplaceRoutes(helpers) {
         const patch = {
           displayName: fullName,
           phone, city, area, payoutMethod, payoutTitle, payoutNumber, promotionChannel, note,
+          ...((!existing.referredByPartnerCode && partnerCodeInput) ? { referredByPartnerCode: partnerCodeInput } : {}),
           status: nextStatus,
           updatedAt: nowTs
         };
@@ -1603,6 +1827,7 @@ export function registerMarketplaceRoutes(helpers) {
         email: String(authUser.email || "").slice(0, 254),
         phone, city, area, payoutMethod, payoutTitle, payoutNumber, promotionChannel, note,
         code,
+        referredByPartnerCode: partnerCodeInput,
         status: "PENDING_ADMIN",
         adminNote: "",
         createdAt: nowTs,
@@ -1631,7 +1856,7 @@ export function registerMarketplaceRoutes(helpers) {
         await db.updateDocument(`${RESELLERS_COLLECTION}/${uid}`, { code }).catch(() => {});
       }
       const [walletData, shopRows, prodRows, referredRows] = await Promise.all([
-        computeResellerWallet(db, uid),
+        computeResellerWallet(db, uid, r.clickCount || 0),
         db.queryCollection(SHOPS_COLLECTION, { limit: 150 }),
         db.queryCollection(SHOP_PRODUCTS_COLLECTION, { limit: 200 }),
         db.queryCollection(SHOPS_COLLECTION, { filters: [fieldFilter("referralCodeUsed", code)], limit: 50 })
@@ -1641,7 +1866,26 @@ export function registerMarketplaceRoutes(helpers) {
         if (d.fields?.status === "APPROVED") approvedShops.set(uidFromDocument(d), d.fields);
       });
       const linkByProd = new Map();
-      walletData.links.forEach(l => linkByProd.set(l.productId, l));
+      const soldCountByProd = new Map();
+      walletData.links.forEach(l => {
+        linkByProd.set(l.productId, l);
+        if (l.productId && Number(l.ordersCount) > 0) {
+          soldCountByProd.set(l.productId, (soldCountByProd.get(l.productId) || 0) + Number(l.ordersCount));
+        }
+      });
+      const prodImgById = new Map();
+      const prodTitleById = new Map();
+      prodRows.forEach(d => {
+        const id = uidFromDocument(d);
+        const pd = d.fields || {};
+        if (pd.imageMediaId) prodImgById.set(id, `/api/public/media/${encodeURIComponent(pd.imageMediaId)}`);
+        if (pd.title) prodTitleById.set(id, pd.title);
+      });
+      const enrichedCommissions = walletData.commissions.map(c => ({
+        ...c,
+        productTitle: c.productTitle || prodTitleById.get(c.productId) || "",
+        productImageUrl: c.productImageUrl || prodImgById.get(c.productId) || ""
+      }));
       const products = prodRows
         .map(d => {
           const id = uidFromDocument(d);
@@ -1661,6 +1905,7 @@ export function registerMarketplaceRoutes(helpers) {
             originalPrice: Number(pd.originalPrice) || 0,
             resellerBonus: configuredBonus,
             estimatedCommission,
+            soldCount: (soldCountByProd.get(id) || 0) + (Number(pd.soldCount) || 0),
             description: pd.description || "",
             imageUrl: pd.imageMediaId ? `/api/public/media/${encodeURIComponent(pd.imageMediaId)}` : "",
             shopId: pd.shopId,
@@ -1672,7 +1917,7 @@ export function registerMarketplaceRoutes(helpers) {
           };
         })
         .filter(Boolean)
-        .sort((a, b) => (Number(Boolean(b.savedLink)) - Number(Boolean(a.savedLink))) || (b.estimatedCommission - a.estimatedCommission));
+        .sort((a, b) => (b.soldCount - a.soldCount) || (Number(Boolean(b.savedLink)) - Number(Boolean(a.savedLink))) || (b.estimatedCommission - a.estimatedCommission));
 
       return json({
         ok: true,
@@ -1686,10 +1931,11 @@ export function registerMarketplaceRoutes(helpers) {
           createdAt: tsMs(r.createdAt),
           updatedAt: tsMs(r.updatedAt)
         },
+        level: walletData.level,
         wallet: walletData.wallet,
         products,
         links: walletData.links,
-        commissions: walletData.commissions,
+        commissions: enrichedCommissions,
         withdrawals: walletData.withdrawals,
         referredShops: referredRows.map(d => ({
           id: uidFromDocument(d),
@@ -1702,6 +1948,32 @@ export function registerMarketplaceRoutes(helpers) {
     } catch (e) {
       cleanError(e, "Reseller workspace");
       return apiError("Could not load reseller workspace.");
+    }
+  });
+
+  register("POST", "/api/public/reseller-click", "public", async ({ request, env, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 60, 60 * 1000, "reseller-click");
+      if (lim) return lim;
+      const code = normalizeReferralCode(body?.code);
+      if (!code || code.length < 3) return json({ ok: true, tracked: false });
+      const rows = await db.queryCollection(RESELLERS_COLLECTION, {
+        filters: [fieldFilter("code", code)],
+        limit: 1
+      });
+      if (!rows.length) return json({ ok: true, tracked: false });
+      const rDoc = rows[0];
+      const d = rDoc.fields || {};
+      const status = d.status === "ACTIVE" ? "APPROVED" : d.status;
+      if (status !== "APPROVED") return json({ ok: true, tracked: false });
+      const nextClicks = Math.max(0, Math.floor(Number(d.clickCount) || 0)) + 1;
+      await db.updateDocument(`${RESELLERS_COLLECTION}/${uidFromDocument(rDoc)}`, {
+        clickCount: nextClicks,
+        lastClickAt: FirestoreTimestamp.fromMillis(Date.now())
+      });
+      return json({ ok: true, tracked: true });
+    } catch {
+      return json({ ok: true, tracked: false });
     }
   });
 
@@ -1789,11 +2061,19 @@ export function registerMarketplaceRoutes(helpers) {
 
       const amount = Math.round(Number(body?.amount) || 0);
       if (amount < MIN_WITHDRAWAL_PKR) {
-        return apiError(`Minimum withdrawal amount is Rs. ${MIN_WITHDRAWAL_PKR.toLocaleString()}.`, 400);
+        return apiError(`Kam se kam withdrawal Rs. ${MIN_WITHDRAWAL_PKR.toLocaleString()} hai.`, 400);
       }
-      const { wallet } = await computeResellerWallet(db, uid);
+      const reqMethod = body?.payoutMethod ? String(body.payoutMethod).toUpperCase() : "";
+      if (reqMethod && !PAYOUT_METHODS.has(reqMethod)) {
+        return apiError("Sirf Easypaisa ya JazzCash allowed hai. Bank transfer available nahi hai.", 400);
+      }
+      const savedMethod = PAYOUT_METHODS.has(String(r.payoutMethod || "").toUpperCase())
+        ? String(r.payoutMethod).toUpperCase()
+        : "EASYPAISA";
+      const payoutMethod = reqMethod || savedMethod;
+      const { wallet } = await computeResellerWallet(db, uid, r.clickCount || 0);
       if (amount > wallet.availableBalance) {
-        return apiError(`Insufficient available balance (Available: Rs. ${wallet.availableBalance.toLocaleString()}).`, 400);
+        return apiError(`Balance kam hai (Available: Rs. ${wallet.availableBalance.toLocaleString()}).`, 400);
       }
       const withdrawalId = `wdr_${randomHex(7)}`;
       const nowTs = FirestoreTimestamp.fromMillis(Date.now());
@@ -1803,7 +2083,7 @@ export function registerMarketplaceRoutes(helpers) {
         resellerName: r.displayName || authUser.displayName || "",
         resellerEmail: r.email || authUser.email || "",
         amount,
-        payoutMethod: r.payoutMethod || "EASYPAISA",
+        payoutMethod,
         payoutTitle: r.payoutTitle || r.displayName || "",
         payoutNumber: r.payoutNumber || "",
         status: "PENDING_ADMIN",
@@ -1834,6 +2114,13 @@ export function registerMarketplaceRoutes(helpers) {
       const operatingHours = text(body?.operatingHours, 0, 80) || "9:00 AM – 9:00 PM";
       const whatsapp = normalizePkWhatsapp(body?.whatsapp);
       const message = text(body?.message, 0, 600) || "";
+      const payoutMethodRaw = String(body?.payoutMethod || "EASYPAISA").toUpperCase();
+      if (!PAYOUT_METHODS.has(payoutMethodRaw)) {
+        return apiError("Sirf Easypaisa ya JazzCash allowed hai. Bank transfer available nahi hai.", 400);
+      }
+      const payoutTitle = text(body?.payoutTitle, 0, 80) || name;
+      const payoutNumberRaw = text(body?.payoutNumber, 0, 60) || "";
+      const payoutNumber = payoutNumberRaw ? normalizePkWhatsapp(payoutNumberRaw) : whatsapp;
       if (!city || !whatsapp) {
         return apiError("Please enter your city and a valid Pakistani WhatsApp number.", 400);
       }
@@ -1852,6 +2139,9 @@ export function registerMarketplaceRoutes(helpers) {
       const nowTs = FirestoreTimestamp.fromMillis(Date.now());
       const record = {
         uid, role, name, shopName, city, area, address, operatingHours, whatsapp, message,
+        payoutMethod: payoutMethodRaw,
+        payoutTitle,
+        payoutNumber: payoutNumber || whatsapp,
         partnerCode,
         email: String(authUser.email || "").slice(0, 254),
         status: "PENDING_ADMIN",
@@ -1870,6 +2160,100 @@ export function registerMarketplaceRoutes(helpers) {
     }
   });
 
+  register("GET", "/api/partner/workspace", "auth", async ({ authUser, db }) => {
+    try {
+      const uid = authUser.uid;
+      const rows = await db.queryCollection(PARTNERS_COLLECTION, { filters: [fieldFilter("uid", uid)], limit: 3 });
+      if (!rows.length) return json({ ok: true, approved: false, status: "NOT_APPLIED", minWithdraw: MIN_WITHDRAWAL_PKR });
+      const pId = uidFromDocument(rows[0]);
+      const p = rows[0].fields || {};
+      if (p.status !== "APPROVED") {
+        return json({ ok: true, approved: false, status: p.status || "PENDING_ADMIN", adminNote: p.adminNote || "", minWithdraw: MIN_WITHDRAWAL_PKR });
+      }
+      let partnerCode = p.partnerCode || "";
+      if (!partnerCode) {
+        partnerCode = await generateUniquePartnerCode(db, p.shopName || p.name || "PT");
+        await db.updateDocument(`${PARTNERS_COLLECTION}/${pId}`, { partnerCode }).catch(() => {});
+      }
+      const nowMs = Date.now();
+      const [walletData, shopRows, resRows, dealRows] = await Promise.all([
+        computePartnerWallet(db, uid),
+        db.queryCollection(SHOPS_COLLECTION, { filters: [fieldFilter("referralCodeUsed", partnerCode)], limit: 100 }),
+        db.queryCollection(RESELLERS_COLLECTION, { filters: [fieldFilter("referredByPartnerCode", partnerCode)], limit: 100 }),
+        db.queryCollection(DEALS_COLLECTION, { limit: 100 })
+      ]);
+      const activeDealShopIds = new Set();
+      dealRows.forEach(d => {
+        const dd = d.fields || {};
+        if (isDealCurrentlyActive(dd, nowMs)) activeDealShopIds.add(String(dd.shopId || ""));
+      });
+      const shops = shopRows.map(d => {
+        const id = uidFromDocument(d);
+        const sd = d.fields || {};
+        const planTier = String(sd.planTier || "FREE").toUpperCase();
+        const planExpiresAt = tsMs(sd.planExpiresAt);
+        const hasActiveDeal = activeDealShopIds.has(id);
+        const msLeft = planExpiresAt ? (planExpiresAt - nowMs) : null;
+        const daysLeft = msLeft !== null ? Math.ceil(msLeft / (24 * 60 * 60 * 1000)) : null;
+        let state = "FREE";
+        if (hasActiveDeal) state = "DEAL_ACTIVE";
+        else if (planTier === "PRO") {
+          if (planExpiresAt && msLeft <= 0) state = "EXPIRED";
+          else if (planExpiresAt && msLeft <= PARTNER_EXPIRY_WARN_MS) state = "EXPIRING_SOON";
+          else state = "PAID";
+        } else if (planExpiresAt && msLeft <= 0) state = "EXPIRED";
+        return {
+          id, name: sd.name || "Shop", city: sd.city || p.city || "", area: sd.area || "",
+          whatsapp: sd.whatsapp || "", status: sd.status || "PENDING", planTier, planExpiresAt, daysLeft, hasActiveDeal, state
+        };
+      }).sort((a, b) => {
+        const rank = { EXPIRED: 0, EXPIRING_SOON: 1, DEAL_ACTIVE: 2, PAID: 3, FREE: 4 };
+        return (rank[a.state] ?? 5) - (rank[b.state] ?? 5);
+      });
+      const expiringShops = shops.filter(s => s.state === "EXPIRED" || s.state === "EXPIRING_SOON");
+      const shareByReseller = new Map();
+      const ordersByReseller = new Map();
+      walletData.commissions.forEach(c => {
+        if (c.kind === "TEAM_SHARE" && c.resellerUid && c.status !== "CANCELLED" && c.status !== "RETURNED" && c.status !== "REJECTED") {
+          shareByReseller.set(c.resellerUid, (shareByReseller.get(c.resellerUid) || 0) + Math.max(0, Number(c.amount) || 0));
+          ordersByReseller.set(c.resellerUid, (ordersByReseller.get(c.resellerUid) || 0) + 1);
+        }
+      });
+      const team = resRows.map(d => {
+        const id = uidFromDocument(d);
+        const rd = d.fields || {};
+        return {
+          uid: id, displayName: rd.displayName || "Reseller", city: rd.city || "",
+          status: rd.status === "ACTIVE" ? "APPROVED" : (rd.status || "PENDING_ADMIN"),
+          partnerShareEarned: shareByReseller.get(id) || 0,
+          ordersCount: ordersByReseller.get(id) || 0
+        };
+      }).sort((a, b) => b.partnerShareEarned - a.partnerShareEarned);
+      return json({
+        ok: true, approved: true,
+        partner: {
+          id: pId, ...p, partnerCode,
+          payoutMethod: PAYOUT_METHODS.has(String(p.payoutMethod || "").toUpperCase()) ? String(p.payoutMethod).toUpperCase() : "EASYPAISA",
+          payoutTitle: p.payoutTitle || p.name || "",
+          payoutNumber: p.payoutNumber || p.whatsapp || "",
+          referralLinkPath: `/shops.html?ref=${encodeURIComponent(partnerCode)}`,
+          shopInvitePath: `/shop-manager.html?ref=${encodeURIComponent(partnerCode)}`,
+          resellerInvitePath: `/partners.html?pref=${encodeURIComponent(partnerCode)}#reseller`,
+          directoryLinkPath: `/partners.html?partner=${encodeURIComponent(pId)}`,
+          createdAt: tsMs(p.createdAt), updatedAt: tsMs(p.updatedAt)
+        },
+        level: computePartnerLevel(shops.length),
+        wallet: walletData.wallet,
+        shops, expiringShops, team,
+        commissions: walletData.commissions.slice(0, 50),
+        withdrawals: walletData.withdrawals
+      });
+    } catch (e) {
+      cleanError(e, "Partner workspace");
+      return apiError("Could not load partner dashboard.");
+    }
+  });
+
   register("PUT", "/api/partner/workspace", "auth", async ({ authUser, body, db }) => {
     try {
       const uid = authUser.uid;
@@ -1884,7 +2268,18 @@ export function registerMarketplaceRoutes(helpers) {
       const operatingHours = text(body?.operatingHours, 2, 80) || curr.operatingHours || "9:00 AM – 9:00 PM";
       const address = text(body?.address, 0, 200) ?? (curr.address || "");
       const message = text(body?.message, 0, 600) ?? (curr.message || "");
-      const patch = { operatingHours, address, message, updatedAt: FirestoreTimestamp.fromMillis(Date.now()) };
+      const reqMethod = body?.payoutMethod ? String(body.payoutMethod).toUpperCase() : "";
+      if (reqMethod && !PAYOUT_METHODS.has(reqMethod)) {
+        return apiError("Sirf Easypaisa ya JazzCash allowed hai. Bank transfer available nahi hai.", 400);
+      }
+      const payoutTitle = body?.payoutTitle ? (text(body.payoutTitle, 2, 80) || curr.payoutTitle || curr.name || "") : (curr.payoutTitle || curr.name || "");
+      const payoutNumber = body?.payoutNumber ? (normalizePkWhatsapp(body.payoutNumber) || curr.payoutNumber || curr.whatsapp || "") : (curr.payoutNumber || curr.whatsapp || "");
+      const patch = {
+        operatingHours, address, message,
+        payoutMethod: reqMethod || (PAYOUT_METHODS.has(String(curr.payoutMethod || "").toUpperCase()) ? String(curr.payoutMethod).toUpperCase() : "EASYPAISA"),
+        payoutTitle, payoutNumber,
+        updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+      };
       await db.updateDocument(`${PARTNERS_COLLECTION}/${docId}`, patch);
       return json({
         ok: true,
@@ -1893,6 +2288,43 @@ export function registerMarketplaceRoutes(helpers) {
     } catch (e) {
       cleanError(e, "Update partner workspace");
       return apiError("Could not update partner profile.");
+    }
+  });
+
+  register("POST", "/api/partner/withdrawals", "auth", async ({ request, env, authUser, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 8, 60 * 60 * 1000, "partner-withdraw");
+      if (lim) return lim;
+      const uid = authUser.uid;
+      const rows = await db.queryCollection(PARTNERS_COLLECTION, { filters: [fieldFilter("uid", uid)], limit: 3 });
+      if (!rows.length) return apiError("Partner account not found.", 403);
+      const p = rows[0].fields || {};
+      if (p.status !== "APPROVED") return apiError("Only approved partners can request withdrawals.", 403);
+      const amount = Math.round(Number(body?.amount) || 0);
+      if (amount < MIN_WITHDRAWAL_PKR) return apiError(`Kam se kam withdrawal Rs. ${MIN_WITHDRAWAL_PKR.toLocaleString()} hai.`, 400);
+      const reqMethod = body?.payoutMethod ? String(body.payoutMethod).toUpperCase() : "";
+      if (reqMethod && !PAYOUT_METHODS.has(reqMethod)) {
+        return apiError("Sirf Easypaisa ya JazzCash allowed hai. Bank transfer available nahi hai.", 400);
+      }
+      const savedMethod = PAYOUT_METHODS.has(String(p.payoutMethod || "").toUpperCase()) ? String(p.payoutMethod).toUpperCase() : "EASYPAISA";
+      const payoutMethod = reqMethod || savedMethod;
+      const payoutNumber = normalizePkWhatsapp(body?.payoutNumber || p.payoutNumber || p.whatsapp || "");
+      if (!payoutNumber) return apiError("Apna valid Easypaisa ya JazzCash number likhein.", 400);
+      const { wallet } = await computePartnerWallet(db, uid);
+      if (amount > wallet.availableBalance) return apiError(`Balance kam hai (Available: Rs. ${wallet.availableBalance.toLocaleString()}).`, 400);
+      const withdrawalId = `pwdr_${randomHex(7)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const record = {
+        partnerUid: uid, partnerCode: p.partnerCode || "", partnerName: p.name || authUser.displayName || "",
+        partnerEmail: p.email || authUser.email || "", amount, payoutMethod,
+        payoutTitle: p.payoutTitle || p.name || "", payoutNumber,
+        status: "PENDING_ADMIN", txRef: "", adminNote: "", createdAt: nowTs, updatedAt: nowTs
+      };
+      await db.setDocument(`${PARTNER_WITHDRAWALS_COLLECTION}/${withdrawalId}`, record);
+      return json({ ok: true, withdrawal: { id: withdrawalId, ...record, createdAt: tsMs(nowTs) } }, 201);
+    } catch (e) {
+      cleanError(e, "Partner withdraw");
+      return apiError("Could not submit withdrawal request.");
     }
   });
 
@@ -2194,6 +2626,26 @@ export function registerMarketplaceRoutes(helpers) {
                   title: `Referral Order ${orderCode}: Rs. ${commissionAmt.toLocaleString()} Pending`,
                   message: `Someone ordered ${quantity}× ${record.productTitle} using your link! Rs. ${commissionAmt.toLocaleString()} moves to your Available Balance when delivered.`
                 });
+                if (r.referredByPartnerCode) {
+                  const partnerShare = Math.round(commissionAmt * (PARTNER_TEAM_COMMISSION_PCT / 100));
+                  if (partnerShare > 0) {
+                    await creditPartnerCommission(db, {
+                      commId: `pcom_ord_${orderId}`,
+                      partnerCode: r.referredByPartnerCode,
+                      excludeUid: uid,
+                      kind: "TEAM_SHARE",
+                      amount: partnerShare,
+                      status: "PENDING",
+                      description: `Team 10% (${r.displayName || "Reseller"} · ${orderCode})`,
+                      shopId: prod.shopId,
+                      shopName: record.shopName,
+                      resellerUid: rUid,
+                      resellerName: r.displayName || "",
+                      orderId,
+                      orderCode
+                    }).catch(() => {});
+                  }
+                }
               }
             }
           }
@@ -2272,10 +2724,10 @@ export function registerMarketplaceRoutes(helpers) {
       const patch = { status: nextStatus, updatedAt: nowTs };
       if (nextStatus === "DELIVERED") patch.paymentStatus = "PAID";
       else if (nextStatus === "CONFIRMED" && data.paymentMethod !== "COD" && body?.markPaid) patch.paymentStatus = "PAID";
-      else if (nextStatus === "CANCELLED") patch.paymentStatus = "CANCELLED";
+      else if (nextStatus === "CANCELLED" || nextStatus === "RETURNED") patch.paymentStatus = nextStatus;
       await db.updateDocument(`${SHOP_ORDERS_COLLECTION}/${orderId}`, patch);
 
-      if (nextStatus === "DELIVERED" || nextStatus === "CANCELLED") {
+      if (nextStatus === "DELIVERED" || nextStatus === "RETURNED" || nextStatus === "CANCELLED") {
         try {
           const commPath = `${COMMISSIONS_COLLECTION}/com_ord_${orderId}`;
           const c = await readDocument(db, commPath);
@@ -2287,11 +2739,20 @@ export function registerMarketplaceRoutes(helpers) {
                   uid: c.resellerUid,
                   type: "COMMISSION_APPROVED",
                   title: `Rs. ${Number(c.amount || 0).toLocaleString()} Added to Balance!`,
-                  message: `Order ${data.orderCode} was delivered! You can withdraw once your balance reaches Rs. 1,000.`
+                  message: `Order ${data.orderCode} was delivered! You can withdraw once your balance reaches Rs. ${MIN_WITHDRAWAL_PKR}.`
                 });
               }
-            } else if (nextStatus === "CANCELLED" && c.status !== "PAID") {
-              await db.updateDocument(commPath, { status: "CANCELLED", updatedAt: nowTs });
+            } else if ((nextStatus === "CANCELLED" || nextStatus === "RETURNED") && c.status !== "PAID") {
+              await db.updateDocument(commPath, { status: nextStatus, updatedAt: nowTs });
+            }
+          }
+          const pCommPath = `${PARTNER_COMMISSIONS_COLLECTION}/pcom_ord_${orderId}`;
+          const pc = await readDocument(db, pCommPath);
+          if (pc) {
+            if (nextStatus === "DELIVERED" && pc.status === "PENDING") {
+              await db.updateDocument(pCommPath, { status: "APPROVED", approvedAt: nowTs });
+            } else if ((nextStatus === "CANCELLED" || nextStatus === "RETURNED") && pc.status !== "PAID") {
+              await db.updateDocument(pCommPath, { status: nextStatus, updatedAt: nowTs });
             }
           }
         } catch { /* non-fatal */ }
@@ -2514,8 +2975,11 @@ export function registerMarketplaceRoutes(helpers) {
       let patch = { updatedAt: nowTs };
       if (action === "approve") patch = { ...patch, status: "APPROVED", adminNote };
       else if (action === "reject") patch = { ...patch, status: "REJECTED", adminNote };
-      else if (action === "pro") patch = { ...patch, planTier: "PRO", status: "APPROVED" };
-      else if (action === "free") patch = { ...patch, planTier: "FREE" };
+      else if (action === "pro") {
+        const currExpMs = tsMs(shopData.planExpiresAt);
+        const baseMs = currExpMs > Date.now() ? currExpMs : Date.now();
+        patch = { ...patch, planTier: "PRO", status: "APPROVED", planExpiresAt: FirestoreTimestamp.fromMillis(baseMs + PARTNER_MONTH_MS) };
+      } else if (action === "free") patch = { ...patch, planTier: "FREE" };
       else if (action === "feature") patch = { ...patch, featured: true, status: "APPROVED" };
       else if (action === "unfeature") patch = { ...patch, featured: false };
       else return apiError("Invalid action.", 400);
@@ -2530,6 +2994,18 @@ export function registerMarketplaceRoutes(helpers) {
           amount: 150,
           description: `Pro Shop referral bonus (${shopData.name})`
         });
+        const cycleKey = new Date().toISOString().slice(0, 7).replace("-", "");
+        await creditPartnerCommission(db, {
+          commId: `pcom_shop_${shopId}_${cycleKey}`,
+          partnerCode: shopData.referralCodeUsed,
+          excludeUid: shopData.ownerUid,
+          kind: "SHOP_MONTHLY",
+          amount: PARTNER_SHOP_MONTHLY_BONUS,
+          status: "APPROVED",
+          description: `Mahina fee hissa: ${shopData.name}`,
+          shopId,
+          shopName: shopData.name
+        }).catch(() => {});
       }
       if ((action === "approve" || action === "reject" || action === "pro" || action === "feature") && shopData.ownerUid) {
         const notifMap = {
@@ -2844,6 +3320,23 @@ export function registerMarketplaceRoutes(helpers) {
 
       await db.updateDocument(`${DEALS_COLLECTION}/${dealId}`, patch);
       await writeLog(db, admin, `DEAL_${action.toUpperCase()}`, "deal", dealId, `${deal.shopName}: ${deal.productTitle} (${deal.planId})`);
+
+      if (action === "approve" && deal.shopId) {
+        const sd = await readDocument(db, `${SHOPS_COLLECTION}/${deal.shopId}`).catch(() => null);
+        if (sd?.referralCodeUsed) {
+          await creditPartnerCommission(db, {
+            commId: `pcom_deal_${dealId}`,
+            partnerCode: sd.referralCodeUsed,
+            excludeUid: deal.ownerUid,
+            kind: "DEAL_BONUS",
+            amount: PARTNER_DEAL_BONUS,
+            status: "APPROVED",
+            description: `Deal hissa: ${deal.shopName} (${deal.productTitle})`,
+            shopId: deal.shopId,
+            shopName: deal.shopName
+          }).catch(() => {});
+        }
+      }
 
       if (deal.ownerUid) {
         const msgMap = {

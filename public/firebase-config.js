@@ -5,7 +5,14 @@
 // from Firebase Authentication + firestore.rules.
 // ------------------------------------------------------------------
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  setPersistence
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import "./firebase-public-config.js";
 
@@ -18,7 +25,45 @@ export const API_BASE = "";
 export const configured = !firebaseConfig.apiKey.startsWith("PASTE");
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+let usedExplicitInit = false;
+export const auth = (() => {
+  try {
+    const instance = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver
+    });
+    usedExplicitInit = true;
+    return instance;
+  } catch {
+    return getAuth(app);
+  }
+})();
+
+export const authPersistenceReady = (() => {
+  if (usedExplicitInit) {
+    return typeof auth.authStateReady === "function"
+      ? auth.authStateReady().catch(() => {})
+      : Promise.resolve();
+  }
+  try {
+    return setPersistence(auth, indexedDBLocalPersistence)
+      .catch(() => setPersistence(auth, browserLocalPersistence))
+      .catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+})();
+
+export function ensureAuthPersistence() {
+  return authPersistenceReady;
+}
+
+try {
+  if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.persist === "function") {
+    navigator.storage.persist().catch(() => {});
+  }
+} catch { /* ignore storage API unavailability */ }
+
 export const db = (() => {
   try {
     return initializeFirestore(app, {
