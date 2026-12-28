@@ -10991,7 +10991,7 @@ html[lang="ur"] body.admin .admin-settings-arrow{
     right: 0;
     bottom: 0;
     z-index: 220;
-    max-height: 82dvh;
+    max-height: 92dvh;
     background: #FFFFFF;
     border-radius: 22px 22px 0 0;
     box-shadow: 0 -16px 44px -16px rgba(6, 30, 18, 0.42);
@@ -11095,31 +11095,32 @@ html[lang="ur"] body.admin .admin-settings-arrow{
     border: 1.5px solid #15803D;
   }
   .wm-sheet-label {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: #5A7164;
-    margin: 10px 0 8px;
+    margin: 7px 0 6px;
   }
   .wm-sheet-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-bottom: 8px;
+    gap: 7px;
+    margin-bottom: 6px;
   }
   .wm-sheet-tile {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 11px 12px;
-    border-radius: 14px;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 13px;
     background: #F6FAF7;
     border: 1px solid #E1ECE5;
     text-decoration: none;
     color: #0B2E1B;
-    font-size: 0.83rem;
+    font-size: 0.8rem;
     font-weight: 700;
+    line-height: 1.15;
   }
   .wm-st-ico {
     width: 32px;
@@ -11154,7 +11155,7 @@ html[lang="ur"] body.admin .admin-settings-arrow{
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 14px;
+    padding: 10px 13px;
     text-decoration: none;
     color: #133122;
     font-family: inherit;
@@ -11185,6 +11186,95 @@ html[lang="ur"] body.admin .admin-settings-arrow{
     font-weight: 800;
     padding: 3px 9px;
     border-radius: 999px;
+  }
+  .wm-sa-profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-radius: 14px;
+    background: #F4FBF6;
+    border: 1px solid #CDE8D6;
+  }
+  .wm-sa-avatar {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    flex: 0 0 42px;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #16A34A 0%, #15803D 100%);
+    color: #FFFFFF;
+    font-size: 0.9rem;
+    font-weight: 800;
+  }
+  .wm-sa-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .wm-sa-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .wm-sa-info strong {
+    font-size: 0.88rem;
+    font-weight: 800;
+    color: #0B2E1B;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wm-sa-info small {
+    font-size: 0.72rem;
+    color: #4F6B5B;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wm-sa-orders {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: #15803D;
+    color: #FFFFFF;
+    font-size: 0.75rem;
+    font-weight: 800;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .wm-sheet-logout {
+    width: 100%;
+    margin-top: 10px;
+    min-height: 42px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    border: 1.5px solid #FCA5A5;
+    background: #FEF2F2;
+    color: #DC2626;
+    font-family: inherit;
+    font-size: 0.88rem;
+    font-weight: 800;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wm-sheet-logout:active {
+    background: #FEE2E2;
+  }
+  .wm-sheet-logout[hidden] {
+    display: none !important;
   }
   .wm-sheet-foot {
     text-align: center;

@@ -1042,40 +1042,58 @@ function syncDealProductOptions() {
   if (!sel) return;
   const prev = sel.value;
   if (!productsCache.length) {
-    sel.replaceChildren(h("option", { value: "" }, "— Add a product first —"));
+    sel.replaceChildren(h("option", { value: "" }, "— Pehle product add karein —"));
     updateDealDiscountHint();
     return;
   }
   sel.replaceChildren(
-    h("option", { value: "" }, "— Select a product —"),
+    h("option", { value: "" }, "— Product chunein —"),
     ...productsCache.map(p => {
       const base = getProductBasePrice(p);
-      return h("option", { value: p.id, selected: p.id === prev }, `${p.title} (${fmtPkr(base)})`);
+      const noPhoto = !p.imageUrl ? " · No photo" : "";
+      return h("option", { value: p.id, selected: p.id === prev }, `${p.title} (${fmtPkr(base)}${noPhoto})`);
     })
   );
+  syncDealOrigPriceFromProduct();
   updateDealDiscountHint();
+}
+
+function syncDealOrigPriceFromProduct() {
+  const origInput = $("#smDealOrigPrice");
+  const prod = getSelectedDealProduct();
+  if (!origInput) return;
+  const base = getProductBasePrice(prod);
+  if (prod && base > 0) origInput.value = String(base);
 }
 
 function updateDealDiscountHint() {
   const hint = $("#smDealDiscountHint");
   if (!hint) return;
   const prod = getSelectedDealProduct();
-  const base = getProductBasePrice(prod);
+  const base = Math.round(Number($("#smDealOrigPrice")?.value) || 0) || getProductBasePrice(prod);
   const sale = Math.round(Number($("#smDealPrice")?.value) || 0);
   if (!prod) {
-    hint.textContent = "Discount must be between 5% and 90% below original price.";
+    hint.textContent = "Kam se kam 10% discount lazmi hai (10%–90%).";
+    return;
+  }
+  if (!prod.imageUrl) {
+    hint.textContent = "Is product par asal photo nahi hai. Pehle Products tab mein photo lagayein.";
+    return;
+  }
+  if (!base || base < 1) {
+    hint.textContent = "Purana Rate darj karein.";
     return;
   }
   if (!sale) {
-    hint.textContent = `Original price: ${fmtPkr(base)}. Enter a lower sale price (5%–90% off).`;
+    hint.textContent = `Purana Rate: ${fmtPkr(base)}. Kam se kam 10% kam Naya Rate likhein (max ${fmtPkr(Math.floor(base * 0.9))}).`;
     return;
   }
   if (sale >= base || sale < 1) {
-    hint.textContent = `Sale price must be between Rs. 1 and ${fmtPkr(base - 1)}.`;
+    hint.textContent = `Naya Rate Rs. 1 aur ${fmtPkr(base - 1)} ke darmiyan hona chahiye.`;
     return;
   }
   const pct = Math.round(((base - sale) / base) * 100);
-  hint.textContent = `${pct}% OFF · Original ${fmtPkr(base)} → Sale ${fmtPkr(sale)}${pct < 5 || pct > 90 ? " (allowed range: 5%–90%)" : ""}`;
+  hint.textContent = `${pct}% OFF · ${fmtPkr(base)} → ${fmtPkr(sale)}${pct < 10 || pct > 90 ? " (kam se kam 10% aur zyada se zyada 90% hona chahiye)" : " ✓"}`;
 }
 
 function renderMyDeals() {
@@ -1083,21 +1101,21 @@ function renderMyDeals() {
   if (!list) return;
   const shopDeals = dealsCache.filter(d => !selectedShopId || d.shopId === selectedShopId);
   if (!shopDeals.length) {
-    list.replaceChildren(h("p", { class: "hint" }, "No promotions submitted for this shop yet."));
+    list.replaceChildren(h("p", { class: "hint" }, "Abhi is shop ki koi deal nahi lagi."));
     return;
   }
   list.replaceChildren(...shopDeals.map(deal => {
     const statusText = deal.active
       ? `LIVE · ${formatDealRemaining(deal.remainingMs)}`
       : deal.status === "APPROVED"
-        ? "ENDED"
+        ? "EXPIRED"
         : deal.status === "REJECTED"
           ? "REJECTED"
           : deal.status === "ENDED"
             ? "ENDED"
             : "PENDING ADMIN";
     const meta = [
-      deal.planId === "DEAL_7D" ? "7 Days · Rs. 1,500" : "24 Hours · Rs. 300",
+      deal.planId === "DEAL_7D" ? "7 Din · Rs. 500" : "1 Din · Rs. 200",
       `${fmtPkr(deal.dealPrice)} (was ${fmtPkr(deal.originalPrice)}, ${deal.discountPct}% off)`,
       `TID: ${deal.paymentRef || "—"}`
     ].join(" · ");
@@ -1120,7 +1138,7 @@ async function loadMyDeals() {
     dealsCache = Array.isArray(data.deals) ? data.deals : [];
     if (data.paymentDetails?.number) sadaPayCopyNumber = String(data.paymentDetails.number);
     if (data.paymentDetails?.displayNumber && $("#smDealPayAccount")) {
-      $("#smDealPayAccount").textContent = `${data.paymentDetails.method || "SadaPay"} · ${data.paymentDetails.displayNumber} — ${data.paymentDetails.accountName || "Salman Ghani"}`;
+      $("#smDealPayAccount").textContent = `Easypaisa / JazzCash / ${data.paymentDetails.method || "SadaPay"} · ${data.paymentDetails.displayNumber} — ${data.paymentDetails.accountName || "Salman Ghani"}`;
     }
     renderMyDeals();
   } catch {
@@ -1178,6 +1196,13 @@ $("#smQuickAddProdBtn")?.addEventListener("click", () => {
   resetProdForm();
   $("#smProdForm").hidden = false;
   $("#smProdTitle").focus();
+});
+
+$("#smQuickDealBtn")?.addEventListener("click", () => {
+  setDashTab("deals");
+  $("#smDealsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  syncDealOrigPriceFromProduct();
+  updateDealDiscountHint();
 });
 
 $("#smGoOrdersBtn")?.addEventListener("click", () => setDashTab("orders"));
@@ -1425,9 +1450,9 @@ $("#smDealsRefreshBtn")?.addEventListener("click", () => {
 $("#smCopySadaPayBtn")?.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(sadaPayCopyNumber);
-    showMsg(`Admin SadaPay number ${sadaPayCopyNumber} copied!`, "success", true);
+    showMsg(`Admin payment number ${sadaPayCopyNumber} copied!`, "success", true);
   } catch {
-    showMsg(`Send fee to SadaPay: ${sadaPayCopyNumber}`, "info", true);
+    showMsg(`Send fee to Easypaisa / JazzCash / SadaPay: ${sadaPayCopyNumber}`, "info", true);
   }
 });
 
@@ -1439,7 +1464,11 @@ document.querySelectorAll(".wm-deal-plan-card input[name='smDealPlan']").forEach
   });
 });
 
-$("#smDealProduct")?.addEventListener("change", updateDealDiscountHint);
+$("#smDealProduct")?.addEventListener("change", () => {
+  syncDealOrigPriceFromProduct();
+  updateDealDiscountHint();
+});
+$("#smDealOrigPrice")?.addEventListener("input", updateDealDiscountHint);
 $("#smDealPrice")?.addEventListener("input", updateDealDiscountHint);
 
 $("#smDealProofInput")?.addEventListener("change", async e => {
@@ -1472,7 +1501,23 @@ $("#smDealForm")?.addEventListener("submit", async e => {
     return;
   }
   const productId = $("#smDealProduct").value;
-  if (!productId) { showMsg("Please add and select a product first.", "error", true); return; }
+  if (!productId) { showMsg("Pehle product add aur select karein.", "error", true); return; }
+  const prod = getSelectedDealProduct();
+  if (!prod || !prod.imageUrl) {
+    showMsg("Is product par asal photo lazmi hai. Pehle product mein photo lagayein.", "error", true);
+    return;
+  }
+  const originalPrice = Math.round(Number($("#smDealOrigPrice")?.value) || 0) || getProductBasePrice(prod);
+  const dealPrice = Math.round(Number($("#smDealPrice").value) || 0);
+  if (originalPrice < 1 || dealPrice < 1 || dealPrice >= originalPrice) {
+    showMsg("Naya rate, Purana Rate se kam aur Rs. 0 se bara hona chahiye.", "error", true);
+    return;
+  }
+  const pct = Math.round(((originalPrice - dealPrice) / originalPrice) * 100);
+  if (pct < 10 || pct > 90) {
+    showMsg("Deal ka naya rate kam se kam 10% (aur zyada se zyada 90%) kam hona chahiye.", "error", true);
+    return;
+  }
   const planRadio = document.querySelector("input[name='smDealPlan']:checked");
   const planId = planRadio ? planRadio.value : "DEAL_24H";
   const btn = $("#smDealSubmitBtn");
@@ -1482,7 +1527,8 @@ $("#smDealForm")?.addEventListener("submit", async e => {
       shopId: selectedShopId,
       productId,
       planId,
-      dealPrice: Math.round(Number($("#smDealPrice").value) || 0),
+      originalPrice,
+      dealPrice,
       headline: $("#smDealHeadline").value.trim(),
       paymentMethod: $("#smDealPayMethod").value,
       paymentRef: $("#smDealTid").value.trim(),
@@ -1493,13 +1539,13 @@ $("#smDealForm")?.addEventListener("submit", async e => {
     $("#smDealProofPreview").hidden = true;
     $("#smDealProofPreview").removeAttribute("src");
     $("#smDealProofRemoveBtn").hidden = true;
-    $("#smDealProofStatus").textContent = "JPG, PNG or WebP — reviewed privately by Admin only.";
+    $("#smDealProofStatus").textContent = "JPG, PNG or WebP — sirf Admin privately check karega.";
     document.querySelectorAll(".wm-deal-plan-card").forEach(card => {
       card.classList.toggle("is-active", card.getAttribute("data-deal-plan") === "DEAL_24H");
     });
     updateDealDiscountHint();
     await loadMyDeals();
-    showMsg("Deal submitted! It will appear at the top of Buy & Shop once Admin approves your payment.", "success", true);
+    showMsg("Deal submit ho gayi! Admin approval ke baad Aaj Ki Deals mein home page par live ho jayegi.", "success", true);
   } catch (err) {
     showMsg(err.message, "error", true);
   } finally {

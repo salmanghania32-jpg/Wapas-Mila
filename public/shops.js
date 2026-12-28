@@ -467,16 +467,18 @@ async function loadDeals() {
   try {
     const res = await fetch(`/api/public/deals${qs}`);
     const data = await res.json();
-    const deals = Array.isArray(data.deals) ? data.deals : [];
+    const deals = (Array.isArray(data.deals) ? data.deals : [])
+      .filter(d => d && d.imageUrl && (Number(d.discountPct) || 0) >= 10)
+      .slice(0, 6);
     if (!deals.length) {
       grid.style.display = "block";
       grid.replaceChildren(
         h("div", { class: "wm-deal-empty-banner" },
           h("div", { class: "wm-deal-empty-text" },
-            h("strong", { text: "No live flash deals right now" }),
-            h("span", { text: "Pin your 24h (Rs. 300) or 7d (Rs. 1,500) offer first." })
+            h("strong", { text: "Yahan Apni Deal Lagao, Haftay Ke Sirf 500" }),
+            h("span", { text: "1 Din Rs. 200 · 7 Din Rs. 500 — Admin approval ke baad live." })
           ),
-          h("a", { class: "btn btn-sm", href: "shop-manager.html#smDealsSection" }, "Promote Deal")
+          h("a", { class: "btn btn-sm", href: "shop-manager.html#smDealsSection" }, "Aaj Ki Deal Lagao")
         )
       );
       return;
@@ -896,6 +898,12 @@ onAuthStateChanged(auth, async user => {
     $("#chkPlaceOrderBtn").textContent = user ? "Place Order" : "Login to Place Order";
   }
   if (!user) return;
+  try {
+    if (new URLSearchParams(location.search).get("open") === "orders") {
+      history.replaceState(null, "", "shops.html");
+      openMyOrders();
+    }
+  } catch { /* ignore */ }
 
   try {
     const token = await user.getIdToken();

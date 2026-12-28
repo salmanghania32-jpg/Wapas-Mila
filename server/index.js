@@ -4195,10 +4195,23 @@ app.get("/api/home/showcase", async (_req, res) => {
         eventDate: p.eventDate || "", publishedAt: toMs(p.publishedAt) || toMs(p.createdAt)
       };
     });
-    const returnStories = returnsSnap.docs.map(d => {
-      const r = d.data(), snap = r.itemSnapshot || {};
-      return { id: d.id, title: snap.title || "Returned item", postType: snap.postType || "FOUND", category: snap.category || "Item", cityName: snap.cityName || "", returnedAt: toMs(r.verifiedAt) };
-    }).sort((a, b) => b.returnedAt - a.returnedAt).slice(0, 6);
+    const returnStories = returnsSnap.docs
+      .filter(d => d.data()?.status === "VERIFIED")
+      .map(d => {
+        const r = d.data(), snap = r.itemSnapshot || {};
+        return {
+          id: d.id,
+          status: "VERIFIED",
+          verified: true,
+          title: snap.title || "Returned item",
+          postType: snap.postType || "FOUND",
+          category: snap.category || "Item",
+          cityName: snap.cityName || "",
+          returnedAt: toMs(r.verifiedAt)
+        };
+      })
+      .sort((a, b) => b.returnedAt - a.returnedAt)
+      .slice(0, 6);
     res.json({
       ok: true,
       recentItems,
@@ -7260,12 +7273,14 @@ function serializeOrder(id, data) {
 const createOrderLimiter = rateLimit(25, 10 * 60 * 1000, "create-order");
 const DEAL_SUBMIT_LIMITER = rateLimit(10, 15 * 60 * 1000, "submit-deal");
 const DEALS_COLLECTION = "featured_deals";
+const DEAL_MAX_ACTIVE = 6;
+const DEAL_MIN_DISCOUNT_PCT = 10;
 const DEAL_PLANS = Object.freeze([
-  { id: "DEAL_24H", name: "Today's Deal (24 Hours)", shortLabel: "24 Hours", price: 300, durationHours: 24, badge: "Today's Deal" },
-  { id: "DEAL_7D", name: "Weekly Flash Sale (7 Days)", shortLabel: "7 Days", price: 1500, durationHours: 168, badge: "Weekly Sale" }
+  { id: "DEAL_24H", name: "Aaj Ki Deal (1 Din)", shortLabel: "1 Din (24h)", price: 200, durationHours: 24, badge: "1 Din Deal" },
+  { id: "DEAL_7D", name: "Haftay Ki Deal (7 Din)", shortLabel: "7 Din", price: 500, durationHours: 168, badge: "7 Din Deal" }
 ]);
 const DEAL_PLAN_MAP = new Map(DEAL_PLANS.map(p => [p.id, p]));
-const DEAL_PAYMENT_METHODS = new Set(["SADAPAY", "EASYPAISA", "JAZZCASH", "BANK"]);
+const DEAL_PAYMENT_METHODS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "BANK"]);
 
 function isDealCurrentlyActive(deal, nowMs = Date.now()) {
   if (!deal || deal.status !== "APPROVED") return false;
@@ -7297,9 +7312,9 @@ function serializeDeal(id, data, includePrivate = false, nowMs = Date.now()) {
   const base = {
     id,
     planId: String(data.planId || "DEAL_24H"),
-    planName: String(data.planName || "Today's Deal (24 Hours)"),
+    planName: String(data.planName || "Aaj Ki Deal (1 Din)"),
     durationHours: Number(data.durationHours) || 24,
-    feeAmount: Number(data.feeAmount) || 300,
+    feeAmount: Number(data.feeAmount) || 200,
     headline: String(data.headline || "").slice(0, 90),
     productId: String(data.productId || ""),
     productTitle: String(data.productTitle || ""),
@@ -7353,7 +7368,7 @@ app.get("/api/public/deals", async (req, res) => {
     const snap = await adminDb.collection(DEALS_COLLECTION).limit(100).get();
     let deals = snap.docs
       .map(d => serializeDeal(d.id, d.data(), false, nowMs))
-      .filter(d => d.active);
+      .filter(d => d.active && d.discountPct >= DEAL_MIN_DISCOUNT_PCT && Boolean(d.imageUrl));
     if (city) {
       deals = deals.filter(d => d.shopCity.toLowerCase().includes(city));
     }
@@ -7361,10 +7376,11 @@ app.get("/api/public/deals", async (req, res) => {
       if (a.planId !== b.planId) return a.planId === "DEAL_24H" ? -1 : 1;
       return b.discountPct - a.discountPct || a.expiresAt - b.expiresAt;
     });
-    res.json({ ok: true, deals, plans: DEAL_PLANS });
+    deals = deals.slice(0, DEAL_MAX_ACTIVE);
+    res.json({ ok: true, deals, plans: DEAL_PLANS, maxActive: DEAL_MAX_ACTIVE });
   } catch (e) {
     console.error("public deals error:", e);
-    res.json({ ok: true, deals: [], plans: DEAL_PLANS });
+    res.json({ ok: true, deals: [], plans: DEAL_PLANS, maxActive: DEAL_MAX_ACTIVE });
   }
 });
 
@@ -7409,19 +7425,27 @@ app.post("/api/deals", DEAL_SUBMIT_LIMITER, requireSignedIn, async (req, res) =>
       return res.status(404).json({ error: "Selected product does not belong to this shop." });
     }
     const prod = prodSnap.data();
+    if (!String(prod.imageMediaId || "").trim()) {
+      return res.status(400).json({ error: "Is product par asal photo lazmi hai. Pehle product mein photo lagayein phir deal lagayein." });
+    }
 
-    const originalPrice = Math.max(Math.round(Number(prod.originalPrice) || 0), Math.round(Number(prod.price) || 0));
+    const fallbackOriginal = Math.max(Math.round(Number(prod.originalPrice) || 0), Math.round(Number(prod.price) || 0));
+    const reqOriginal = Math.round(Number(req.body?.originalPrice) || 0);
+    const originalPrice = reqOriginal >= 1 ? Math.min(100000000, reqOriginal) : fallbackOriginal;
     const dealPrice = Math.round(Number(req.body?.dealPrice));
+    if (!Number.isFinite(originalPrice) || originalPrice < 1) {
+      return res.status(400).json({ error: "Please enter a valid original price (Purana Rate)." });
+    }
     if (!Number.isFinite(dealPrice) || dealPrice < 1 || dealPrice >= originalPrice) {
-      return res.status(400).json({ error: `Sale price must be greater than Rs. 0 and lower than Rs. ${originalPrice.toLocaleString()}.` });
+      return res.status(400).json({ error: `Naya rate Rs. 0 se bara aur Purana Rate Rs. ${originalPrice.toLocaleString()} se kam hona chahiye.` });
     }
     const discountPct = Math.round(((originalPrice - dealPrice) / originalPrice) * 100);
-    if (discountPct < 5 || discountPct > 90) {
-      return res.status(400).json({ error: "Deal discount must be between 5% and 90% to keep listings genuine for buyers." });
+    if (discountPct < DEAL_MIN_DISCOUNT_PCT || discountPct > 90) {
+      return res.status(400).json({ error: "Deal ka naya rate kam se kam 10% (aur zyada se zyada 90%) kam hona chahiye." });
     }
 
     const headline = cleanText(req.body?.headline, 0, 90) || `${discountPct}% Off — ${String(prod.title || "").slice(0, 60)}`;
-    const paymentMethod = DEAL_PAYMENT_METHODS.has(req.body?.paymentMethod) ? req.body.paymentMethod : "SADAPAY";
+    const paymentMethod = DEAL_PAYMENT_METHODS.has(req.body?.paymentMethod) ? req.body.paymentMethod : "EASYPAISA";
     const paymentRef = cleanText(req.body?.paymentRef, 5, 60);
     const tidNormalized = normalizeTid(paymentRef);
     if (!paymentRef || tidNormalized.length < 5) {
@@ -7556,6 +7580,27 @@ app.post("/api/admin/deals/:dealId/:action", requireAdmin, async (req, res) => {
 
     let patch = { updatedAt: now, adminNote };
     if (action === "approve") {
+      if (!String(deal.productImageMediaId || "").trim()) {
+        return res.status(400).json({ error: "Cannot approve: Asal product photo lazmi hai." });
+      }
+      const orig = Math.max(0, Math.round(Number(deal.originalPrice) || 0));
+      const sale = Math.max(0, Math.round(Number(deal.dealPrice) || 0));
+      const pct = orig > sale && orig > 0 ? Math.round(((orig - sale) / orig) * 100) : 0;
+      if (pct < DEAL_MIN_DISCOUNT_PCT) {
+        return res.status(400).json({ error: "Cannot approve: Deal discount kam se kam 10% hona chahiye." });
+      }
+      const activeSnap = await adminDb.collection(DEALS_COLLECTION).limit(100).get();
+      const activeCount = activeSnap.docs.filter(d => {
+        if (d.id === dealId) return false;
+        const dd = d.data() || {};
+        const dOrig = Math.max(0, Math.round(Number(dd.originalPrice) || 0));
+        const dSale = Math.max(0, Math.round(Number(dd.dealPrice) || 0));
+        const dPct = dOrig > dSale && dOrig > 0 ? Math.round(((dOrig - dSale) / dOrig) * 100) : 0;
+        return isDealCurrentlyActive(dd, nowMs) && dPct >= DEAL_MIN_DISCOUNT_PCT && Boolean(dd.productImageMediaId);
+      }).length;
+      if (activeCount >= DEAL_MAX_ACTIVE) {
+        return res.status(409).json({ error: "Ek time par sirf 6 deals live ho sakti hain. Pehle koi deal end karein ya us ka time khatam hone dein." });
+      }
       const dup = await isDuplicateTid(deal.tidNormalized, dealId);
       if (dup) return res.status(409).json({ error: "Blocked: This Transaction ID (TID) is already used by another approved/pending request." });
       const durationMs = Math.max(1, Number(deal.durationHours) || 24) * 3600 * 1000;

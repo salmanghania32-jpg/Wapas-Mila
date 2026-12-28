@@ -450,16 +450,24 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
     '<div class="wm-sheet-head">' +
       '<div class="wm-sheet-brand">' +
         `<img src="${LOGO_SRC}" referrerpolicy="no-referrer" alt="" width="34" height="34">` +
-        '<div><strong id="wmSheetTitle">Wapas Mila</strong><span>Quick Menu &amp; Settings</span></div>' +
+        '<div><strong id="wmSheetTitle">Wapas Mila</strong><span>Mera Menu</span></div>' +
       "</div>" +
-      '<button type="button" class="wm-sheet-close" id="wmSheetClose" aria-label="Close settings">&times;</button>' +
+      '<button type="button" class="wm-sheet-close" id="wmSheetClose" aria-label="Menu band karein">&times;</button>' +
     "</div>" +
     '<div class="wm-sheet-body">' +
       '<div class="wm-sheet-account" id="wmSheetAccount"></div>' +
       '<div class="wm-sheet-label">Portals</div>' +
       '<div class="wm-sheet-grid">' +
+        '<a class="wm-sheet-tile" href="shop-manager.html" data-requires-auth="1">' +
+          '<span class="wm-st-ico is-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg></span>' +
+          "<strong>My Shop</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="partners.html#reseller" data-requires-auth="1">' +
+          '<span class="wm-st-ico is-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg></span>' +
+          "<strong>Reseller Dashboard</strong>" +
+        "</a>" +
         '<a class="wm-sheet-tile" href="lost-found.html">' +
-          '<span class="wm-st-ico is-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><circle cx="12" cy="11.5" r="2.2"/></svg></span>' +
+          '<span class="wm-st-ico is-emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><circle cx="12" cy="11.5" r="2.2"/></svg></span>' +
           "<strong>Lost &amp; Found</strong>" +
         "</a>" +
         '<a class="wm-sheet-tile" href="partners.html">' +
@@ -475,14 +483,15 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
           "<strong>Community</strong>" +
         "</a>" +
       "</div>" +
-      '<div class="wm-sheet-label">Info &amp; Support</div>' +
+      '<div class="wm-sheet-label">Maloomat Aur Madad</div>' +
       '<div class="wm-sheet-list">' +
-        '<a class="wm-sheet-row" href="about.html"><span>About Wapas Mila</span><span class="wm-sr-arrow">›</span></a>' +
-        '<a class="wm-sheet-row" href="contact.html"><span>Contact &amp; Support</span><span class="wm-sr-arrow">›</span></a>' +
-        '<a class="wm-sheet-row" href="about.html#safety"><span>Safety Guidelines</span><span class="wm-sr-arrow">›</span></a>' +
-        '<a class="wm-sheet-row" href="about.html#rules"><span>Community Rules</span><span class="wm-sr-arrow">›</span></a>' +
-        `<button type="button" class="wm-sheet-row wm-sheet-install" data-install-app${installHidden ? " hidden" : ""}><span>Install Wapas Mila App</span><span class="wm-sr-badge">GET</span></button>` +
+        '<a class="wm-sheet-row" href="about.html"><span>Ham Kon Hain</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="contact.html"><span>Rabta Karo</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="about.html#safety"><span>Hifazat Ke Usool</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="about.html#rules"><span>Community Ke Usool</span><span class="wm-sr-arrow">›</span></a>' +
+        `<button type="button" class="wm-sheet-row wm-sheet-install" data-install-app${installHidden ? " hidden" : ""}><span>App Lagao</span><span class="wm-sr-badge">FREE</span></button>` +
       "</div>" +
+      '<button type="button" class="wm-sheet-logout" id="wmSheetLogoutBtn" hidden>Log Out</button>' +
       `<div class="wm-sheet-foot">&copy; ${Math.max(2027, new Date().getFullYear())} Wapas Mila · Shorkot, Punjab</div>` +
     "</div>";
 
@@ -491,20 +500,67 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   const settingsBtn = document.getElementById("wmAppSettingsBtn");
   const closeBtn = document.getElementById("wmSheetClose");
   const accountBox = document.getElementById("wmSheetAccount");
+  const logoutActionBtn = document.getElementById("wmSheetLogoutBtn");
+  let sheetAuthUser = null;
+  let firebaseAuthRef = null;
+  let firebaseSignOutFn = null;
 
-  function syncSheetAccount() {
+  function renderSheetAccount(user) {
     if (!accountBox) return;
     const header = document.querySelector("header.nav");
-    const logoutBtn = header?.querySelector('[data-logout], #logoutBtn, button.btn-logout');
-    const profileLink = header?.querySelector('a[href="profile.html"], a[href="workspace.html"]');
-    const isSignedIn = Boolean(logoutBtn || (profileLink && !header?.querySelector('a[href="login.html"]')));
+    const headerLogoutBtn = header?.querySelector('[data-logout], #logoutBtn, button.btn-logout');
+    const isSignedIn = Boolean(user || headerLogoutBtn);
+
+    if (logoutActionBtn) logoutActionBtn.hidden = !isSignedIn;
 
     if (isSignedIn) {
-      accountBox.innerHTML =
-        '<div class="wm-sa-row">' +
-          '<a class="wm-sa-btn wm-sa-primary" href="workspace.html">My Workspace</a>' +
-          '<a class="wm-sa-btn wm-sa-outline" href="profile.html">Profile</a>' +
-        "</div>";
+      const displayName = String(
+        user?.displayName ||
+        (user?.email ? user.email.split("@")[0] : "") ||
+        "Mera Account"
+      ).trim().slice(0, 60);
+      const initials = displayName
+        .split(/\s+/)
+        .map(p => p.charAt(0))
+        .join("")
+        .slice(0, 2)
+        .toUpperCase() || "WM";
+      const photoUrl = String(user?.photoURL || "").trim();
+
+      const card = document.createElement("div");
+      card.className = "wm-sa-profile";
+
+      const avatar = document.createElement("div");
+      avatar.className = "wm-sa-avatar";
+      if (photoUrl) {
+        const img = document.createElement("img");
+        img.src = photoUrl;
+        img.alt = displayName;
+        img.referrerPolicy = "no-referrer";
+        img.addEventListener("error", () => {
+          img.remove();
+          avatar.textContent = initials;
+        }, { once: true });
+        avatar.appendChild(img);
+      } else {
+        avatar.textContent = initials;
+      }
+
+      const info = document.createElement("div");
+      info.className = "wm-sa-info";
+      const strong = document.createElement("strong");
+      strong.textContent = displayName;
+      const small = document.createElement("small");
+      small.textContent = user?.email || "Verified Account";
+      info.append(strong, small);
+
+      const ordersLink = document.createElement("a");
+      ordersLink.className = "wm-sa-orders";
+      ordersLink.href = "shops.html?open=orders";
+      ordersLink.textContent = "Mere Order";
+
+      card.append(avatar, info, ordersLink);
+      accountBox.replaceChildren(card);
     } else {
       accountBox.innerHTML =
         '<div class="wm-sa-row">' +
@@ -513,6 +569,43 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
         "</div>";
     }
   }
+
+  function syncSheetAccount() {
+    renderSheetAccount(sheetAuthUser);
+  }
+
+  // Bind real Firebase Auth user state so name, photo, Mere Order & Log Out work on every page
+  (async () => {
+    try {
+      const [cfgMod, authMod] = await Promise.all([
+        import("./firebase-config.js"),
+        import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js")
+      ]);
+      if (cfgMod?.auth && authMod?.onAuthStateChanged) {
+        firebaseAuthRef = cfgMod.auth;
+        firebaseSignOutFn = authMod.signOut;
+        authMod.onAuthStateChanged(cfgMod.auth, user => {
+          sheetAuthUser = user || null;
+          renderSheetAccount(sheetAuthUser);
+        });
+      }
+    } catch { /* fallback to header detection if module unavailable */ }
+  })();
+
+  logoutActionBtn?.addEventListener("click", async () => {
+    logoutActionBtn.disabled = true;
+    logoutActionBtn.textContent = "Logging out...";
+    try {
+      if (firebaseAuthRef && firebaseSignOutFn) {
+        await firebaseSignOutFn(firebaseAuthRef);
+      } else {
+        const headerLogout = document.querySelector('header.nav [data-logout], header.nav #logoutBtn, header.nav button.btn-logout');
+        if (headerLogout) headerLogout.click();
+      }
+    } catch { /* ignore */ }
+    setSheetOpen(false);
+    location.href = "index.html";
+  });
 
   function setSheetOpen(open) {
     sheet.hidden = !open;

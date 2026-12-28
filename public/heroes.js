@@ -63,7 +63,20 @@ async function loadHeroes() {
     const snap = await getDocs(query(collection(db, "heroes"), orderBy("verifiedReturns", "desc"), limit(100)));
     const body = $("#heroList");
     body.replaceChildren();
-    snap.docs.forEach(d => {
+    const approvedDocs = snap.docs.filter(d => {
+      const h = d.data() || {};
+      return Number(h.verifiedReturns) > 0 && h.status !== "PENDING" && h.status !== "REJECTED";
+    });
+    if (!approvedDocs.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.textContent = "Abhi koi admin-approved hero nahi hai.";
+      tr.append(td);
+      body.append(tr);
+      return;
+    }
+    approvedDocs.forEach(d => {
       const h = d.data();
       const tr = document.createElement("tr");
       const cells = [

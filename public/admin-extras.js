@@ -1230,7 +1230,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     if (stats) {
       stats.replaceChildren(
         h("div", { class: "admin-contact-stat" }, h("b", {}, String(pending)), h("span", {}, "Pending Review")),
-        h("div", { class: "admin-contact-stat" }, h("b", {}, String(live)), h("span", {}, "Live Now")),
+        h("div", { class: "admin-contact-stat" }, h("b", {}, `${live} / 6`), h("span", {}, "Live Slots (Max 6)")),
         h("div", { class: "admin-contact-stat" }, h("b", {}, `Rs. ${revenue.toLocaleString()}`), h("span", {}, "Deal Revenue")),
         h("div", { class: "admin-contact-stat" }, h("b", {}, String(dealsCache.length)), h("span", {}, "Total Deals"))
       );
@@ -1274,19 +1274,21 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           ? "badge-rejected"
           : "badge-pending";
       const statusLabel = deal.active ? `LIVE · ${formatDealTimeLeft(deal.remainingMs)}` : deal.status;
-      const flags = Array.isArray(deal.fraudFlags) ? deal.fraudFlags : [];
+      const flags = Array.isArray(deal.fraudFlags) ? [...deal.fraudFlags] : [];
+      if (!deal.imageUrl) flags.push("NO_PHOTO");
+      if ((Number(deal.discountPct) || 0) < 10) flags.push("LOW_DISCOUNT");
       return h("article", { class: "card admin-contact-card wm-pay-admin-card" },
         h("div", { class: "admin-contact-top" },
           h("div", {},
             h("strong", {}, `${deal.productTitle} — Rs. ${Number(deal.dealPrice || 0).toLocaleString()} (was Rs. ${Number(deal.originalPrice || 0).toLocaleString()}, ${deal.discountPct}% off)`),
-            h("p", { class: "hint" }, `${deal.shopName} · ${deal.shopCity || "—"} · ${deal.planId === "DEAL_7D" ? "Weekly Sale (7 Days · Rs. 1,500)" : "Today's Deal (24 Hours · Rs. 300)"}`)
+            h("p", { class: "hint" }, `${deal.shopName} · ${deal.shopCity || "—"} · ${deal.planId === "DEAL_7D" ? "Haftay Ki Deal (7 Din · Rs. 500)" : "Aaj Ki Deal (1 Din · Rs. 200)"}`)
           ),
           h("div", { class: "admin-contact-badges" },
             ...flags.map(flag => h("span", { class: "badge badge-rejected" }, flag.replace(/_/g, " "))),
             h("span", { class: `badge ${cls}` }, statusLabel)
           )
         ),
-        h("p", { class: "hint" }, `Owner: ${deal.ownerName || "Seller"} (${deal.ownerEmail || ""}) · Method: ${deal.paymentMethod || "SADAPAY"} · TID: ${deal.paymentRef || "—"} · ${when(deal.createdAt)}`),
+        h("p", { class: "hint" }, `Owner: ${deal.ownerName || "Seller"} (${deal.ownerEmail || ""}) · Method: ${deal.paymentMethod || "EASYPAISA"} · TID: ${deal.paymentRef || "—"} · ${when(deal.createdAt)}`),
         deal.headline ? h("p", { style: "margin:4px 0;font-size:.9rem" }, `Headline: ${deal.headline}`) : null,
         noteInput,
         h("div", { class: "admin-contact-actions", style: "margin-top:10px;display:flex;flex-wrap:wrap;gap:8px" },

@@ -1487,10 +1487,10 @@ async function initHome() {
     }
   }
 
-  // Populate compact Hero Wall strip from real verified returns only (no demo people)
+  // Populate compact Hero Wall strip from admin-approved verified returns only (no demo people)
   const hwList = $("#homeHeroWallList");
   const realStories = Array.isArray(showcase?.returnStories)
-    ? showcase.returnStories.filter(s => s && !s.isDemo).slice(0, 3)
+    ? showcase.returnStories.filter(s => s && !s.isDemo && (s.verified === true || s.status === "VERIFIED")).slice(0, 3)
     : [];
   if (hwList && realStories.length) {
     const ns = "http://www.w3.org/2000/svg";
@@ -1644,54 +1644,90 @@ async function initHome() {
       return card;
     };
 
-    try {
-      const dealsRes = await A.withTimeout(fetch("/api/public/deals"), 4500, "").catch(() => null);
-      let cards = [];
-      if (dealsRes && dealsRes.ok) {
-        const data = await dealsRes.json().catch(() => ({}));
-        const deals = Array.isArray(data.deals) ? data.deals.slice(0, 4) : [];
-        cards = deals.map(deal => {
+    const renderEmptyDeals = () => {
+      const card = document.createElement("div");
+      card.className = "wm-deals-empty-card";
+      const copy = document.createElement("div");
+      copy.className = "wm-deals-empty-copy";
+      const badge = document.createElement("span");
+      badge.className = "wm-deals-empty-badge";
+      badge.textContent = "PAID DEALS · MAX 6";
+      const h3 = document.createElement("h3");
+      h3.textContent = "Yahan Apni Deal Lagao, Haftay Ke Sirf 500";
+      const p = document.createElement("p");
+      p.textContent = "1 Din Rs. 200 · 7 Din Rs. 500 — Easypaisa / JazzCash se payment aur Admin approval ke baad aap ki deal sab se upar show hogi.";
+      copy.append(badge, h3, p);
+      const actions = document.createElement("div");
+      actions.className = "wm-deals-empty-actions";
+      const cta = document.createElement("a");
+      cta.className = "btn wm-buy-cta-btn";
+      cta.href = "shop-manager.html#smDealsSection";
+      cta.setAttribute("data-requires-auth", "1");
+      cta.textContent = "Aaj Ki Deal Lagao →";
+      const browse = document.createElement("a");
+      browse.className = "btn btn-outline wm-deals-ghost-btn";
+      browse.href = "shops.html?view=products";
+      browse.textContent = "Bazaar Dekho";
+      actions.append(cta, browse);
+      card.append(copy, actions);
+      grid.replaceChildren(card);
+    };
+
+    let expireTimer = 0;
+    const renderActiveDeals = (allDeals) => {
+      const nowMs = Date.now();
+      const valid = allDeals
+        .filter(deal => {
+          if (!deal) return false;
+          const endMs = Number(deal.expiresAt) || 0;
+          if (endMs && endMs <= nowMs) return false;
           const price = Number(deal.dealPrice) || 0;
           const orig = Number(deal.originalPrice) || 0;
           const off = Number(deal.discountPct) || (orig > price && orig > 0 ? Math.round(((orig - price) / orig) * 100) : 0);
+          const imgUrl = String(deal.imageUrl || deal.productImageUrl || "").trim();
+          return Boolean(imgUrl) && off >= 10 && price > 0 && orig > price;
+        })
+        .slice(0, 6);
+
+      if (!valid.length) {
+        renderEmptyDeals();
+      } else {
+        grid.replaceChildren(...valid.map(deal => {
+          const price = Number(deal.dealPrice) || 0;
+          const orig = Number(deal.originalPrice) || 0;
+          const off = Number(deal.discountPct) || Math.round(((orig - price) / orig) * 100);
           return makeCard({
             href: `shops.html?shop=${encodeURIComponent(deal.shopId || "")}#mktDealsSection`,
             title: deal.productTitle || deal.headline || "Special Deal",
-            imageUrl: String(deal.imageUrl || deal.productImageUrl || ""),
+            imageUrl: String(deal.imageUrl || deal.productImageUrl || "").trim(),
             price,
             originalPrice: orig,
             discountPct: off
           });
-        });
-      }
-
-      // If fewer than 4 active flash deals, top up or display real live Bazaar products (zero demo data)
-      if (!cards.length) {
-        const prodRes = await A.withTimeout(fetch("/api/public/products?limit=4"), 4500, "").catch(() => null);
-        if (prodRes && prodRes.ok) {
-          const pData = await prodRes.json().catch(() => ({}));
-          const prods = Array.isArray(pData.products) ? pData.products.slice(0, 4) : [];
-          cards = prods.map(prod => {
-            const price = Number(prod.price) || 0;
-            const orig = Number(prod.originalPrice) || 0;
-            const off = orig > price && orig > 0 ? Math.round(((orig - price) / orig) * 100) : 0;
-            return makeCard({
-              href: `shops.html?view=products&shop=${encodeURIComponent(prod.shopId || "")}`,
-              title: prod.title || prod.name || "Product",
-              imageUrl: String(prod.imageUrl || prod.photoUrl || ""),
-              price,
-              originalPrice: orig,
-              discountPct: off
-            });
-          });
+        }));
+        const nextExpiry = Math.min(...valid.map(d => Number(d.expiresAt) || Infinity));
+        if (Number.isFinite(nextExpiry) && nextExpiry > nowMs) {
+          clearTimeout(expireTimer);
+          expireTimer = setTimeout(() => renderActiveDeals(allDeals), Math.min(nextExpiry - nowMs + 500, 60 * 60 * 1000));
         }
       }
-
-      if (cards.length) {
-        grid.replaceChildren(...cards);
-      }
       band.hidden = false;
-    } catch { band.hidden = false; }
+    };
+
+    try {
+      const dealsRes = await A.withTimeout(fetch("/api/public/deals"), 4500, "").catch(() => null);
+      if (dealsRes && dealsRes.ok) {
+        const data = await dealsRes.json().catch(() => ({}));
+        const deals = Array.isArray(data.deals) ? data.deals : [];
+        renderActiveDeals(deals);
+      } else {
+        renderEmptyDeals();
+        band.hidden = false;
+      }
+    } catch {
+      renderEmptyDeals();
+      band.hidden = false;
+    }
   })();
 }
 

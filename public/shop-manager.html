@@ -81,6 +81,7 @@
       </div>
       <div class="wm-sm-actions">
         <button class="btn btn-sm" type="button" id="smQuickAddProdBtn">+ Add Product</button>
+        <button class="btn btn-outline btn-sm" type="button" id="smQuickDealBtn">🔥 Aaj Ki Deal Lagao</button>
         <a class="btn btn-outline btn-sm" id="smViewLiveBtn" href="shops.html" target="_blank" rel="noopener noreferrer">Open Live Store</a>
         <button class="btn btn-outline btn-sm" type="button" id="smHeaderCopyLinkBtn">Copy Link</button>
       </div>
@@ -92,7 +93,7 @@
       <button type="button" class="wm-sm-subnav-btn" data-sm-tab="products">Products <span class="wm-sm-nav-count" id="smNavProdCount">0</span></button>
       <button type="button" class="wm-sm-subnav-btn" data-sm-tab="orders">Orders <span class="wm-sm-nav-count" id="smNavOrderCount">0</span></button>
       <button type="button" class="wm-sm-subnav-btn" data-sm-tab="ratings">Ratings <span class="wm-sm-nav-count" id="smNavRatingCount">0.0</span></button>
-      <button type="button" class="wm-sm-subnav-btn" data-sm-tab="deals">Today’s Deal</button>
+      <button type="button" class="wm-sm-subnav-btn" data-sm-tab="deals">Aaj Ki Deal Lagao</button>
       <button type="button" class="wm-sm-subnav-btn" data-sm-tab="settings">Shop Settings</button>
     </nav>
 
@@ -502,16 +503,16 @@
       <section class="card wm-sm-card" id="smDealsSection" hidden>
         <div class="wm-sm-card-head">
           <div>
-            <h2>Promote Today’s Deal &amp; Weekly Sale</h2>
-            <p class="hint">Pay Admin to pin your discounted product at the <strong>top of Buy &amp; Shop</strong> for 24 hours or 7 days. Every deal is checked before going live to stop fake discounts.</p>
+            <h2>Aaj Ki Deal Lagao</h2>
+            <p class="hint">Apna product, <strong>Purana Rate</strong>, <strong>Naya Rate</strong> (kam se kam 10% kam) aur time chunein: <strong>1 Din Rs. 200</strong> ya <strong>7 Din Rs. 500</strong>. Asal photo lazmi hai — Admin approve karne par hi home page par aaye gi (ek time par max 6 deals).</p>
           </div>
           <button class="btn btn-outline btn-sm" type="button" id="smDealsRefreshBtn">Refresh Deals</button>
         </div>
 
         <div class="wm-admin-pay-box">
           <div>
-            <small>Send Promotion Fee to Admin</small>
-            <strong id="smDealPayAccount">SadaPay · 0301 7088369 — Salman Ghani</strong>
+            <small>Easypaisa / JazzCash / SadaPay par fee bhejein</small>
+            <strong id="smDealPayAccount">Easypaisa / JazzCash / SadaPay · 0301 7088369 — Salman Ghani</strong>
           </div>
           <button class="btn btn-outline btn-sm" type="button" id="smCopySadaPayBtn">Copy Number</button>
         </div>
@@ -521,56 +522,62 @@
             <label class="wm-deal-plan-card is-active" data-deal-plan="DEAL_24H">
               <input type="radio" name="smDealPlan" value="DEAL_24H" checked>
               <div>
-                <strong>Today’s Deal (24 Hours)</strong>
-                <small>Rs. 300 · Pinned first for 24 hours</small>
+                <strong>1 Din (24 Hours) — Rs. 200</strong>
+                <small>Home page par Aaj Ki Deals mein 24 ghante live</small>
               </div>
             </label>
             <label class="wm-deal-plan-card" data-deal-plan="DEAL_7D">
               <input type="radio" name="smDealPlan" value="DEAL_7D">
               <div>
-                <strong>Weekly Flash Sale (7 Days)</strong>
-                <small>Rs. 1,500 · Featured for 7 full days</small>
+                <strong>7 Din (Weekly) — Rs. 500</strong>
+                <small>Haftay bhar Aaj Ki Deals mein featured</small>
               </div>
             </label>
           </div>
 
           <div class="wm-form-2col">
             <div class="field">
-              <label for="smDealProduct">Select Product to Promote *</label>
+              <label for="smDealProduct">Product Chunein (Asal Photo Lazmi) *</label>
               <select id="smDealProduct" required>
-                <option value="">— Add a product first —</option>
+                <option value="">— Pehle product add karein —</option>
               </select>
             </div>
             <div class="field">
-              <label for="smDealPrice">Discounted Sale Price (PKR) *</label>
-              <input id="smDealPrice" type="number" min="1" max="100000000" required placeholder="e.g. 999">
-              <small id="smDealDiscountHint" class="hint">Discount must be between 5% and 90% below original price.</small>
-            </div>
-            <div class="field">
-              <label for="smDealHeadline">Short Deal Headline (optional)</label>
-              <input id="smDealHeadline" maxlength="90" placeholder="e.g. Limited stock weekend sale">
-            </div>
-            <div class="field">
-              <label for="smDealPayMethod">Payment Method Used *</label>
+              <label for="smDealPayMethod">Payment Method *</label>
               <select id="smDealPayMethod" required>
-                <option value="SADAPAY">SadaPay</option>
                 <option value="EASYPAISA">Easypaisa</option>
                 <option value="JAZZCASH">JazzCash</option>
+                <option value="SADAPAY">SadaPay</option>
                 <option value="BANK">Bank Transfer</option>
               </select>
             </div>
+            <div class="field">
+              <label for="smDealOrigPrice">Purana Rate (PKR) *</label>
+              <input id="smDealOrigPrice" type="number" min="1" max="100000000" required placeholder="e.g. 2000">
+            </div>
+            <div class="field">
+              <label for="smDealPrice">Naya Rate / Deal Price (PKR) *</label>
+              <input id="smDealPrice" type="number" min="1" max="100000000" required placeholder="e.g. 1600">
+              <small id="smDealDiscountHint" class="hint">Kam se kam 10% discount lazmi hai (10%–90%).</small>
+            </div>
           </div>
 
-          <div class="field">
-            <label for="smDealTid">Transaction ID / Reference Number (TID) *</label>
-            <input id="smDealTid" required minlength="5" maxlength="60" placeholder="e.g. 1234567890 (each TID can only be used once)">
+          <div class="wm-form-2col">
+            <div class="field">
+              <label for="smDealHeadline">Short Deal Line (optional)</label>
+              <input id="smDealHeadline" maxlength="90" placeholder="e.g. Sirf aaj ke liye khaas discount">
+            </div>
+            <div class="field">
+              <label for="smDealTid">Transaction ID / TID (Easypaisa / JazzCash) *</label>
+              <input id="smDealTid" required minlength="5" maxlength="60" placeholder="e.g. 1234567890">
+            </div>
           </div>
 
           <div class="wm-sm-photo-box">
             <div class="wm-sm-photo-head">
               <div>
                 <strong>Payment Screenshot Proof (Recommended)</strong>
-                <small id="smDealProofStatus">JPG, PNG or WebP — reviewed privately by Admin only.</small>
+                <small id="smDealProofStatus">JPG, PNG or WebP — sirf Admin privately check karega.</small>
               </div>
               <div class="wm-sm-actions">
                 <label class="btn btn-outline btn-sm" style="cursor:pointer">
@@ -584,9 +591,9 @@
           </div>
 
           <div class="wm-sm-actions">
-            <button class="btn" type="submit" id="smDealSubmitBtn">Submit Deal for Admin Approval</button>
+            <button class="btn" type="submit" id="smDealSubmitBtn">Deal Admin Approval Ke Liye Bhejein</button>
           </div>
-          <p class="hint">Your shop must be approved before promoting a deal. Duplicate Transaction IDs are automatically blocked.</p>
+          <p class="hint">Sirf approved shop hi paid deal laga sakti hai. Time khatam hone par deal khud hat jayegi. Duplicate TID automatic block ho jati hai.</p>
         </form>
 
         <div id="smDealsList" class="wm-sm-deals-list"></div>
@@ -614,8 +621,8 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Shops</span><span>Standalone Local Bazaar Portal</span></div>
 </footer>
 
-<script src="site.js?v=13" defer></script>
-<script type="module" src="shop-manager.js?v=6"></script>
+<script src="site.js?v=15" defer></script>
+<script type="module" src="shop-manager.js?v=7"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

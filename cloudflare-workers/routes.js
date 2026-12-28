@@ -3745,11 +3745,14 @@ register("GET", "/api/home/showcase", "public", async ({ db }) => {
         };
       });
     const returnStories = returns
+      .filter(document => document.fields?.status === "VERIFIED")
       .map(document => {
         const r = document.fields;
         const snap = r.itemSnapshot || {};
         return {
           id: uidFromDocument(document),
+          status: "VERIFIED",
+          verified: true,
           title: snap.title || "Returned item",
           postType: snap.postType || "FOUND",
           category: snap.category || "Item",

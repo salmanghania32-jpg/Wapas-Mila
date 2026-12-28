@@ -154,6 +154,7 @@ class MemoryAdapter {
         price: 1200,
         originalPrice: 1500,
         stockStatus: "IN_STOCK",
+        imageMediaId: "media-1",
         resellerBonus: 100
       });
     }
@@ -226,11 +227,12 @@ class MemoryAdapter {
         productId: "prod-1",
         productTitle: "USB-C Fast Charger",
         planId: "DEAL_24H",
-        planName: "Today's Deal (24 Hours)",
+        planName: "Aaj Ki Deal (1 Din)",
         durationHours: 24,
-        feeAmount: 300,
+        feeAmount: 200,
         originalPrice: 1500,
         dealPrice: 1000,
+        productImageMediaId: "media-1",
         tidNormalized: "TID12345",
         hasProof: true,
         status: "PENDING_ADMIN",
@@ -486,9 +488,10 @@ const routeBodies = {
     shopId: "shop-1",
     productId: "prod-1",
     planId: "DEAL_24H",
+    originalPrice: 1500,
     dealPrice: 1000,
-    paymentMethod: "SADAPAY",
-    paymentRef: "SADA998877"
+    paymentMethod: "EASYPAISA",
+    paymentRef: "EASY998877"
   },
   "/api/orders": {
     productId: "prod-1",

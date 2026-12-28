@@ -371,11 +371,13 @@ const SHOP_CATEGORIES = new Set([
 const PAYOUT_METHODS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "NAYAPAY", "BANK"]);
 const ORDER_STATUSES = new Set(["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]);
 const PAYMENT_METHODS = new Set(["COD", "ONLINE_EASYPAISA", "ONLINE_JAZZCASH", "ONLINE_BANK"]);
-const DEAL_PAYMENT_METHODS = new Set(["SADAPAY", "EASYPAISA", "JAZZCASH", "BANK"]);
+const DEAL_PAYMENT_METHODS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "BANK"]);
+const DEAL_MAX_ACTIVE = 6;
+const DEAL_MIN_DISCOUNT_PCT = 10;
 
 const DEAL_PLANS = Object.freeze([
-  { id: "DEAL_24H", name: "Today's Deal (24 Hours)", shortLabel: "24 Hours", price: 300, durationHours: 24, badge: "Today's Deal" },
-  { id: "DEAL_7D", name: "Weekly Flash Sale (7 Days)", shortLabel: "7 Days", price: 1500, durationHours: 168, badge: "Weekly Sale" }
+  { id: "DEAL_24H", name: "Aaj Ki Deal (1 Din)", shortLabel: "1 Din (24h)", price: 200, durationHours: 24, badge: "1 Din Deal" },
+  { id: "DEAL_7D", name: "Haftay Ki Deal (7 Din)", shortLabel: "7 Din", price: 500, durationHours: 168, badge: "7 Din Deal" }
 ]);
 const DEAL_PLAN_MAP = new Map(DEAL_PLANS.map(p => [p.id, p]));
 
@@ -658,9 +660,9 @@ export function registerMarketplaceRoutes(helpers) {
     const base = {
       id,
       planId: String(data.planId || "DEAL_24H"),
-      planName: String(data.planName || "Today's Deal (24 Hours)"),
+      planName: String(data.planName || "Aaj Ki Deal (1 Din)"),
       durationHours: Number(data.durationHours) || 24,
-      feeAmount: Number(data.feeAmount) || 300,
+      feeAmount: Number(data.feeAmount) || 200,
       headline: String(data.headline || "").slice(0, 90),
       productId: String(data.productId || ""),
       productTitle: String(data.productTitle || ""),
@@ -1033,16 +1035,17 @@ export function registerMarketplaceRoutes(helpers) {
       const rows = await db.queryCollection(DEALS_COLLECTION, { limit: 100 });
       let deals = rows
         .map(d => serializeDeal(uidFromDocument(d), d.fields, false, nowMs))
-        .filter(d => d.active);
+        .filter(d => d.active && d.discountPct >= DEAL_MIN_DISCOUNT_PCT && Boolean(d.imageUrl));
       if (city) deals = deals.filter(d => d.shopCity.toLowerCase().includes(city));
       deals.sort((a, b) => {
         if (a.planId !== b.planId) return a.planId === "DEAL_24H" ? -1 : 1;
         return b.discountPct - a.discountPct || a.expiresAt - b.expiresAt;
       });
-      return json({ ok: true, deals, plans: DEAL_PLANS });
+      deals = deals.slice(0, DEAL_MAX_ACTIVE);
+      return json({ ok: true, deals, plans: DEAL_PLANS, maxActive: DEAL_MAX_ACTIVE });
     } catch (e) {
       cleanError(e, "Public deals");
-      return json({ ok: true, deals: [], plans: DEAL_PLANS });
+      return json({ ok: true, deals: [], plans: DEAL_PLANS, maxActive: DEAL_MAX_ACTIVE });
     }
   });
 
@@ -1938,18 +1941,26 @@ export function registerMarketplaceRoutes(helpers) {
       if (!prod || prod.shopId !== shopId) {
         return apiError("Selected product does not belong to this shop.", 404);
       }
+      if (!String(prod.imageMediaId || "").trim()) {
+        return apiError("Is product par asal photo lazmi hai. Pehle product mein photo lagayein phir deal lagayein.", 400);
+      }
 
-      const originalPrice = Math.max(Math.round(Number(prod.originalPrice) || 0), Math.round(Number(prod.price) || 0));
+      const fallbackOriginal = Math.max(Math.round(Number(prod.originalPrice) || 0), Math.round(Number(prod.price) || 0));
+      const reqOriginal = Math.round(Number(body?.originalPrice) || 0);
+      const originalPrice = reqOriginal >= 1 ? Math.min(100000000, reqOriginal) : fallbackOriginal;
       const dealPrice = Math.round(Number(body?.dealPrice));
+      if (!Number.isFinite(originalPrice) || originalPrice < 1) {
+        return apiError("Please enter a valid original price (Purana Rate).", 400);
+      }
       if (!Number.isFinite(dealPrice) || dealPrice < 1 || dealPrice >= originalPrice) {
-        return apiError(`Sale price must be greater than Rs. 0 and lower than Rs. ${originalPrice.toLocaleString()}.`, 400);
+        return apiError(`Naya rate Rs. 0 se bara aur Purana Rate Rs. ${originalPrice.toLocaleString()} se kam hona chahiye.`, 400);
       }
       const discountPct = Math.round(((originalPrice - dealPrice) / originalPrice) * 100);
-      if (discountPct < 5 || discountPct > 90) {
-        return apiError("Deal discount must be between 5% and 90% to keep listings genuine for buyers.", 400);
+      if (discountPct < DEAL_MIN_DISCOUNT_PCT || discountPct > 90) {
+        return apiError("Deal ka naya rate kam se kam 10% (aur zyada se zyada 90%) kam hona chahiye.", 400);
       }
       const headline = text(body?.headline, 0, 90) || `${discountPct}% Off — ${String(prod.title || "").slice(0, 60)}`;
-      const paymentMethod = DEAL_PAYMENT_METHODS.has(body?.paymentMethod) ? body.paymentMethod : "SADAPAY";
+      const paymentMethod = DEAL_PAYMENT_METHODS.has(body?.paymentMethod) ? body.paymentMethod : "EASYPAISA";
       const paymentRef = text(body?.paymentRef, 5, 60);
       const tidNormalized = normalizeTid(paymentRef);
       if (!paymentRef || tidNormalized.length < 5) {
@@ -2791,6 +2802,27 @@ export function registerMarketplaceRoutes(helpers) {
 
       let patch = { updatedAt: nowTs, adminNote };
       if (action === "approve") {
+        if (!String(deal.productImageMediaId || "").trim()) {
+          return apiError("Cannot approve: Asal product photo lazmi hai.", 400);
+        }
+        const orig = Math.max(0, Math.round(Number(deal.originalPrice) || 0));
+        const sale = Math.max(0, Math.round(Number(deal.dealPrice) || 0));
+        const pct = orig > sale && orig > 0 ? Math.round(((orig - sale) / orig) * 100) : 0;
+        if (pct < DEAL_MIN_DISCOUNT_PCT) {
+          return apiError("Cannot approve: Deal discount kam se kam 10% hona chahiye.", 400);
+        }
+        const activeRows = await db.queryCollection(DEALS_COLLECTION, { limit: 100 });
+        const activeCount = activeRows.filter(row => {
+          if (uidFromDocument(row) === dealId) return false;
+          const dd = row.fields || {};
+          const dOrig = Math.max(0, Math.round(Number(dd.originalPrice) || 0));
+          const dSale = Math.max(0, Math.round(Number(dd.dealPrice) || 0));
+          const dPct = dOrig > dSale && dOrig > 0 ? Math.round(((dOrig - dSale) / dOrig) * 100) : 0;
+          return isDealCurrentlyActive(dd, nowMs) && dPct >= DEAL_MIN_DISCOUNT_PCT && Boolean(dd.productImageMediaId);
+        }).length;
+        if (activeCount >= DEAL_MAX_ACTIVE) {
+          return apiError("Ek time par sirf 6 deals live ho sakti hain. Pehle koi deal end karein ya us ka time khatam hone dein.", 409);
+        }
         if (await isDuplicateTid(db, deal.tidNormalized, dealId)) {
           return apiError("Blocked: This Transaction ID (TID) is already used by another approved/pending request.", 409);
         }
