@@ -407,27 +407,50 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   nav.id = "wmAppBottomBar";
   nav.className = "wm-app-bottom-bar";
   nav.setAttribute("aria-label", "Mobile app navigation");
-  nav.innerHTML =
-    `<a class="wm-bnav-item${isHome ? " is-active" : ""}" href="index.html"${isHome ? ' aria-current="page"' : ""}>` +
-      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>' +
-      "<span>Home</span>" +
-    "</a>" +
-    `<a class="wm-bnav-item${isBazaar ? " is-active" : ""}" href="shops.html"${isBazaar ? ' aria-current="page"' : ""}>` +
-      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span>' +
-      "<span>Bazaar</span>" +
-    "</a>" +
-    `<a class="wm-bnav-item wm-bnav-post${isPost ? " is-active" : ""}" href="lost-found.html?create=1" data-requires-auth="1" aria-label="Post Lost or Found item"${isPost ? ' aria-current="page"' : ""}>` +
-      '<span class="wm-bnav-fab" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>' +
-      "<span>Post</span>" +
-    "</a>" +
-    `<a class="wm-bnav-item${isMyShop ? " is-active" : ""}" href="shop-manager.html" data-requires-auth="1"${isMyShop ? ' aria-current="page"' : ""}>` +
-      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg></span>' +
-      "<span>My Shop</span>" +
-    "</a>" +
-    `<button type="button" class="wm-bnav-item wm-bnav-settings${isSettingsGroup ? " is-active" : ""}" id="wmAppSettingsBtn" aria-controls="wmMobileSheet" aria-expanded="false">` +
-      '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>' +
-      "<span>Settings</span>" +
-    "</button>";
+  const isHeroWall = path === "heroes.html";
+  const isProfile = path === "profile.html";
+
+  nav.innerHTML = isBazaar
+    ? `<a class="wm-bnav-item" href="index.html">` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>' +
+        "<span>Home</span>" +
+      "</a>" +
+      `<a class="wm-bnav-item is-active" href="shops.html" aria-current="page">` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span>' +
+        "<span>Bazaar</span>" +
+      "</a>" +
+      `<a class="wm-bnav-item wm-bnav-post" href="lost-found.html?create=1" data-requires-auth="1" aria-label="Post Lost or Found item">` +
+        '<span class="wm-bnav-fab" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>' +
+        "<span>Post</span>" +
+      "</a>" +
+      `<a class="wm-bnav-item${isHeroWall ? " is-active" : ""}" href="heroes.html">` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z"/></svg></span>' +
+        "<span>Hero Wall</span>" +
+      "</a>" +
+      `<a class="wm-bnav-item${isProfile ? " is-active" : ""}" href="profile.html" data-requires-auth="1">` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>' +
+        "<span>Profile</span>" +
+      "</a>"
+    : `<a class="wm-bnav-item${isHome ? " is-active" : ""}" href="index.html"${isHome ? ' aria-current="page"' : ""}>` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>' +
+        "<span>Home</span>" +
+      "</a>" +
+      `<a class="wm-bnav-item${isBazaar ? " is-active" : ""}" href="shops.html"${isBazaar ? ' aria-current="page"' : ""}>` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span>' +
+        "<span>Bazaar</span>" +
+      "</a>" +
+      `<a class="wm-bnav-item wm-bnav-post${isPost ? " is-active" : ""}" href="lost-found.html?create=1" data-requires-auth="1" aria-label="Post Lost or Found item"${isPost ? ' aria-current="page"' : ""}>` +
+        '<span class="wm-bnav-fab" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>' +
+        "<span>Post</span>" +
+      "</a>" +
+      `<a class="wm-bnav-item${isMyShop ? " is-active" : ""}" href="shop-manager.html" data-requires-auth="1"${isMyShop ? ' aria-current="page"' : ""}>` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg></span>' +
+        "<span>My Shop</span>" +
+      "</a>" +
+      `<button type="button" class="wm-bnav-item wm-bnav-settings${isSettingsGroup ? " is-active" : ""}" id="wmAppSettingsBtn" aria-controls="wmMobileSheet" aria-expanded="false">` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>' +
+        "<span>Settings</span>" +
+      "</button>";
 
   const backdrop = document.createElement("div");
   backdrop.id = "wmMobileSheetBackdrop";
