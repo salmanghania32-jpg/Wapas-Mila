@@ -513,17 +513,54 @@ function detectImageFormatFromMagic(bytes) {
   return null;
 }
 
+const ALLOWED_SHOP_PAY_PROVIDERS = new Set(["EASYPAISA", "JAZZCASH", "SADAPAY", "NAYAPAY", "BANK"]);
+
+function sanitizeShopPaymentAccounts(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of rawList) {
+    if (out.length >= 10) break;
+    if (!raw || typeof raw !== "object") continue;
+    const providerRaw = String(raw.provider || "").trim().toUpperCase();
+    const provider = ALLOWED_SHOP_PAY_PROVIDERS.has(providerRaw) ? providerRaw : "EASYPAISA";
+    const numRaw = String(raw.number || "").trim();
+    const number = provider === "BANK"
+      ? numRaw.replace(/[^\w\s-]/g, "").replace(/\s+/g, " ").trim().slice(0, 60)
+      : numRaw.replace(/[^\d+\s-]/g, "").replace(/\s+/g, "").slice(0, 30);
+    if (!number || number.length < 8) continue;
+    const key = `${provider}:${number.replace(/\s+/g, "").toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const labelMap = { EASYPAISA: "Easypaisa", JAZZCASH: "JazzCash", SADAPAY: "SadaPay", NAYAPAY: "NayaPay", BANK: "Bank" };
+    out.push({
+      id: String(raw.id || `pay_${provider.toLowerCase()}_${out.length + 1}`).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48),
+      provider,
+      label: labelMap[provider] || "Easypaisa",
+      number,
+      title: String(raw.title || "").trim().slice(0, 80),
+      bankName: provider === "BANK" ? String(raw.bankName || "").trim().slice(0, 80) : ""
+    });
+  }
+  return out;
+}
+
 function extractShopCheckoutConfig(d = {}) {
+  const paymentAccounts = sanitizeShopPaymentAccounts(d.paymentAccounts);
+  const firstEp = paymentAccounts.find(a => a.provider === "EASYPAISA");
+  const firstJc = paymentAccounts.find(a => a.provider === "JAZZCASH");
+  const firstBk = paymentAccounts.find(a => a.provider === "BANK" || a.provider === "SADAPAY" || a.provider === "NAYAPAY");
   return {
     deliveryFee: cleanMoneySetting(d.deliveryFee, STANDARD_DELIVERY_FEE, 20000),
     freeDeliveryMin: cleanMoneySetting(d.freeDeliveryMin, FREE_DELIVERY_THRESHOLD, 1000000),
-    easypaisaNumber: String(d.easypaisaNumber || "").trim().slice(0, 30),
-    easypaisaTitle: String(d.easypaisaTitle || "").trim().slice(0, 80),
-    jazzcashNumber: String(d.jazzcashNumber || "").trim().slice(0, 30),
-    jazzcashTitle: String(d.jazzcashTitle || "").trim().slice(0, 80),
-    bankName: String(d.bankName || "").trim().slice(0, 80),
-    bankAccountTitle: String(d.bankAccountTitle || "").trim().slice(0, 80),
-    bankAccountNumber: String(d.bankAccountNumber || "").trim().slice(0, 60)
+    easypaisaNumber: String(d.easypaisaNumber || firstEp?.number || "").trim().slice(0, 30),
+    easypaisaTitle: String(d.easypaisaTitle || firstEp?.title || "").trim().slice(0, 80),
+    jazzcashNumber: String(d.jazzcashNumber || firstJc?.number || "").trim().slice(0, 30),
+    jazzcashTitle: String(d.jazzcashTitle || firstJc?.title || "").trim().slice(0, 80),
+    bankName: String(d.bankName || (firstBk ? (firstBk.provider === "BANK" ? (firstBk.bankName || "Bank Transfer") : firstBk.label) : "")).trim().slice(0, 80),
+    bankAccountTitle: String(d.bankAccountTitle || firstBk?.title || "").trim().slice(0, 80),
+    bankAccountNumber: String(d.bankAccountNumber || firstBk?.number || "").trim().slice(0, 60),
+    paymentAccounts
   };
 }
 
@@ -620,6 +657,7 @@ export function registerMarketplaceRoutes(helpers) {
       bankName: cfg.bankName,
       bankAccountTitle: cfg.bankAccountTitle,
       bankAccountNumber: cfg.bankAccountNumber,
+      paymentAccounts: cfg.paymentAccounts,
       referralCodeUsed: includePrivate ? (d.referralCodeUsed || "") : "",
       adminNote: includePrivate ? (d.adminNote || "") : "",
       createdAt: tsMs(d.createdAt),
@@ -1388,7 +1426,8 @@ export function registerMarketplaceRoutes(helpers) {
         jazzcashTitle: text(body?.jazzcashTitle, 0, 80) || "",
         bankName: text(body?.bankName, 0, 80) || "",
         bankAccountTitle: text(body?.bankAccountTitle, 0, 80) || "",
-        bankAccountNumber: text(body?.bankAccountNumber, 0, 60) || ""
+        bankAccountNumber: text(body?.bankAccountNumber, 0, 60) || "",
+        paymentAccounts: body?.paymentAccounts
       });
       if (!name) return apiError("Please enter a valid Shop Name (2 to 80 characters).", 400);
       if (!city) return apiError("Please enter your City name (at least 2 characters).", 400);
@@ -1486,7 +1525,8 @@ export function registerMarketplaceRoutes(helpers) {
         jazzcashTitle: body?.jazzcashTitle !== undefined ? (text(body.jazzcashTitle, 0, 80) || "") : current.jazzcashTitle,
         bankName: body?.bankName !== undefined ? (text(body.bankName, 0, 80) || "") : current.bankName,
         bankAccountTitle: body?.bankAccountTitle !== undefined ? (text(body.bankAccountTitle, 0, 80) || "") : current.bankAccountTitle,
-        bankAccountNumber: body?.bankAccountNumber !== undefined ? (text(body.bankAccountNumber, 0, 60) || "") : current.bankAccountNumber
+        bankAccountNumber: body?.bankAccountNumber !== undefined ? (text(body.bankAccountNumber, 0, 60) || "") : current.bankAccountNumber,
+        paymentAccounts: body?.paymentAccounts !== undefined ? body.paymentAccounts : current.paymentAccounts
       });
       const patch = {
         name, category, city, area, whatsapp, timing, description, isHandoverPoint,

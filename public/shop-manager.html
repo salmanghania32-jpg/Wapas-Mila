@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=87">
+<link rel="stylesheet" href="style.css?v=96">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -20,45 +20,54 @@
 </head>
 <body data-page="shop-manager" class="wm-portal-body">
 <div id="configBanner" class="config-banner" hidden></div>
-<header class="nav wm-portal-nav">
-  <a class="brand" href="shops.html"><span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" referrerpolicy="no-referrer" alt="Wapas Mila logo" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Shop Manager</span></a>
+<header class="nav wm-portal-nav sc-desktop-nav">
+  <a class="brand" href="shops.html"><span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" referrerpolicy="no-referrer" alt="Wapas Mila logo" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand">Meri Dukaan</span></a>
   <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
   <nav id="navLinks" class="nav-links" aria-label="Shops portal navigation">
     <a href="index.html">Home</a>
-    <a href="about.html">About</a>
-    <a href="contact.html">Contact</a>
     <a href="shops.html">Bazaar</a>
-    <a href="shop-manager.html" aria-current="page">My Shop</a>
+    <a href="heroes.html">Hero Wall</a>
+    <a href="shop-manager.html" aria-current="page">Meri Dukaan</a>
     <a class="btn btn-outline btn-sm" href="login.html?next=shop-manager.html" id="smLoginBtn">Login</a>
   </nav>
 </header>
 
-<main class="section-shell wm-mkt-page">
-  <section class="wm-mkt-hero wm-sm-hero">
-    <div class="wm-mkt-hero-copy">
-      <span class="section-kicker">Dedicated Seller Portal</span>
-      <h1>My Shop &amp; Seller Dashboard</h1>
-      <p>Apni shop banayein, logo fit karein, products add/edit karein, aur aaj ke orders, weekly sales aur ratings ek hi professional dashboard mein dekhein — zero commission.</p>
-    </div>
-    <div class="wm-mkt-hero-actions">
-      <a class="btn btn-outline" href="shops.html">← Browse Shops</a>
-      <button class="btn" type="button" id="smNewShopBtn">+ New Shop</button>
-    </div>
-  </section>
+<header class="sc-top-bar" id="scMobileHeader">
+  <a class="sc-brand" href="index.html">
+    <span class="wm-logo-ring sc-logo-ring"><img src="/assets/icon-96.png?v=2028" referrerpolicy="no-referrer" alt="Wapas Mila logo" width="36" height="36"></span>
+    <span class="sc-brand-txt">
+      <strong>Wapas Mila</strong>
+      <small>Apni Dukaan Banao</small>
+    </span>
+  </a>
+  <div class="sc-top-right">
+    <span class="sc-free-badge" aria-label="Bilkul muft">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>
+      <span>Muft</span>
+    </span>
+    <button class="sc-new-btn" type="button" id="smNewShopBtn" hidden>+ Nayi Dukaan</button>
+  </div>
+</header>
 
-  <div id="smAuthNotice" class="wm-auth-cta-bar" hidden>
-    <div class="wm-auth-cta-main">
-      <span class="wm-auth-cta-ico" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
-      </span>
-      <div class="wm-auth-cta-copy">
-        <strong>Sign in to manage your shop &amp; products</strong>
-        <span>Use your verified Wapas Mila account to create your free store and track orders.</span>
-      </div>
+<main class="section-shell wm-mkt-page sc-main">
+
+  <div id="smAuthNotice" class="sc-auth-card" hidden>
+    <div class="sc-hero-intro">
+      <h1>Sirf <span>1 Minute</span> Me Dukaan Banao</h1>
+      <p class="sc-comm-pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>Muft hai koi commission nahi</span>
+      </p>
     </div>
-    <div class="wm-auth-cta-actions">
+    <p class="sc-auth-sub">Apni dukaan banane ke liye pehle login ya muft account banayein. Ek bar login ke baad dobara login nahi karna parega.</p>
+    <div class="wm-auth-cta-actions sc-auth-actions">
       <a class="wm-ac-btn wm-ac-login" href="login.html?next=shop-manager.html">Log In</a>
-      <a class="wm-ac-btn wm-ac-signup" href="signup.html?next=shop-manager.html">Create Free Account →</a>
+      <a class="wm-ac-btn wm-ac-signup" href="signup.html?next=shop-manager.html">Muft Account Banao →</a>
+    </div>
+    <div class="sc-benefits" aria-label="Dukaan ke faide">
+      <div class="sc-ben-item"><span class="sc-ben-ico" aria-hidden="true">✓</span><strong>Order WhatsApp par aayega</strong></div>
+      <div class="sc-ben-item"><span class="sc-ben-ico" aria-hidden="true">✎</span><strong>Rate khud badlo</strong></div>
+      <div class="sc-ben-item"><span class="sc-ben-ico" aria-hidden="true">★</span><strong>Deal lagao</strong></div>
     </div>
   </div>
   <div id="smMsg" class="alert" hidden role="status"></div>
@@ -94,7 +103,7 @@
       <button type="button" class="wm-sm-subnav-btn" data-sm-tab="orders">Orders <span class="wm-sm-nav-count" id="smNavOrderCount">0</span></button>
       <button type="button" class="wm-sm-subnav-btn" data-sm-tab="ratings">Ratings <span class="wm-sm-nav-count" id="smNavRatingCount">0.0</span></button>
       <button type="button" class="wm-sm-subnav-btn" data-sm-tab="deals">Aaj Ki Deal Lagao</button>
-      <button type="button" class="wm-sm-subnav-btn" data-sm-tab="settings">Shop Settings</button>
+      <button type="button" class="wm-sm-subnav-btn" data-sm-tab="settings">Dukaan ki Setting</button>
     </nav>
 
     <div class="wm-sm-layout">
@@ -282,33 +291,70 @@
         </details>
       </section>
 
-      <!-- CREATE / EDIT SHOP SETTINGS CARD -->
-      <section class="card wm-sm-card" id="smSettingsSection">
-        <div class="wm-sm-card-head">
+      <!-- CREATE (1-MINUTE EASY FORM) & EDIT (DUKAAN KI SETTING) -->
+      <section class="card wm-sm-card sc-section" id="smSettingsSection">
+        <div class="sc-create-head" id="scCreateHead">
+          <div class="sc-create-copy">
+            <h1>Sirf <span class="sc-hl">1 Minute</span> Me<br>Dukaan Banao</h1>
+            <span class="sc-comm-pill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span>Muft hai koi commission nahi</span>
+            </span>
+          </div>
+          <div class="sc-shop-art" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <rect x="10" y="26" width="44" height="30" rx="6" fill="#ECFDF3" stroke="#15803D" stroke-width="3"/>
+              <path d="M6 26l5-14h42l5 14a7 7 0 0 1-13 0 7 7 0 0 1-13 0 7 7 0 0 1-13 0A7 7 0 0 1 6 26Z" fill="#15803D"/>
+              <path d="M18 12l-2 14M32 12v14M46 12l2 14" stroke="#ECFDF3" stroke-width="3"/>
+              <rect x="24" y="38" width="16" height="18" rx="3" fill="#14532D"/>
+              <circle cx="36" cy="47" r="1.8" fill="#FDE047"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="wm-sm-card-head sc-edit-head" id="smEditHead" hidden>
           <div>
-            <h2 id="smShopFormTitle">Create Your Free Online Shop</h2>
-            <p class="hint" id="smShopStatusLine">Fill shop name, city, and WhatsApp number. Payment accounts and photos are optional.</p>
+            <h2 id="smShopFormTitle">Dukaan ki Setting</h2>
+            <p class="hint" id="smShopStatusLine">Logo, cover, timing, delivery fee aur payment numbers yahan badlo.</p>
           </div>
           <div class="wm-sm-actions">
-            <button class="btn btn-danger btn-sm" id="smDeleteShopBtn" type="button" hidden>Delete Shop</button>
+            <button class="btn btn-danger btn-sm" id="smDeleteShopBtn" type="button" hidden>Dukaan Hatao</button>
           </div>
         </div>
 
-        <div class="wm-sm-quicksteps" aria-label="Quick shop setup steps">
-          <span class="is-on"><b>1</b> Shop Info</span>
-          <span><b>2</b> Logo</span>
-          <span><b>3</b> Delivery &amp; Pay</span>
-        </div>
+        <form id="smShopForm" class="wm-partner-form sc-form" novalidate>
+          <!-- 1. Dukaan Ka Naam -->
+          <div class="sc-field-card">
+            <span class="sc-field-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>
+            </span>
+            <div class="sc-field-body">
+              <label for="smShopName">Dukaan Ka Naam</label>
+              <div class="sc-input-wrap">
+                <input id="smShopName" required minlength="2" maxlength="80" placeholder="e.g. Ahmed Kiryana" autocomplete="organization">
+                <span class="sc-check" id="scCheckName" aria-hidden="true">✓</span>
+              </div>
+            </div>
+          </div>
 
-        <form id="smShopForm" class="wm-partner-form" novalidate>
-          <div class="wm-form-2col">
-            <div class="field"><label for="smShopName">Shop Name *</label><input id="smShopName" required minlength="2" maxlength="80" placeholder="e.g. Al-Madina Mobiles"></div>
-            <div class="field"><label for="smShopCategory">Category *</label>
-              <select id="smShopCategory" required>
+          <!-- 2. Kya Bechte Ho (4 Round Pill Buttons) -->
+          <div class="sc-field-card">
+            <span class="sc-field-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11h14l-1.5 9h-11Z"/><path d="m8 11 4-6 4 6"/></svg>
+            </span>
+            <div class="sc-field-body">
+              <span class="sc-label-text">Kya Bechte Ho</span>
+              <div class="sc-cat-pills" role="radiogroup" aria-label="Kya Bechte Ho">
+                <button type="button" class="sc-cat-pill is-active" data-sc-cat="Grocery & General" aria-pressed="true">Kiryana</button>
+                <button type="button" class="sc-cat-pill" data-sc-cat="Mobile & Electronics" aria-pressed="false">Mobile</button>
+                <button type="button" class="sc-cat-pill" data-sc-cat="Clothing & Fashion" aria-pressed="false">Kapray</button>
+                <button type="button" class="sc-cat-pill" data-sc-cat="Food & Bakery" aria-pressed="false">Khana</button>
+              </div>
+              <select id="smShopCategory" class="sc-cat-select-edit" required aria-label="Full Category">
+                <option value="Grocery & General">Kiryana &amp; General</option>
                 <option value="Mobile & Electronics">Mobile &amp; Electronics</option>
-                <option value="Clothing & Fashion">Clothing &amp; Fashion</option>
-                <option value="Grocery & General">Grocery &amp; General</option>
-                <option value="Food & Bakery">Food &amp; Bakery</option>
+                <option value="Clothing & Fashion">Kapray &amp; Fashion</option>
+                <option value="Food & Bakery">Khana &amp; Bakery</option>
                 <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
                 <option value="Bikes & Auto">Bikes &amp; Auto</option>
                 <option value="Books & Stationery">Books &amp; Stationery</option>
@@ -320,168 +366,191 @@
               </select>
             </div>
           </div>
-          <div class="wm-form-2col wm-mobile-2col">
-            <div class="field"><label for="smShopCity">City *</label><input id="smShopCity" required minlength="2" maxlength="60" placeholder="e.g. Shorkot"></div>
-            <div class="field"><label for="smShopArea">Area / Bazaar</label><input id="smShopArea" maxlength="100" placeholder="Main Bazaar"></div>
-          </div>
-          <div class="wm-form-2col wm-mobile-2col">
-            <div class="field"><label for="smShopWhatsapp">WhatsApp *</label><input id="smShopWhatsapp" required inputmode="tel" placeholder="03001234567"></div>
-            <div class="field"><label for="smShopTiming">Timing</label><input id="smShopTiming" maxlength="80" placeholder="9 AM – 9 PM"></div>
-          </div>
-          <div class="field">
-            <label for="smShopDesc">Short Description (optional)</label>
-            <textarea id="smShopDesc" rows="2" maxlength="600" placeholder="What do you sell? Delivery or pickup info..."></textarea>
-          </div>
-          <div class="wm-form-2col">
-            <div class="field" id="smShopRefWrap">
-              <label for="smShopReferral">Reseller Referral Code (optional)</label>
-              <input id="smShopReferral" maxlength="20" placeholder="e.g. WM-AB12CD">
-            </div>
-            <div class="field wm-sm-check-wrap">
-              <label class="wm-sm-check"><input type="checkbox" id="smShopHandover"> <span>Register as Safe Handover Point</span></label>
+
+          <!-- 3. Shehar / Mohalla -->
+          <div class="sc-field-card">
+            <span class="sc-field-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+            </span>
+            <div class="sc-field-body">
+              <label for="smShopCity">Shehar / Mohalla</label>
+              <div class="sc-split-input">
+                <input id="smShopCity" required minlength="2" maxlength="60" placeholder="Shorkot" aria-label="Shehar">
+                <span class="sc-split-sep" aria-hidden="true"></span>
+                <input id="smShopArea" maxlength="100" placeholder="Main Bazaar" aria-label="Mohalla ya Bazaar">
+                <span class="sc-check" id="scCheckCity" aria-hidden="true">✓</span>
+              </div>
             </div>
           </div>
 
-          <!-- SHOP LOGO FIT & CROP STUDIO -->
-          <div class="wm-logo-studio">
-            <div class="wm-logo-studio-head">
-              <div>
-                <strong>Shop Logo (Optional — Live Fit &amp; Crop Studio)</strong>
-                <small id="smLogoStatus">Upload any logo and zoom, drag, or choose Full Fit so nothing gets cut off.</small>
+          <!-- 4. WhatsApp Number -->
+          <div class="sc-field-card">
+            <span class="sc-field-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>
+            </span>
+            <div class="sc-field-body">
+              <label for="smShopWhatsapp">WhatsApp Number</label>
+              <div class="sc-input-wrap">
+                <input id="smShopWhatsapp" required inputmode="tel" placeholder="0300 1234567" autocomplete="tel">
+                <span class="sc-check" id="scCheckWa" aria-hidden="true">✓</span>
               </div>
-              <div class="wm-sm-actions">
-                <label class="btn btn-outline btn-sm" style="cursor:pointer">
-                  <span>Upload Logo</span>
-                  <input id="smShopLogoInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
-                </label>
-                <button class="btn btn-outline btn-sm" type="button" id="smLogoResetBtn" hidden>Reset Fit</button>
-                <button class="btn btn-outline btn-sm" type="button" id="smLogoRemoveBtn" hidden>Remove</button>
-              </div>
-            </div>
-
-            <div class="wm-logo-studio-body" id="smLogoEditorBody" hidden>
-              <div class="wm-logo-preview-col">
-                <div class="wm-logo-canvas-wrap" title="Drag to reposition logo">
-                  <canvas id="smLogoCanvas" width="512" height="512"></canvas>
-                </div>
-                <div class="wm-logo-round-preview">
-                  <img id="smLogoRoundPreview" alt="Round badge preview">
-                  <span>Round preview</span>
-                </div>
-              </div>
-
-              <div class="wm-logo-controls">
-                <div class="wm-logo-mode-row">
-                  <button type="button" class="wm-logo-mode-btn is-active" data-logo-fit="contain">Full Fit (No Crop)</button>
-                  <button type="button" class="wm-logo-mode-btn" data-logo-fit="cover">Fill Frame (Cover)</button>
-                </div>
-                <div class="wm-logo-slider-row">
-                  <label for="smLogoZoom">Zoom</label>
-                  <input id="smLogoZoom" type="range" min="0.5" max="2.5" step="0.02" value="1">
-                  <span id="smLogoZoomVal">100%</span>
-                </div>
-                <div class="wm-logo-slider-row">
-                  <label for="smLogoPanX">Move X</label>
-                  <input id="smLogoPanX" type="range" min="-100" max="100" step="1" value="0">
-                  <span id="smLogoPanXVal">0</span>
-                </div>
-                <div class="wm-logo-slider-row">
-                  <label for="smLogoPanY">Move Y</label>
-                  <input id="smLogoPanY" type="range" min="-100" max="100" step="1" value="0">
-                  <span id="smLogoPanYVal">0</span>
-                </div>
-                <div class="wm-logo-bg-row">
-                  <span>Background:</span>
-                  <button type="button" class="wm-bg-swatch is-active" data-logo-bg="#FFFFFF" style="background:#FFFFFF" title="White" aria-label="White background"></button>
-                  <button type="button" class="wm-bg-swatch" data-logo-bg="#0F3D24" style="background:#0F3D24" title="Deep Emerald" aria-label="Emerald background"></button>
-                  <button type="button" class="wm-bg-swatch" data-logo-bg="#EAF5EE" style="background:#EAF5EE" title="Soft Mint" aria-label="Soft Mint background"></button>
-                  <button type="button" class="wm-bg-swatch" data-logo-bg="#111827" style="background:#111827" title="Charcoal" aria-label="Charcoal background"></button>
-                  <button type="button" class="wm-bg-swatch" data-logo-bg="#FEF3C7" style="background:#FEF3C7" title="Warm Cream" aria-label="Warm Cream background"></button>
-                </div>
-              </div>
-            </div>
-
-            <div id="smExistingLogoWrap" hidden style="display:flex;align-items:center;gap:12px;margin-top:4px">
-              <img id="smExistingLogoImg" alt="Current shop logo" style="width:64px;height:64px;border-radius:14px;object-fit:cover;border:1px solid #D1E2D7;background:#FFFFFF">
-              <span class="hint">Current saved logo. Click “Upload Logo” to replace or re-fit.</span>
             </div>
           </div>
 
-          <!-- SHOP COVER PHOTO -->
-          <div class="wm-sm-photo-box">
-            <div class="wm-sm-photo-head">
-              <div>
-                <strong>Shop Cover Banner (Optional)</strong>
-                <small id="smShopCoverStatus">Wide banner shown on your store card in Buy &amp; Shop (auto-compressed).</small>
-              </div>
-              <div class="wm-sm-actions">
-                <label class="btn btn-outline btn-sm" style="cursor:pointer">
-                  <span>Upload Cover</span>
-                  <input id="smShopCoverInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
-                </label>
-                <button class="btn btn-outline btn-sm" type="button" id="smShopCoverRemoveBtn" hidden>Remove</button>
-              </div>
+          <!-- Multi-Account Payment Number Card (1 ya 1 se zyada Easypaisa, JazzCash, SadaPay, NayaPay, Bank) -->
+          <div class="sc-pay-card" id="scPayCard">
+            <div class="sc-pay-head">
+              <strong>Payment Number <small>(Optional)</small></strong>
+              <span class="sc-pay-count" id="scPayCount" hidden>0 added</span>
             </div>
-            <img id="smShopCoverPreview" class="wm-sm-img-preview" alt="Shop cover preview" hidden>
+            <div class="sc-pay-providers" role="group" aria-label="Payment method chuno">
+              <button type="button" class="sc-prov-btn is-active" data-sc-prov="EASYPAISA">Easypaisa</button>
+              <button type="button" class="sc-prov-btn" data-sc-prov="JAZZCASH">JazzCash</button>
+              <button type="button" class="sc-prov-btn" data-sc-prov="SADAPAY">SadaPay</button>
+              <button type="button" class="sc-prov-btn" data-sc-prov="NAYAPAY">NayaPay</button>
+              <button type="button" class="sc-prov-btn" data-sc-prov="BANK">Bank</button>
+            </div>
+            <div class="sc-pay-bank-row" id="scPayBankWrap" hidden>
+              <input id="scPayBankName" maxlength="80" placeholder="Bank naam (e.g. Meezan Bank / HBL)">
+            </div>
+            <div class="sc-pay-composer">
+              <input id="scPayNumber" inputmode="tel" maxlength="60" placeholder="0300 1234567" aria-label="Payment account number">
+              <input id="scPayTitle" maxlength="80" placeholder="Naam" aria-label="Account holder naam">
+              <button type="button" class="btn btn-sm sc-pay-add-btn" id="scPayAddBtn">+ Add</button>
+            </div>
+            <p class="sc-pay-err" id="scPayErr" hidden role="alert"></p>
+            <div class="sc-pay-list" id="scPayList" aria-label="Added payment accounts"></div>
           </div>
 
-          <!-- DELIVERY & OPTIONAL PAYMENT ACCOUNTS -->
-          <div class="wm-sm-settings-box">
-            <div class="wm-sm-settings-head">
-              <h3>Delivery &amp; Payment Accounts <small class="wm-opt-tag">Optional</small></h3>
-              <small>Only fill the accounts you accept — leave blank for Cash on Delivery (COD) only.</small>
+          <p class="sc-soft-tip" id="scSoftTip">
+            <span aria-hidden="true">💡</span>
+            <span>Logo photo aur Easypaisa baad me lagana, abhi zarori nahi.</span>
+          </p>
+
+          <!-- EDIT-ONLY SETTINGS (Logo, Cover, Timing, Description, Delivery Fee) -->
+          <div class="sc-edit-only" id="scEditOnlyFields" hidden>
+            <div class="wm-form-2col wm-mobile-2col">
+              <div class="field"><label for="smShopTiming">Dukaan Timing</label><input id="smShopTiming" maxlength="80" placeholder="9 AM – 9 PM"></div>
+              <div class="field"><label for="smShopDeliveryFee">Delivery Fee (Rs.)</label><input id="smShopDeliveryFee" type="number" min="0" max="20000" value="150" placeholder="0 = Free"></div>
             </div>
             <div class="wm-form-2col wm-mobile-2col">
-              <div class="field"><label for="smShopDeliveryFee">Delivery Fee (Rs.)</label><input id="smShopDeliveryFee" type="number" min="0" max="20000" value="150" placeholder="0 = Free"></div>
-              <div class="field"><label for="smShopFreeDeliveryMin">Free Above (Rs.)</label><input id="smShopFreeDeliveryMin" type="number" min="0" max="1000000" value="3000" placeholder="0 = No limit"></div>
+              <div class="field"><label for="smShopFreeDeliveryMin">Free Delivery Above (Rs.)</label><input id="smShopFreeDeliveryMin" type="number" min="0" max="1000000" value="3000" placeholder="0 = No limit"></div>
+              <div class="field"><label for="smShopDesc">Short Description</label><input id="smShopDesc" maxlength="600" placeholder="Kya bechte ho? Delivery info..."></div>
             </div>
 
-            <div class="wm-pay-chips-row" role="group" aria-label="Optional online payment methods">
-              <button type="button" class="wm-pay-chip is-open" data-pay-toggle="easypaisa"><span class="wm-chip-dot"></span><span>Easypaisa</span></button>
-              <button type="button" class="wm-pay-chip" data-pay-toggle="jazzcash"><span class="wm-chip-dot"></span><span>JazzCash</span></button>
-              <button type="button" class="wm-pay-chip" data-pay-toggle="bank"><span class="wm-chip-dot"></span><span>Bank / SadaPay</span></button>
+            <!-- SHOP LOGO FIT & CROP STUDIO -->
+            <div class="wm-logo-studio">
+              <div class="wm-logo-studio-head">
+                <div>
+                  <strong>Shop Logo (Optional)</strong>
+                  <small id="smLogoStatus">Logo lagao aur zoom, drag ya Full Fit chuno.</small>
+                </div>
+                <div class="wm-sm-actions">
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer">
+                    <span>Upload Logo</span>
+                    <input id="smShopLogoInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                  </label>
+                  <button class="btn btn-outline btn-sm" type="button" id="smLogoResetBtn" hidden>Reset Fit</button>
+                  <button class="btn btn-outline btn-sm" type="button" id="smLogoRemoveBtn" hidden>Remove</button>
+                </div>
+              </div>
+
+              <div class="wm-logo-studio-body" id="smLogoEditorBody" hidden>
+                <div class="wm-logo-preview-col">
+                  <div class="wm-logo-canvas-wrap" title="Drag to reposition logo">
+                    <canvas id="smLogoCanvas" width="512" height="512"></canvas>
+                  </div>
+                  <div class="wm-logo-round-preview">
+                    <img id="smLogoRoundPreview" alt="Round badge preview">
+                    <span>Round preview</span>
+                  </div>
+                </div>
+
+                <div class="wm-logo-controls">
+                  <div class="wm-logo-mode-row">
+                    <button type="button" class="wm-logo-mode-btn is-active" data-logo-fit="contain">Full Fit</button>
+                    <button type="button" class="wm-logo-mode-btn" data-logo-fit="cover">Fill Frame</button>
+                  </div>
+                  <div class="wm-logo-slider-row">
+                    <label for="smLogoZoom">Zoom</label>
+                    <input id="smLogoZoom" type="range" min="0.5" max="2.5" step="0.02" value="1">
+                    <span id="smLogoZoomVal">100%</span>
+                  </div>
+                  <div class="wm-logo-slider-row">
+                    <label for="smLogoPanX">Move X</label>
+                    <input id="smLogoPanX" type="range" min="-100" max="100" step="1" value="0">
+                    <span id="smLogoPanXVal">0</span>
+                  </div>
+                  <div class="wm-logo-slider-row">
+                    <label for="smLogoPanY">Move Y</label>
+                    <input id="smLogoPanY" type="range" min="-100" max="100" step="1" value="0">
+                    <span id="smLogoPanYVal">0</span>
+                  </div>
+                  <div class="wm-logo-bg-row">
+                    <span>Background:</span>
+                    <button type="button" class="wm-bg-swatch is-active" data-logo-bg="#FFFFFF" style="background:#FFFFFF" title="White" aria-label="White background"></button>
+                    <button type="button" class="wm-bg-swatch" data-logo-bg="#0F3D24" style="background:#0F3D24" title="Deep Emerald" aria-label="Emerald background"></button>
+                    <button type="button" class="wm-bg-swatch" data-logo-bg="#EAF5EE" style="background:#EAF5EE" title="Soft Mint" aria-label="Soft Mint background"></button>
+                    <button type="button" class="wm-bg-swatch" data-logo-bg="#111827" style="background:#111827" title="Charcoal" aria-label="Charcoal background"></button>
+                    <button type="button" class="wm-bg-swatch" data-logo-bg="#FEF3C7" style="background:#FEF3C7" title="Warm Cream" aria-label="Warm Cream background"></button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="smExistingLogoWrap" hidden style="display:flex;align-items:center;gap:12px;margin-top:4px">
+                <img id="smExistingLogoImg" alt="Current shop logo" style="width:64px;height:64px;border-radius:14px;object-fit:cover;border:1px solid #D1E2D7;background:#FFFFFF">
+                <span class="hint">Maujooda logo saved hai. Naya lagane ke liye Upload Logo dabao.</span>
+              </div>
             </div>
 
-            <div class="wm-pay-group" data-pay-panel="easypaisa">
-              <div class="wm-pay-group-head">
-                <strong>Easypaisa Account</strong>
-                <small>Leave blank to hide Easypaisa at checkout</small>
+            <!-- SHOP COVER PHOTO -->
+            <div class="wm-sm-photo-box">
+              <div class="wm-sm-photo-head">
+                <div>
+                  <strong>Shop Cover Banner (Optional)</strong>
+                  <small id="smShopCoverStatus">Bazaar me aapki dukaan ka banner photo.</small>
+                </div>
+                <div class="wm-sm-actions">
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer">
+                    <span>Upload Cover</span>
+                    <input id="smShopCoverInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                  </label>
+                  <button class="btn btn-outline btn-sm" type="button" id="smShopCoverRemoveBtn" hidden>Remove</button>
+                </div>
               </div>
-              <div class="wm-form-2col wm-mobile-2col">
-                <div class="field"><label for="smShopEasypaisaNum">Number</label><input id="smShopEasypaisaNum" inputmode="tel" maxlength="30" placeholder="03001234567"></div>
-                <div class="field"><label for="smShopEasypaisaTitle">Account Name</label><input id="smShopEasypaisaTitle" maxlength="80" placeholder="Muhammad Ali"></div>
-              </div>
-            </div>
-
-            <div class="wm-pay-group" data-pay-panel="jazzcash" hidden>
-              <div class="wm-pay-group-head">
-                <strong>JazzCash Account</strong>
-                <small>Leave blank to hide JazzCash at checkout</small>
-              </div>
-              <div class="wm-form-2col wm-mobile-2col">
-                <div class="field"><label for="smShopJazzcashNum">Number</label><input id="smShopJazzcashNum" inputmode="tel" maxlength="30" placeholder="03011234567"></div>
-                <div class="field"><label for="smShopJazzcashTitle">Account Name</label><input id="smShopJazzcashTitle" maxlength="80" placeholder="Muhammad Ali"></div>
-              </div>
-            </div>
-
-            <div class="wm-pay-group" data-pay-panel="bank" hidden>
-              <div class="wm-pay-group-head">
-                <strong>Bank / SadaPay / NayaPay</strong>
-                <small>Leave blank to hide Bank Transfer at checkout</small>
-              </div>
-              <div class="wm-form-2col wm-mobile-2col">
-                <div class="field"><label for="smShopBankName">Bank / App</label><input id="smShopBankName" maxlength="80" placeholder="Meezan / SadaPay"></div>
-                <div class="field"><label for="smShopBankTitle">Account Title</label><input id="smShopBankTitle" maxlength="80" placeholder="Full name"></div>
-              </div>
-              <div class="field"><label for="smShopBankNumber">Account # / IBAN</label><input id="smShopBankNumber" maxlength="60" placeholder="PK00MEZN0001234567890123"></div>
+              <img id="smShopCoverPreview" class="wm-sm-img-preview" alt="Shop cover preview" hidden>
             </div>
           </div>
 
           <div id="smShopFormMsg" class="alert wm-sm-inline-msg" hidden role="status"></div>
 
-          <div class="wm-sm-actions">
-            <button class="btn" type="submit" id="smShopSaveBtn">Create Shop</button>
-            <button class="btn btn-outline" type="button" id="smShopCopyLinkBtn" hidden>Copy Store Link</button>
+          <div class="sc-submit-wrap">
+            <button class="btn sc-submit-btn" type="submit" id="smShopSaveBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>
+              <span id="smShopSaveLabel">Dukaan Banao</span>
+              <span class="sc-submit-arrow" aria-hidden="true">→</span>
+            </button>
+            <button class="btn btn-outline" type="button" id="smShopCopyLinkBtn" hidden>Dukaan Link Copy</button>
+          </div>
+
+          <div class="sc-benefits" id="scBenefits" aria-label="Dukaan ke faide">
+            <div class="sc-ben-item">
+              <span class="sc-ben-ico" aria-hidden="true">✓</span>
+              <strong>Order WhatsApp par aayega</strong>
+            </div>
+            <div class="sc-ben-item">
+              <span class="sc-ben-ico" aria-hidden="true">✎</span>
+              <strong>Rate khud badlo</strong>
+            </div>
+            <div class="sc-ben-item">
+              <span class="sc-ben-ico" aria-hidden="true">★</span>
+              <strong>Deal lagao</strong>
+            </div>
+          </div>
+
+          <div class="sc-ref-row" id="smShopRefWrap">
+            <label for="smShopReferral">Kisi ne bheja hai to uska code likho</label>
+            <input id="smShopReferral" maxlength="20" placeholder="Code likho">
           </div>
         </form>
       </section>
@@ -754,7 +823,7 @@
   </div>
 </dialog>
 
-<footer class="site-footer">
+<footer class="site-footer sc-footer">
   <div class="footer-main section-shell">
     <div class="footer-about"><a class="brand footer-brand" href="shops.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" referrerpolicy="no-referrer" alt="" width="38" height="38"></span><span>Wapas Mila Shops</span></a><p>Independent local bazaar portal — zero commission, direct WhatsApp &amp; COD orders.</p></div>
     <div class="footer-col"><h4>Shops Portal</h4><a href="shops.html">Browse Local Shops</a><a href="shop-manager.html">My Shop &amp; Products</a></div>
@@ -764,8 +833,8 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Shops</span><span>Standalone Local Bazaar Portal</span></div>
 </footer>
 
-<script src="site.js?v=16" defer></script>
-<script type="module" src="shop-manager.js?v=8"></script>
+<script src="site.js?v=20" defer></script>
+<script type="module" src="shop-manager.js?v=9"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

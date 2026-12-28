@@ -1,6 +1,14 @@
 import { auth } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { processProductPhoto, detectProductDetails } from "./ai-photo.js";
+import {
+  getPaymentProviderMeta,
+  addPaymentAccount,
+  removePaymentAccount,
+  hydratePaymentAccountsFromShop,
+  serializePaymentAccountsToLegacyFields,
+  validateQuickCreateFields
+} from "./shop-form-logic.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null;
@@ -21,6 +29,10 @@ let shopRemoveCover = false;
 
 let prodImgDataUrl = "";
 let prodRemoveImg = false;
+
+// 1-minute shop form multi-account payment state
+let shopPayAccounts = [];
+let activePayProvider = "EASYPAISA";
 
 // Meri Dukaan fast AI photo state
 const aiPhotoState = {
@@ -398,44 +410,165 @@ function bindLogoStudioEvents() {
   }
 }
 
-// ---------- Optional Payment Account Chips ----------
-function syncPaymentChipDots() {
-  const filled = {
-    easypaisa: Boolean($("#smShopEasypaisaNum")?.value.trim()),
-    jazzcash: Boolean($("#smShopJazzcashNum")?.value.trim()),
-    bank: Boolean($("#smShopBankNumber")?.value.trim() || $("#smShopBankName")?.value.trim())
-  };
-  document.querySelectorAll("[data-pay-toggle]").forEach(btn => {
-    const key = btn.getAttribute("data-pay-toggle");
-    btn.classList.toggle("is-filled", Boolean(filled[key]));
-  });
+// ---------- Multi-Account Payment Number UI ----------
+function setPayErr(msg = "") {
+  const el = $("#scPayErr");
+  if (!el) return;
+  if (!msg) { el.hidden = true; el.textContent = ""; return; }
+  el.hidden = false;
+  el.textContent = msg;
 }
 
-function setPaymentPanelOpen(key, open) {
-  const panel = document.querySelector(`[data-pay-panel="${key}"]`);
-  const chip = document.querySelector(`[data-pay-toggle="${key}"]`);
-  if (panel) panel.hidden = !open;
-  if (chip) chip.classList.toggle("is-open", open);
+function selectPayProvider(providerId) {
+  const meta = getPaymentProviderMeta(providerId);
+  activePayProvider = meta.id;
+  document.querySelectorAll("[data-sc-prov]").forEach(btn => {
+    const active = btn.getAttribute("data-sc-prov") === meta.id;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  const bankWrap = $("#scPayBankWrap");
+  if (bankWrap) bankWrap.hidden = !meta.needsBank;
+  const numInput = $("#scPayNumber");
+  if (numInput) {
+    numInput.placeholder = meta.placeholder;
+    numInput.setAttribute("inputmode", meta.needsBank ? "text" : "tel");
+  }
+  setPayErr("");
+}
+
+function renderPaymentAccountsList() {
+  const listEl = $("#scPayList");
+  const countEl = $("#scPayCount");
+  if (countEl) {
+    countEl.hidden = shopPayAccounts.length === 0;
+    countEl.textContent = `${shopPayAccounts.length} added`;
+  }
+  if (!listEl) return;
+  if (!shopPayAccounts.length) {
+    listEl.replaceChildren();
+    return;
+  }
+  listEl.replaceChildren(...shopPayAccounts.map(acc => {
+    const meta = getPaymentProviderMeta(acc.provider);
+    const providerLabel = acc.provider === "BANK" && acc.bankName ? acc.bankName : meta.label;
+    return h("div", { class: "sc-pay-item", "data-pay-item": acc.id },
+      h("span", { class: `sc-pay-badge is-${meta.id.toLowerCase()}`, text: meta.short, "aria-hidden": "true" }),
+      h("div", { class: "sc-pay-item-info" },
+        h("strong", { text: acc.number }),
+        h("small", { text: acc.title ? `${providerLabel} · ${acc.title}` : providerLabel })
+      ),
+      h("button", {
+        type: "button",
+        class: "sc-pay-del",
+        "aria-label": `${providerLabel} ${acc.number} hatao`,
+        onclick: () => {
+          shopPayAccounts = removePaymentAccount(shopPayAccounts, acc.id);
+          renderPaymentAccountsList();
+        }
+      }, "×")
+    );
+  }));
+}
+
+function tryAddCurrentPaymentDraft({ silentIfEmpty = false } = {}) {
+  const numEl = $("#scPayNumber");
+  const titleEl = $("#scPayTitle");
+  const bankEl = $("#scPayBankName");
+  const rawNum = numEl?.value.trim() || "";
+  if (!rawNum) {
+    if (!silentIfEmpty) {
+      setPayErr(`${getPaymentProviderMeta(activePayProvider).label} number likho.`);
+      numEl?.focus();
+    }
+    return { added: false, ok: silentIfEmpty };
+  }
+  const res = addPaymentAccount(shopPayAccounts, {
+    provider: activePayProvider,
+    number: rawNum,
+    title: titleEl?.value.trim() || "",
+    bankName: bankEl?.value.trim() || ""
+  });
+  if (!res.ok) {
+    setPayErr(res.error);
+    return { added: false, ok: false };
+  }
+  shopPayAccounts = res.accounts;
+  if (numEl) numEl.value = "";
+  if (titleEl) titleEl.value = "";
+  if (bankEl) bankEl.value = "";
+  setPayErr("");
+  renderPaymentAccountsList();
+  return { added: true, ok: true };
+}
+
+function syncCategoryPills(categoryValue) {
+  const val = String(categoryValue || "Grocery & General");
+  let matched = false;
+  document.querySelectorAll("[data-sc-cat]").forEach(btn => {
+    const isHit = btn.getAttribute("data-sc-cat") === val;
+    if (isHit) matched = true;
+    btn.classList.toggle("is-active", isHit);
+    btn.setAttribute("aria-pressed", String(isHit));
+  });
+  if (!matched && !selectedShopId) {
+    const first = document.querySelector("[data-sc-cat]");
+    if (first) {
+      first.classList.add("is-active");
+      first.setAttribute("aria-pressed", "true");
+    }
+  }
+}
+
+function syncQuickCheckmarks() {
+  const v = validateQuickCreateFields({
+    name: $("#smShopName")?.value || "",
+    city: $("#smShopCity")?.value || "",
+    whatsapp: $("#smShopWhatsapp")?.value || ""
+  });
+  $("#scCheckName")?.classList.toggle("is-ok", v.nameOk);
+  $("#scCheckCity")?.classList.toggle("is-ok", v.cityOk);
+  $("#scCheckWa")?.classList.toggle("is-ok", v.waOk);
 }
 
 function bindPaymentAccountChips() {
-  document.querySelectorAll("[data-pay-toggle]").forEach(btn => {
+  document.querySelectorAll("[data-sc-prov]").forEach(btn => {
     btn.addEventListener("click", () => {
-      const key = btn.getAttribute("data-pay-toggle");
-      const panel = document.querySelector(`[data-pay-panel="${key}"]`);
-      if (!panel) return;
-      setPaymentPanelOpen(key, panel.hidden);
+      selectPayProvider(btn.getAttribute("data-sc-prov") || "EASYPAISA");
     });
   });
-  ["#smShopEasypaisaNum", "#smShopJazzcashNum", "#smShopBankNumber", "#smShopBankName"].forEach(sel => {
-    $(sel)?.addEventListener("input", syncPaymentChipDots);
+  $("#scPayAddBtn")?.addEventListener("click", () => {
+    tryAddCurrentPaymentDraft({ silentIfEmpty: false });
   });
+  $("#scPayNumber")?.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      tryAddCurrentPaymentDraft({ silentIfEmpty: false });
+    }
+  });
+  document.querySelectorAll("[data-sc-cat]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const cat = btn.getAttribute("data-sc-cat") || "Grocery & General";
+      if ($("#smShopCategory")) $("#smShopCategory").value = cat;
+      syncCategoryPills(cat);
+    });
+  });
+  $("#smShopCategory")?.addEventListener("change", e => {
+    syncCategoryPills(e.target.value);
+  });
+  ["#smShopName", "#smShopCity", "#smShopWhatsapp"].forEach(sel => {
+    $(sel)?.addEventListener("input", syncQuickCheckmarks);
+  });
+  selectPayProvider("EASYPAISA");
+  renderPaymentAccountsList();
 }
 
 // ---------- Dashboard Tab Navigation ----------
 function setDashTab(tab) {
   const hasShop = Boolean(selectedShopId);
   activeDashTab = hasShop ? tab : "settings";
+  const isCreateMode = !hasShop;
+  document.body.classList.toggle("is-shop-create", isCreateMode);
   document.body.classList.toggle("is-meri-dukaan", Boolean(hasShop && activeDashTab === "overview"));
   document.querySelectorAll("[data-sm-tab]").forEach(btn => {
     btn.classList.toggle("is-active", btn.getAttribute("data-sm-tab") === activeDashTab);
@@ -446,6 +579,13 @@ function setDashTab(tab) {
   if ($("#smRatingsSection")) $("#smRatingsSection").hidden = !(hasShop && activeDashTab === "ratings");
   if ($("#smDealsSection")) $("#smDealsSection").hidden = !(hasShop && activeDashTab === "deals");
   if ($("#smSettingsSection")) $("#smSettingsSection").hidden = !(activeDashTab === "settings" || !hasShop);
+  if ($("#scCreateHead")) $("#scCreateHead").hidden = !isCreateMode;
+  if ($("#smEditHead")) $("#smEditHead").hidden = isCreateMode;
+  if ($("#scEditOnlyFields")) $("#scEditOnlyFields").hidden = isCreateMode;
+  if ($("#scSoftTip")) $("#scSoftTip").hidden = !isCreateMode;
+  if ($("#scBenefits")) $("#scBenefits").hidden = !isCreateMode;
+  if ($("#smShopRefWrap")) $("#smShopRefWrap").hidden = !isCreateMode;
+  if ($("#smShopSelector")) $("#smShopSelector").hidden = isCreateMode || shopsCache.length <= 1;
 }
 
 function renderShopGiftBanner(shop) {
@@ -1034,47 +1174,45 @@ function fillShopForm(shop) {
   shopCoverDataUrl = "";
   shopRemoveCover = false;
   showFormMsg("");
+  setPayErr("");
   if ($("#smShopCoverInput")) $("#smShopCoverInput").value = "";
-  $("#smShopFormTitle").textContent = isNew ? "Create Your Free Online Shop" : `Edit Shop Settings: ${shop.name}`;
-  $("#smShopStatusLine").textContent = isNew
-    ? "Fill Shop Name, City, and WhatsApp Number. Logo, cover photo, and payment accounts are all optional."
-    : `Status: ${shop.status || "PENDING_ADMIN"} · Plan: ${shop.planTier || "FREE"} · ${shop.productCount || 0} products${shop.adminNote ? ` · Note: ${shop.adminNote}` : ""}`;
-  $("#smShopSaveBtn").textContent = isNew ? "Create Shop" : "Save Shop Changes";
-  $("#smDeleteShopBtn").hidden = isNew;
-  $("#smShopCopyLinkBtn").hidden = isNew;
-  $("#smShopRefWrap").hidden = !isNew;
+  if ($("#smShopFormTitle")) $("#smShopFormTitle").textContent = isNew ? "Dukaan Banao" : `Dukaan ki Setting: ${shop.name}`;
+  if ($("#smShopStatusLine")) {
+    $("#smShopStatusLine").textContent = isNew
+      ? "Sirf 4 cheezen bharo aur dukaan tayyar."
+      : `${shop.status === "APPROVED" ? "Live & Verified" : "Pending Admin"} · ${shop.planTier || "FREE"} plan · Logo, timing, delivery aur payment numbers yahan badlo.`;
+  }
+  const saveLbl = $("#smShopSaveLabel");
+  if (saveLbl) saveLbl.textContent = isNew ? "Dukaan Banao" : "Setting Save Karo";
+  else if ($("#smShopSaveBtn")) $("#smShopSaveBtn").textContent = isNew ? "Dukaan Banao" : "Setting Save Karo";
+  if ($("#smDeleteShopBtn")) $("#smDeleteShopBtn").hidden = isNew;
+  if ($("#smShopCopyLinkBtn")) $("#smShopCopyLinkBtn").hidden = isNew;
+  if ($("#smShopRefWrap")) $("#smShopRefWrap").hidden = !isNew;
 
   let pendingShopName = "";
   if (isNew) {
     try { pendingShopName = localStorage.getItem("wm_pending_shop_name") || ""; } catch { /* ignore */ }
   }
-  $("#smShopName").value = shop?.name || pendingShopName || "";
-  $("#smShopCategory").value = shop?.category || "Mobile & Electronics";
-  $("#smShopCity").value = shop?.city || "";
-  $("#smShopArea").value = shop?.area || "";
-  $("#smShopWhatsapp").value = shop?.whatsapp || "";
-  $("#smShopTiming").value = shop?.timing || "9:00 AM – 9:00 PM";
-  $("#smShopDesc").value = shop?.description || "";
-  $("#smShopHandover").checked = Boolean(shop?.isHandoverPoint);
-  $("#smShopReferral").value = "";
-  $("#smShopDeliveryFee").value = shop?.deliveryFee !== undefined && shop?.deliveryFee !== null ? String(shop.deliveryFee) : "150";
-  $("#smShopFreeDeliveryMin").value = shop?.freeDeliveryMin !== undefined && shop?.freeDeliveryMin !== null ? String(shop.freeDeliveryMin) : "3000";
-  $("#smShopEasypaisaNum").value = shop?.easypaisaNumber || "";
-  $("#smShopEasypaisaTitle").value = shop?.easypaisaTitle || "";
-  $("#smShopJazzcashNum").value = shop?.jazzcashNumber || "";
-  $("#smShopJazzcashTitle").value = shop?.jazzcashTitle || "";
-  $("#smShopBankName").value = shop?.bankName || "";
-  $("#smShopBankTitle").value = shop?.bankAccountTitle || "";
-  $("#smShopBankNumber").value = shop?.bankAccountNumber || "";
+  if ($("#smShopName")) $("#smShopName").value = shop?.name || pendingShopName || "";
+  const catVal = shop?.category || "Grocery & General";
+  if ($("#smShopCategory")) $("#smShopCategory").value = catVal;
+  syncCategoryPills(catVal);
+  if ($("#smShopCity")) $("#smShopCity").value = shop?.city || "";
+  if ($("#smShopArea")) $("#smShopArea").value = shop?.area || "";
+  if ($("#smShopWhatsapp")) $("#smShopWhatsapp").value = shop?.whatsapp || "";
+  if ($("#smShopTiming")) $("#smShopTiming").value = shop?.timing || "9:00 AM – 9:00 PM";
+  if ($("#smShopDesc")) $("#smShopDesc").value = shop?.description || "";
+  if ($("#smShopReferral")) $("#smShopReferral").value = "";
+  if ($("#smShopDeliveryFee")) $("#smShopDeliveryFee").value = shop?.deliveryFee !== undefined && shop?.deliveryFee !== null ? String(shop.deliveryFee) : "150";
+  if ($("#smShopFreeDeliveryMin")) $("#smShopFreeDeliveryMin").value = shop?.freeDeliveryMin !== undefined && shop?.freeDeliveryMin !== null ? String(shop.freeDeliveryMin) : "3000";
 
-  // Auto-open only the payment accounts that have data (keep Easypaisa open on new shop)
-  const hasEp = Boolean(shop?.easypaisaNumber);
-  const hasJc = Boolean(shop?.jazzcashNumber);
-  const hasBk = Boolean(shop?.bankAccountNumber || shop?.bankName);
-  setPaymentPanelOpen("easypaisa", isNew ? true : hasEp);
-  setPaymentPanelOpen("jazzcash", hasJc);
-  setPaymentPanelOpen("bank", hasBk);
-  syncPaymentChipDots();
+  shopPayAccounts = hydratePaymentAccountsFromShop(shop || {});
+  if ($("#scPayNumber")) $("#scPayNumber").value = "";
+  if ($("#scPayTitle")) $("#scPayTitle").value = "";
+  if ($("#scPayBankName")) $("#scPayBankName").value = "";
+  selectPayProvider("EASYPAISA");
+  renderPaymentAccountsList();
+  syncQuickCheckmarks();
 
   // Logo Studio reset
   resetLogoStudio(shop?.logoUrl || "");
@@ -1619,35 +1757,39 @@ $("#smShopForm")?.addEventListener("submit", async e => {
   const name = $("#smShopName").value.trim();
   const city = $("#smShopCity").value.trim();
   const whatsapp = $("#smShopWhatsapp").value.trim();
-  if (name.length < 2) { showFormMsg("Please enter a valid Shop Name (at least 2 characters)."); $("#smShopName").focus(); return; }
-  if (city.length < 2) { showFormMsg("Please enter your City name."); $("#smShopCity").focus(); return; }
-  if (whatsapp.replace(/\D/g, "").length < 10) { showFormMsg("Please enter a valid Pakistani WhatsApp number (e.g. 03001234567)."); $("#smShopWhatsapp").focus(); return; }
+  if (name.length < 2) { showFormMsg("Dukaan ka naam likho (kam se kam 2 harf)."); $("#smShopName").focus(); return; }
+  if (city.length < 2) { showFormMsg("Shehar ka naam likho."); $("#smShopCity").focus(); return; }
+  if (whatsapp.replace(/\D/g, "").length < 10) { showFormMsg("Sahi WhatsApp number likho (e.g. 0300 1234567)."); $("#smShopWhatsapp").focus(); return; }
+
+  // If the user typed a payment number without tapping "+ Add", include it automatically
+  if ($("#scPayNumber")?.value.trim()) {
+    const draftRes = tryAddCurrentPaymentDraft({ silentIfEmpty: true });
+    if (!draftRes.ok) { $("#scPayNumber")?.focus(); return; }
+  }
 
   const btn = $("#smShopSaveBtn");
-  const origLabel = btn.textContent;
+  const saveLbl = $("#smShopSaveLabel");
+  const origLabel = saveLbl ? saveLbl.textContent : btn.textContent;
   btn.disabled = true;
-  btn.textContent = selectedShopId ? "Saving..." : "Creating Shop...";
+  if (saveLbl) saveLbl.textContent = selectedShopId ? "Save ho raha hai..." : "Dukaan ban rahi hai...";
+  else btn.textContent = selectedShopId ? "Save ho raha hai..." : "Dukaan ban rahi hai...";
 
+  const activeExisting = selectedShopId ? shopsCache.find(s => s.id === selectedShopId) : null;
   const exportedLogo = exportLogoDataUrl();
+  const payPayload = serializePaymentAccountsToLegacyFields(shopPayAccounts);
   const payload = {
     name,
-    category: $("#smShopCategory").value,
+    category: $("#smShopCategory")?.value || "Grocery & General",
     city,
-    area: $("#smShopArea").value.trim(),
+    area: $("#smShopArea")?.value.trim() || "",
     whatsapp,
-    timing: $("#smShopTiming").value.trim(),
-    description: $("#smShopDesc").value.trim(),
-    isHandoverPoint: $("#smShopHandover").checked,
-    referralCode: $("#smShopReferral").value.trim(),
-    deliveryFee: $("#smShopDeliveryFee").value === "" ? 150 : Math.max(0, Math.round(Number($("#smShopDeliveryFee").value) || 0)),
-    freeDeliveryMin: $("#smShopFreeDeliveryMin").value === "" ? 3000 : Math.max(0, Math.round(Number($("#smShopFreeDeliveryMin").value) || 0)),
-    easypaisaNumber: $("#smShopEasypaisaNum").value.trim(),
-    easypaisaTitle: $("#smShopEasypaisaTitle").value.trim(),
-    jazzcashNumber: $("#smShopJazzcashNum").value.trim(),
-    jazzcashTitle: $("#smShopJazzcashTitle").value.trim(),
-    bankName: $("#smShopBankName").value.trim(),
-    bankAccountTitle: $("#smShopBankTitle").value.trim(),
-    bankAccountNumber: $("#smShopBankNumber").value.trim(),
+    timing: $("#smShopTiming")?.value.trim() || "9:00 AM – 9:00 PM",
+    description: $("#smShopDesc")?.value.trim() || "",
+    isHandoverPoint: Boolean(activeExisting?.isHandoverPoint),
+    referralCode: $("#smShopReferral")?.value.trim() || "",
+    deliveryFee: $("#smShopDeliveryFee")?.value === "" || !$("#smShopDeliveryFee") ? 150 : Math.max(0, Math.round(Number($("#smShopDeliveryFee").value) || 0)),
+    freeDeliveryMin: $("#smShopFreeDeliveryMin")?.value === "" || !$("#smShopFreeDeliveryMin") ? 3000 : Math.max(0, Math.round(Number($("#smShopFreeDeliveryMin").value) || 0)),
+    ...payPayload,
     ...(shopCoverDataUrl ? { coverImageDataUrl: shopCoverDataUrl } : {}),
     ...(shopRemoveCover ? { removeCover: true } : {}),
     ...(exportedLogo ? { logoImageDataUrl: exportedLogo } : {}),
@@ -1660,8 +1802,8 @@ $("#smShopForm")?.addEventListener("submit", async e => {
       if (idx >= 0) shopsCache[idx] = data.shop;
       fillShopForm(data.shop);
       renderShopTabs();
-      showFormMsg("Shop settings & logo saved successfully!", "success");
-      showMsg("Shop details updated!", "success", true);
+      showFormMsg("Dukaan ki setting save ho gayi ✓", "success");
+      showMsg("Dukaan ki details update ho gayin!", "success", true);
     } else {
       const data = await apiAuth("/api/shops", "POST", payload);
       try { localStorage.removeItem("wm_pending_shop_name"); } catch { /* ignore */ }
@@ -1676,15 +1818,23 @@ $("#smShopForm")?.addEventListener("submit", async e => {
       renderOrders();
       renderAnalyticsDashboard();
       setDashTab("overview");
-      showMsg("Shop created! Your dashboard is ready — click \"+ Add Product\" to list your first item.", "success", true);
+      showMsg("Mubarak ho! Dukaan ban gayi — ab Photo Kheecho dabao aur pehla product lagao.", "success");
+      const aiCard = $("#mdAiCard");
+      if (aiCard) {
+        aiCard.scrollIntoView({ behavior: "smooth", block: "start" });
+        aiCard.classList.add("is-pulse-focus");
+        setTimeout(() => aiCard.classList.remove("is-pulse-focus"), 2200);
+      }
+      setTimeout(() => $("#mdOpenCameraBtn")?.focus({ preventScroll: true }), 260);
       await Promise.all([loadAnalytics(data.shop.id), loadMyDeals()]);
     }
   } catch (err) {
-    showFormMsg(err.message || "Could not save shop. Please check your details and try again.", "error");
-    showMsg(err.message || "Could not save shop.", "error");
+    showFormMsg(err.message || "Dukaan save nahi ho saki. Dobara try karein.", "error");
+    showMsg(err.message || "Dukaan save nahi ho saki.", "error");
   } finally {
     btn.disabled = false;
-    btn.textContent = origLabel;
+    if (saveLbl) saveLbl.textContent = origLabel;
+    else btn.textContent = origLabel;
   }
 });
 
@@ -2114,5 +2264,6 @@ onAuthStateChanged(auth, user => {
     loadMyShops().finally(() => captureShopReferralCode());
   } else {
     document.body.classList.remove("is-meri-dukaan");
+    document.body.classList.add("is-shop-create");
   }
 });

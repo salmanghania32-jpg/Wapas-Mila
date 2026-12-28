@@ -410,7 +410,7 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   const isHeroWall = path === "heroes.html";
   const isProfile = path === "profile.html";
 
-  nav.innerHTML = (isBazaar || isHeroWall)
+  nav.innerHTML = (isBazaar || isHeroWall || isMyShop)
     ? `<a class="wm-bnav-item" href="index.html">` +
         '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>' +
         "<span>Home</span>" +
