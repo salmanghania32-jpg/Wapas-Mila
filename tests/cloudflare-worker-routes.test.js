@@ -95,6 +95,9 @@ class MemoryAdapter {
         itemSnapshot: { title: "Blue wallet found", postType: "FOUND", cityName: "Lahore", photoCount: 1 }
       });
     }
+    if (path.startsWith("heroes/")) {
+      return document(path, { uid: path.split("/").pop(), displayName: "Ahmed", verifiedReturns: 2, monthlyStars: 2 });
+    }
     if (path.startsWith("profile_cards/")) return document(path, { displayName: "Sample Member", photoPath: "profile-photos/x/avatar.jpg" });
     if (path.startsWith("profile_photos/")) {
       return document(path, { uid: path.split("/").pop(), contentType: "image/jpeg", dataBase64: SAMPLE_JPEG_BASE64 });
@@ -569,7 +572,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 151);
+  assert.equal(apiRouteInventory.length, 153);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",

@@ -2,6 +2,13 @@ import {
   FirestoreFieldValue,
   FirestoreTimestamp
 } from "./firebase-rest.js";
+import {
+  currentMonthKey,
+  sanitizeFirstName,
+  sanitizeCity,
+  escapeCnicAndPhone,
+  normalizeHeroRecord
+} from "../public/hero-wall-logic.js";
 
 const SHOPS_COLLECTION = "shops";
 const SHOP_PRODUCTS_COLLECTION = "shop_products";
@@ -3746,6 +3753,107 @@ export function registerMarketplaceRoutes(helpers) {
     } catch (e) {
       cleanError(e, "Admin payment action");
       return apiError("Could not update payment request.");
+    }
+  });
+
+  // ---------- Public Hero Wall (privacy-first: first name + city only) ----------
+  register("GET", "/api/public/hero-wall", "public", async ({ db }) => {
+    const monthKey = currentMonthKey();
+    try {
+      const [heroDocs, returnDocs, thanksDocs] = await Promise.all([
+        db.queryCollection("heroes", { limit: 100 }).catch(() => []),
+        db.queryCollection("returns", { filters: [fieldFilter("status", "VERIFIED")], limit: 200 }).catch(() => []),
+        db.queryCollection("hero_thanks", { limit: 200 }).catch(() => [])
+      ]);
+      const thanksByUid = new Map();
+      for (const d of thanksDocs || []) {
+        thanksByUid.set(uidFromDocument(d), Math.max(0, Math.floor(Number(d.fields?.count) || 0)));
+      }
+      const latestReturnByFinder = new Map();
+      const monthlyCountByFinder = new Map();
+      const totalVerifiedByFinder = new Map();
+      let monthlyTotalReturned = 0;
+      let allTimeTotalReturned = 0;
+      for (const d of returnDocs || []) {
+        const r = d.fields || {};
+        if (r.status !== "VERIFIED") continue;
+        allTimeTotalReturned++;
+        const verifiedAtMs = toMillis(r.verifiedAt) || toMillis(r.updatedAt) || 0;
+        const inMonth = verifiedAtMs > 0 && currentMonthKey(verifiedAtMs) === monthKey;
+        if (inMonth) monthlyTotalReturned++;
+        const fid = String(r.finderId || "").trim();
+        if (!fid) continue;
+        totalVerifiedByFinder.set(fid, (totalVerifiedByFinder.get(fid) || 0) + 1);
+        if (inMonth) monthlyCountByFinder.set(fid, (monthlyCountByFinder.get(fid) || 0) + 1);
+        const prev = latestReturnByFinder.get(fid);
+        if (!prev || verifiedAtMs > prev.verifiedAtMs) {
+          const snap = r.itemSnapshot || {};
+          latestReturnByFinder.set(fid, {
+            title: escapeCnicAndPhone(snap.title || "", ""),
+            category: escapeCnicAndPhone(snap.category || "", ""),
+            city: sanitizeCity(snap.cityName || ""),
+            verifiedAtMs
+          });
+        }
+      }
+      const heroes = (heroDocs || [])
+        .map(d => {
+          const h = d.fields || {};
+          if (h.status === "PENDING" || h.status === "REJECTED") return null;
+          const uid = String(h.uid || uidFromDocument(d) || "").trim();
+          const lr = latestReturnByFinder.get(uid);
+          const verifiedReturns = Math.max(Number(h.verifiedReturns) || 0, totalVerifiedByFinder.get(uid) || 0);
+          if (verifiedReturns <= 0) return null;
+          const monthlyReturns = Math.max(
+            monthlyCountByFinder.get(uid) || 0,
+            h.month === monthKey ? (Number(h.monthlyStars) || 0) : 0
+          );
+          return normalizeHeroRecord({
+            uid,
+            firstName: sanitizeFirstName(h.firstName || h.displayName || "Hero"),
+            city: sanitizeCity(lr?.city || h.city || "Shorkot"),
+            photoUrl: uid ? `/api/profile-photos/${encodeURIComponent(uid)}` : "",
+            verifiedReturns,
+            monthlyReturns,
+            monthlyStars: Number(h.monthlyStars) || monthlyReturns,
+            reputationScore: Number(h.reputationScore) || 100,
+            thanksCount: thanksByUid.get(uid) || 0,
+            lastItemTitle: lr?.title || "",
+            lastItemCategory: lr?.category || "",
+            lastReturnedAt: lr?.verifiedAtMs || toMillis(h.updatedAt) || 0,
+            verified: true
+          }, monthKey);
+        })
+        .filter(Boolean);
+      return json({ ok: true, heroes, monthlyTotalReturned, allTimeTotalReturned, monthKey }, 200, {
+        "Cache-Control": "public, max-age=30"
+      });
+    } catch (e) {
+      cleanError(e, "Public hero-wall");
+      return json({ ok: true, heroes: [], monthlyTotalReturned: 0, allTimeTotalReturned: 0, monthKey });
+    }
+  });
+
+  register("POST", "/api/public/hero-wall/:heroId/thank", "public", async ({ request, params, db, env }) => {
+    const lim = await rateLimit(request, db, env, 30, 60 * 1000, "hero-thank");
+    if (lim) return lim;
+    const heroId = String(params.heroId || "").trim();
+    if (!POST_ID.test(heroId)) return apiError("Hero ID sahi nahi hai.", 400);
+    try {
+      const hero = await readDocument(db, `heroes/${heroId}`);
+      if (!hero || (Number(hero.verifiedReturns) || 0) <= 0) {
+        return apiError("Hero nahi mila.", 404);
+      }
+      const existing = await readDocument(db, `hero_thanks/${heroId}`);
+      const nextCount = Math.max(0, Math.floor(Number(existing?.count) || 0)) + 1;
+      await db.setDocument(`hero_thanks/${heroId}`, {
+        count: nextCount,
+        updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+      });
+      return json({ ok: true, heroId, thanksCount: nextCount });
+    } catch (e) {
+      cleanError(e, "Hero thank");
+      return apiError("Shukriya save nahi ho saka.");
     }
   });
 }
