@@ -2,7 +2,18 @@ export const QUICK_SHOP_CATEGORIES = [
   { id: "kiryana", label: "Kiryana", value: "Grocery & General" },
   { id: "mobile", label: "Mobile", value: "Mobile & Electronics" },
   { id: "kapray", label: "Kapray", value: "Clothing & Fashion" },
-  { id: "khana", label: "Khana", value: "Food & Bakery" }
+  { id: "khana", label: "Khana", value: "Food & Bakery" },
+  { id: "other", label: "Other", value: "Other" }
+];
+
+export const OTHER_SHOP_CATEGORY_SUGGESTIONS = [
+  "Pharmacy & Health",
+  "Beauty & Salon",
+  "Home & Hardware",
+  "Bikes & Auto",
+  "Books & Stationery",
+  "Agriculture & Livestock",
+  "Services & Repair"
 ];
 
 export const PAYMENT_PROVIDERS = [
@@ -22,6 +33,22 @@ export function getQuickCategoryValue(rawCategory) {
   if (byValue) return byValue.value;
   const byId = QUICK_SHOP_CATEGORIES.find(c => c.id === s.toLowerCase() || c.label.toLowerCase() === s.toLowerCase());
   return byId ? byId.value : s || "Grocery & General";
+}
+
+export function isOtherQuickCategory(rawCategory) {
+  const s = String(rawCategory || "").trim();
+  if (!s) return false;
+  if (s.toLowerCase() === "other") return true;
+  const primaryFour = QUICK_SHOP_CATEGORIES.slice(0, 4);
+  return !primaryFour.some(c => c.value === s || c.id === s.toLowerCase() || c.label.toLowerCase() === s.toLowerCase());
+}
+
+export function getCategoryDisplayLabel(category, customCategory = "") {
+  const custom = String(customCategory || "").trim();
+  const cat = String(category || "").trim();
+  if (cat === "Other" && custom) return custom;
+  const hit = QUICK_SHOP_CATEGORIES.find(c => c.value === cat);
+  return hit ? hit.label : (cat || "Kiryana");
 }
 
 export function getPaymentProviderMeta(providerId) {

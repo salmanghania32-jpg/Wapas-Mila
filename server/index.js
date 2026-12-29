@@ -8,13 +8,14 @@ import express from "express";
 import cors from "cors";
 import nodemailer from "nodemailer";
 import { GoogleGenAI, Type } from "@google/genai";
-import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import path from "path";
 import { fileURLToPath } from "url";
 import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp, FIREBASE_PROJECT_ID } from "./firebaseAdmin.js";
 import { verifyCode } from "./codeHash.js";
 import { currentMonthKey, sanitizeFirstName, sanitizeCity, escapeCnicAndPhone, normalizeHeroRecord } from "../public/hero-wall-logic.js";
+import { isValidOtpCode, shouldHoldPayoutOnWalletChange, evaluateReferralFraud } from "../public/partner-security-logic.js";
 import {
   cityId,
   PROVINCES,
@@ -5697,6 +5698,64 @@ const SHOP_MEDIA_COLLECTION = "shop_media";
 const PARTNERS_COLLECTION = "partners";
 const RESELLERS_COLLECTION = "resellers";
 const COMMISSIONS_COLLECTION = "referral_commissions";
+const PARTNER_OTPS_COLLECTION = "partner_phone_otps";
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+function sha256Hex(value) {
+  return createHash("sha256").update(String(value || "")).digest("hex");
+}
+
+function safeEqualHex(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  if (!sa || sa.length !== sb.length) return false;
+  try {
+    return timingSafeEqual(Buffer.from(sa, "utf8"), Buffer.from(sb, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+async function notifyAdminSecurityAlert({ type, title, message }) {
+  try {
+    const ownerSnap = await adminDb.doc("website_settings/owner").get();
+    const ownerUid = ownerSnap.exists ? String(ownerSnap.data()?.uid || "") : "";
+    if (!ownerUid) return;
+    await adminDb.collection("notifications").add({
+      uid: ownerUid,
+      type: String(type || "ADMIN_SECURITY_ALERT"),
+      title: String(title || "Security Alert").slice(0, 120),
+      message: String(message || "").slice(0, 400),
+      read: false,
+      createdAt: Timestamp.now()
+    });
+  } catch { /* non-fatal */ }
+}
+
+async function isPayoutWalletTaken(uid, payoutNumber) {
+  if (!payoutNumber) return false;
+  const [rSnap, pSnap] = await Promise.all([
+    adminDb.collection(RESELLERS_COLLECTION).where("payoutNumber", "==", payoutNumber).limit(5).get(),
+    adminDb.collection(PARTNERS_COLLECTION).where("payoutNumber", "==", payoutNumber).limit(5).get()
+  ]);
+  const rDup = rSnap.docs.some(d => d.id !== uid);
+  const pDup = pSnap.docs.some(d => (d.data()?.uid || d.id) !== uid);
+  return rDup || pDup;
+}
+
+async function verifyPartnerOtpToken(uid, phone, token) {
+  if (!uid || !phone || !token) return { ok: false };
+  const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
+  const snap = await adminDb.doc(`${PARTNER_OTPS_COLLECTION}/${docId}`).get();
+  if (!snap.exists) return { ok: false };
+  const d = snap.data() || {};
+  if (!d.verified || !d.verifyTokenHash) return { ok: false };
+  if (d.expiresAt && toMs(d.expiresAt) < Date.now() - OTP_TTL_MS) return { ok: false };
+  if (!safeEqualHex(d.verifyTokenHash, sha256Hex(token))) return { ok: false };
+  return { ok: true, mode: String(d.mode || "PREVIEW") };
+}
 
 const SHOP_REVIEWS_COLLECTION = "shop_reviews";
 
@@ -5828,6 +5887,7 @@ function serializeShop(id, d, includePrivate = false) {
     ownerName: d.ownerName || "",
     name: d.name || "",
     category: d.category || "Other",
+    customCategory: String(d.customCategory || "").slice(0, 60),
     city: d.city || "",
     area: d.area || "",
     whatsapp: d.whatsapp || "",
@@ -6138,6 +6198,7 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
     }
     const name = cleanText(req.body?.name, 2, 80);
     const category = SHOP_CATEGORIES.has(req.body?.category) ? req.body.category : "Other";
+    const customCategory = category === "Other" ? (cleanText(req.body?.customCategory, 0, 60) || "") : "";
     const city = cleanText(req.body?.city, 2, 60);
     const area = cleanText(req.body?.area, 0, 100) || "";
     const whatsapp = normalizePkWhatsapp(req.body?.whatsapp);
@@ -6180,7 +6241,7 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
       ownerUid: uid,
       ownerName: String(req.authUser.displayName || "").slice(0, 100),
       ownerEmail: String(req.authUser.email || "").slice(0, 254),
-      name, category, city, area, whatsapp, timing, description,
+      name, category, customCategory, city, area, whatsapp, timing, description,
       coverMediaId,
       logoMediaId,
       isHandoverPoint,
@@ -6217,6 +6278,9 @@ app.put("/api/shops/:shopId", requireSignedIn, async (req, res) => {
     }
     const name = cleanText(req.body?.name, 2, 80);
     const category = SHOP_CATEGORIES.has(req.body?.category) ? req.body.category : current.category;
+    const customCategory = category === "Other"
+      ? (req.body?.customCategory !== undefined ? (cleanText(req.body.customCategory, 0, 60) || "") : String(current.customCategory || "").slice(0, 60))
+      : "";
     const city = cleanText(req.body?.city, 2, 60);
     const area = cleanText(req.body?.area, 0, 100) || "";
     const whatsapp = normalizePkWhatsapp(req.body?.whatsapp);
@@ -6261,7 +6325,7 @@ app.put("/api/shops/:shopId", requireSignedIn, async (req, res) => {
       paymentAccounts: req.body?.paymentAccounts !== undefined ? req.body.paymentAccounts : current.paymentAccounts
     });
     const patch = {
-      name, category, city, area, whatsapp, timing, description, isHandoverPoint,
+      name, category, customCategory, city, area, whatsapp, timing, description, isHandoverPoint,
       ...cfg,
       coverMediaId, logoMediaId, updatedAt: Timestamp.now()
     };
@@ -6921,6 +6985,110 @@ app.get("/api/my/partner-status", requireSignedIn, async (req, res) => {
   }
 });
 
+const partnerOtpSendLimiter = rateLimit(8, 15 * 60 * 1000, "partner-otp-send");
+app.post("/api/partners/otp/send", partnerOtpSendLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const phone = normalizePkWhatsapp(req.body?.phone);
+    if (!phone) {
+      return res.status(400).json({ error: "Sahi WhatsApp number likhein (e.g. 03001234567)." });
+    }
+    const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
+    const ref = adminDb.doc(`${PARTNER_OTPS_COLLECTION}/${docId}`);
+    const existing = await ref.get();
+    const nowMs = Date.now();
+    if (existing.exists) {
+      const lastSent = toMs(existing.data()?.lastSentAt);
+      const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (nowMs - lastSent)) / 1000);
+      if (lastSent && waitSec > 0) {
+        return res.status(429).json({ error: `${waitSec} second baad dobara code bhejein.`, retryAfterSec: waitSec });
+      }
+    }
+    const code = String(randomInt(100000, 1000000));
+    const otpHash = sha256Hex(`${uid}|${phone}|${code}`);
+    const waApiUrl = String(process.env.WHATSAPP_API_URL || "").trim();
+    const waApiToken = String(process.env.WHATSAPP_API_TOKEN || "").trim();
+    let mode = "PREVIEW";
+    if (waApiUrl && waApiToken && /^https:\/\//i.test(waApiUrl)) {
+      try {
+        const gwRes = await fetch(waApiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${waApiToken}` },
+          body: JSON.stringify({ to: phone, text: `Wapas Mila verification code: ${code}. Yeh code kisi ko na batayein.` })
+        });
+        if (gwRes.ok) mode = "WHATSAPP_GATEWAY";
+      } catch { /* fall back to preview link */ }
+    }
+    const now = Timestamp.fromMillis(nowMs);
+    const expiresAt = Timestamp.fromMillis(nowMs + OTP_TTL_MS);
+    await ref.set({
+      uid,
+      phone,
+      otpHash,
+      attempts: 0,
+      verified: false,
+      verifyTokenHash: "",
+      mode,
+      lastSentAt: now,
+      expiresAt,
+      createdAt: existing.exists ? (existing.data()?.createdAt || now) : now
+    });
+    const payload = {
+      ok: true,
+      phone,
+      mode,
+      expiresInSec: Math.round(OTP_TTL_MS / 1000)
+    };
+    if (mode === "PREVIEW") {
+      payload.previewCode = code;
+      payload.whatsappHref = `https://wa.me/${phone}?text=${encodeURIComponent(`Wapas Mila verification code: ${code}`)}`;
+    }
+    res.json(payload);
+  } catch (e) {
+    console.error("partner otp send error:", e);
+    res.status(500).json({ error: "Code bhejne me masla aaya. Dobara koshish karein." });
+  }
+});
+
+const partnerOtpVerifyLimiter = rateLimit(15, 15 * 60 * 1000, "partner-otp-verify");
+app.post("/api/partners/otp/verify", partnerOtpVerifyLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const phone = normalizePkWhatsapp(req.body?.phone);
+    const code = String(req.body?.code || "").trim();
+    if (!phone) return res.status(400).json({ error: "Sahi WhatsApp number likhein." });
+    if (!isValidOtpCode(code)) return res.status(400).json({ error: "6 hindson ka sahi code likhein." });
+    const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
+    const ref = adminDb.doc(`${PARTNER_OTPS_COLLECTION}/${docId}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(400).json({ error: "Pehle Code Bhejo dabayein." });
+    const d = snap.data() || {};
+    if (toMs(d.expiresAt) < Date.now()) {
+      return res.status(400).json({ error: "Code ka waqt khatam ho gaya. Naya code mangwayein." });
+    }
+    const attempts = Number(d.attempts) || 0;
+    if (attempts >= OTP_MAX_ATTEMPTS) {
+      return res.status(429).json({ error: "Zyada galat koshishein. Naya code mangwayein." });
+    }
+    const expectedHash = String(d.otpHash || "");
+    const actualHash = sha256Hex(`${uid}|${phone}|${code}`);
+    if (!safeEqualHex(expectedHash, actualHash)) {
+      await ref.update({ attempts: attempts + 1 }).catch(() => {});
+      return res.status(400).json({ error: `Code galat hai. Baqi koshish: ${Math.max(0, OTP_MAX_ATTEMPTS - attempts - 1)}` });
+    }
+    const verifyToken = randomBytes(24).toString("hex");
+    await ref.update({
+      verified: true,
+      verifyTokenHash: sha256Hex(verifyToken),
+      verifiedAt: Timestamp.now()
+    });
+    res.json({ ok: true, verified: true, phone, verifyToken, mode: String(d.mode || "PREVIEW") });
+  } catch (e) {
+    console.error("partner otp verify error:", e);
+    res.status(500).json({ error: "Code verify nahi ho saka." });
+  }
+});
+
 const resellerJoinLimiter = rateLimit(10, 60 * 60 * 1000, "reseller-join");
 app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req, res) => {
   try {
@@ -6937,32 +7105,41 @@ app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req
     const payoutTitle = cleanText(req.body?.payoutTitle, 2, 80) || fullName;
     const payoutNumberRaw = cleanText(req.body?.payoutNumber, 6, 60) || "";
     const payoutNumber = normalizePkWhatsapp(payoutNumberRaw);
-    const promotionChannel = cleanText(req.body?.promotionChannel, 0, 80) || "WhatsApp & Social Media";
+    const promotionChannel = cleanText(req.body?.promotionChannel, 0, 80) || "";
     const note = cleanText(req.body?.note, 0, 500) || "";
     const partnerCodeInput = normalizeReferralCode(req.body?.partnerCode || req.body?.referralCode || "");
+    const verifyToken = String(req.body?.whatsappVerifyToken || "").trim();
 
     if (!fullName || !city) {
-      return res.status(400).json({ error: "Please enter your full name and city." });
+      return res.status(400).json({ error: "Apna poora naam aur shehar likhein." });
     }
     if (!phone) {
-      return res.status(400).json({ error: "Please enter a valid Pakistani WhatsApp/phone number (e.g. 03001234567)." });
+      return res.status(400).json({ error: "Sahi WhatsApp number likhein (e.g. 03001234567)." });
     }
     if (!payoutNumber) {
-      return res.status(400).json({ error: "Please enter a valid Easypaisa or JazzCash mobile number (e.g. 03001234567)." });
+      return res.status(400).json({ error: "Sahi Easypaisa ya JazzCash number likhein (e.g. 03001234567)." });
     }
 
-    // Anti-fraud: one payout wallet per unique reseller account
-    const dupPayout = await adminDb.collection(RESELLERS_COLLECTION).where("payoutNumber", "==", payoutNumber).limit(5).get();
-    if (dupPayout.docs.some(d => d.id !== uid)) {
-      return res.status(409).json({ error: "This payout account number is already linked to another reseller account. Please use your own registered number." });
+    // Anti-fraud: one payout wallet per unique account across BOTH Resellers and Partners
+    if (await isPayoutWalletTaken(uid, payoutNumber)) {
+      return res.status(409).json({ error: "Yeh Easypaisa/JazzCash number pehle se kisi aur account par laga hua hai." });
     }
 
     const ref = adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`);
     const existing = await ref.get();
+    const curr = existing.exists ? existing.data() : null;
+    const alreadyVerifiedSamePhone = Boolean(curr && curr.whatsappVerified && curr.phone === phone);
+    let otpCheck = { ok: alreadyVerifiedSamePhone, mode: curr?.whatsappVerifiedVia || "PREVIEW" };
+    if (!alreadyVerifiedSamePhone) {
+      otpCheck = await verifyPartnerOtpToken(uid, phone, verifyToken);
+      if (!otpCheck.ok) {
+        return res.status(400).json({ error: "Pehle WhatsApp number par code bhej kar confirm karein." });
+      }
+    }
+
     const now = Timestamp.now();
     if (existing.exists) {
-      const curr = existing.data();
-      const walletChanged = curr.payoutNumber && curr.payoutNumber !== payoutNumber;
+      const walletChanged = shouldHoldPayoutOnWalletChange(curr.payoutNumber, payoutNumber);
       const currentStatus = curr.status === "ACTIVE" ? "APPROVED" : (curr.status || "PENDING_ADMIN");
       const nextStatus = currentStatus === "REJECTED" ? "PENDING_ADMIN" : (walletChanged ? "PENDING_ADMIN" : currentStatus);
       const patch = {
@@ -6975,11 +7152,22 @@ app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req
         payoutNumber,
         promotionChannel,
         note,
+        whatsappVerified: true,
+        whatsappVerifiedVia: otpCheck.mode,
+        ...(alreadyVerifiedSamePhone ? {} : { whatsappVerifiedAt: now }),
         ...((!curr.referredByPartnerCode && partnerCodeInput) ? { referredByPartnerCode: partnerCodeInput } : {}),
+        ...(walletChanged ? { payoutHold: true, payoutHoldReason: "WALLET_CHANGED", walletChangedAt: now } : {}),
         status: nextStatus,
         updatedAt: now
       };
       await ref.update(patch);
+      if (walletChanged) {
+        await notifyAdminSecurityAlert({
+          type: "ADMIN_WALLET_CHANGED",
+          title: "Reseller Wallet Badla Gaya — Check Zaroori",
+          message: `${fullName} (${curr.code || uid}) ne apna payout number badal kar ${payoutNumber} kiya hai. Payout rok diya gaya hai.`
+        });
+      }
       return res.json({ ok: true, reseller: { ...curr, ...patch, createdAt: toMs(curr.createdAt), updatedAt: toMs(now) } });
     }
     const code = await generateUniqueReferralCode(fullName);
@@ -6997,6 +7185,11 @@ app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req
       note,
       code,
       referredByPartnerCode: partnerCodeInput,
+      whatsappVerified: true,
+      whatsappVerifiedVia: otpCheck.mode,
+      whatsappVerifiedAt: now,
+      payoutHold: false,
+      payoutHoldReason: "",
       status: "PENDING_ADMIN",
       adminNote: "",
       createdAt: now,
@@ -7228,6 +7421,7 @@ app.post("/api/reseller/withdrawals", withdrawLimiter, requireSignedIn, async (r
     const r = resSnap.data();
     const status = r.status === "ACTIVE" ? "APPROVED" : r.status;
     if (status !== "APPROVED") return res.status(403).json({ error: "Only approved resellers can request withdrawals." });
+    if (r.payoutHold) return res.status(403).json({ error: "Wallet number badalne ki wajah se paisa ruka hua hai. Admin check ke baad khulega." });
 
     const amount = Math.round(Number(req.body?.amount) || 0);
     if (amount < MIN_WITHDRAWAL_PKR) {
@@ -7274,14 +7468,14 @@ const partnerApplyLimiter = rateLimit(6, 60 * 60 * 1000, "partner-apply");
 app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
-    const role = req.body?.role === "CITY_PARTNER" ? "CITY_PARTNER" : "SAFE_HANDOVER";
+    const role = req.body?.role === "SAFE_HANDOVER" ? "SAFE_HANDOVER" : "CITY_PARTNER";
     const name = cleanText(req.body?.name, 2, 80) || req.authUser.displayName;
     const shopName = cleanText(req.body?.shopName, 0, 80) || "";
     const city = cleanText(req.body?.city, 2, 60);
     const area = cleanText(req.body?.area, 0, 100) || "";
     const address = cleanText(req.body?.address, 0, 200) || "";
     const operatingHours = cleanText(req.body?.operatingHours, 0, 80) || "9:00 AM – 9:00 PM";
-    const whatsapp = normalizePkWhatsapp(req.body?.whatsapp);
+    const whatsapp = normalizePkWhatsapp(req.body?.whatsapp || req.body?.phone);
     const message = cleanText(req.body?.message, 0, 600) || "";
     const payoutMethodRaw = String(req.body?.payoutMethod || "EASYPAISA").toUpperCase();
     if (!PAYOUT_METHODS.has(payoutMethodRaw)) {
@@ -7290,31 +7484,61 @@ app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req
     const payoutTitle = cleanText(req.body?.payoutTitle, 0, 80) || name;
     const payoutNumberRaw = cleanText(req.body?.payoutNumber, 0, 60) || "";
     const payoutNumber = payoutNumberRaw ? normalizePkWhatsapp(payoutNumberRaw) : whatsapp;
+    const verifyToken = String(req.body?.whatsappVerifyToken || "").trim();
     if (!city || !whatsapp) {
-      return res.status(400).json({ error: "Please enter your city and a valid Pakistani WhatsApp number." });
+      return res.status(400).json({ error: "Apna shehar aur sahi WhatsApp number likhein." });
+    }
+    if (!payoutNumber) {
+      return res.status(400).json({ error: "Sahi Easypaisa ya JazzCash number likhein." });
+    }
+    if (await isPayoutWalletTaken(uid, payoutNumber)) {
+      return res.status(409).json({ error: "Yeh Easypaisa/JazzCash number pehle se kisi aur account par laga hua hai." });
     }
     const existing = await adminDb.collection(PARTNERS_COLLECTION).where("uid", "==", uid).limit(3).get();
-    if (!existing.empty && existing.docs[0].data().status === "PENDING_ADMIN") {
-      return res.status(409).json({ error: "You already have a pending partner application under Admin review." });
+    const currData = existing.empty ? null : existing.docs[0].data();
+    if (currData && currData.status === "PENDING_ADMIN") {
+      return res.status(409).json({ error: "Aapki Partner application pehle se Admin check ke liye bheji hui hai." });
+    }
+    const alreadyVerifiedSamePhone = Boolean(currData && currData.whatsappVerified && currData.whatsapp === whatsapp);
+    let otpCheck = { ok: alreadyVerifiedSamePhone, mode: currData?.whatsappVerifiedVia || "PREVIEW" };
+    if (!alreadyVerifiedSamePhone) {
+      otpCheck = await verifyPartnerOtpToken(uid, whatsapp, verifyToken);
+      if (!otpCheck.ok) {
+        return res.status(400).json({ error: "Pehle WhatsApp number par code bhej kar confirm karein." });
+      }
     }
     const partnerId = existing.empty ? `prt_${randomBytes(8).toString("hex")}` : existing.docs[0].id;
-    const partnerCode = (!existing.empty && existing.docs[0].data().partnerCode)
-      ? existing.docs[0].data().partnerCode
+    const partnerCode = currData?.partnerCode
+      ? currData.partnerCode
       : await generateUniquePartnerCode(shopName || name || "PT");
+    const walletChanged = Boolean(currData && shouldHoldPayoutOnWalletChange(currData.payoutNumber, payoutNumber));
     const now = Timestamp.now();
     const record = {
       uid, role, name, shopName, city, area, address, operatingHours, whatsapp, message,
       payoutMethod: payoutMethodRaw,
       payoutTitle,
-      payoutNumber: payoutNumber || whatsapp,
+      payoutNumber,
       partnerCode,
       email: String(req.authUser.email || "").slice(0, 254),
+      whatsappVerified: true,
+      whatsappVerifiedVia: otpCheck.mode,
+      whatsappVerifiedAt: alreadyVerifiedSamePhone ? (currData.whatsappVerifiedAt || now) : now,
+      payoutHold: walletChanged,
+      payoutHoldReason: walletChanged ? "WALLET_CHANGED" : "",
+      ...(walletChanged ? { walletChangedAt: now } : {}),
       status: "PENDING_ADMIN",
       adminNote: "",
-      createdAt: existing.empty ? now : existing.docs[0].data().createdAt,
+      createdAt: existing.empty ? now : currData.createdAt,
       updatedAt: now
     };
     await adminDb.doc(`${PARTNERS_COLLECTION}/${partnerId}`).set(record);
+    if (walletChanged) {
+      await notifyAdminSecurityAlert({
+        type: "ADMIN_WALLET_CHANGED",
+        title: "Partner Wallet Badla Gaya — Check Zaroori",
+        message: `${name} (${partnerCode}) ne apna payout number badal kar ${payoutNumber} kiya hai. Payout rok diya gaya hai.`
+      });
+    }
     res.status(201).json({ ok: true, partner: { id: partnerId, ...record, createdAt: toMs(record.createdAt), updatedAt: toMs(now) } });
   } catch (e) {
     console.error("partner apply error:", e);
@@ -7458,6 +7682,11 @@ app.put("/api/partner/workspace", requireSignedIn, async (req, res) => {
     }
     const payoutTitle = req.body?.payoutTitle ? (cleanText(req.body.payoutTitle, 2, 80) || curr.payoutTitle || curr.name || "") : (curr.payoutTitle || curr.name || "");
     const payoutNumber = req.body?.payoutNumber ? (normalizePkWhatsapp(req.body.payoutNumber) || curr.payoutNumber || curr.whatsapp || "") : (curr.payoutNumber || curr.whatsapp || "");
+    if (payoutNumber && await isPayoutWalletTaken(uid, payoutNumber)) {
+      return res.status(409).json({ error: "Yeh Easypaisa/JazzCash number pehle se kisi aur account par laga hua hai." });
+    }
+    const walletChanged = shouldHoldPayoutOnWalletChange(curr.payoutNumber, payoutNumber);
+    const now = Timestamp.now();
     const patch = {
       operatingHours,
       address,
@@ -7465,10 +7694,18 @@ app.put("/api/partner/workspace", requireSignedIn, async (req, res) => {
       payoutMethod: reqMethod || (PAYOUT_METHODS.has(String(curr.payoutMethod || "").toUpperCase()) ? String(curr.payoutMethod).toUpperCase() : "EASYPAISA"),
       payoutTitle,
       payoutNumber,
-      updatedAt: Timestamp.now()
+      ...(walletChanged ? { status: "PENDING_ADMIN", payoutHold: true, payoutHoldReason: "WALLET_CHANGED", walletChangedAt: now } : {}),
+      updatedAt: now
     };
     await doc.ref.update(patch);
-    res.json({ ok: true, partner: { id: doc.id, ...curr, ...patch, createdAt: toMs(curr.createdAt), updatedAt: toMs(patch.updatedAt) } });
+    if (walletChanged) {
+      await notifyAdminSecurityAlert({
+        type: "ADMIN_WALLET_CHANGED",
+        title: "Partner Wallet Badla Gaya — Check Zaroori",
+        message: `${curr.name || uid} ne payout number badal kar ${payoutNumber} kiya hai. Payout rok diya gaya hai.`
+      });
+    }
+    res.json({ ok: true, walletChanged, partner: { id: doc.id, ...curr, ...patch, createdAt: toMs(curr.createdAt), updatedAt: toMs(now) } });
   } catch (e) {
     console.error("update partner workspace error:", e);
     res.status(500).json({ error: "Could not update partner profile." });
@@ -7482,6 +7719,7 @@ app.post("/api/partner/withdrawals", withdrawLimiter, requireSignedIn, async (re
     if (snap.empty) return res.status(403).json({ error: "Partner account not found." });
     const p = snap.docs[0].data() || {};
     if (p.status !== "APPROVED") return res.status(403).json({ error: "Only approved partners can request withdrawals." });
+    if (p.payoutHold) return res.status(403).json({ error: "Wallet number badalne ki wajah se paisa ruka hua hai. Admin check ke baad khulega." });
     const amount = Math.round(Number(req.body?.amount) || 0);
     if (amount < MIN_WITHDRAWAL_PKR) {
       return res.status(400).json({ error: `Kam se kam withdrawal Rs. ${MIN_WITHDRAWAL_PKR.toLocaleString()} hai.` });
@@ -7689,7 +7927,13 @@ app.post("/api/admin/resellers/:uid/:action", requireAdmin, async (req, res) => 
     if (status === "APPROVED" && !nextCode) {
       nextCode = await generateUniqueReferralCode(data.displayName || "WM");
     }
-    await ref.update({ status, adminNote, ...(nextCode ? { code: nextCode } : {}), updatedAt: Timestamp.now() });
+    await ref.update({
+      status,
+      adminNote,
+      ...(status === "APPROVED" ? { payoutHold: false, payoutHoldReason: "" } : {}),
+      ...(nextCode ? { code: nextCode } : {}),
+      updatedAt: Timestamp.now()
+    });
     await adminDb.collection("notifications").add({
       uid,
       type: "RESELLER_STATUS",
@@ -7775,7 +8019,13 @@ app.post("/api/admin/partners/:id/:action", requireAdmin, async (req, res) => {
     if (action === "approve" && !partnerCode) {
       partnerCode = await generateUniquePartnerCode(data.shopName || data.name || "PT");
     }
-    await ref.update({ status, adminNote, ...(partnerCode ? { partnerCode } : {}), updatedAt: Timestamp.now() });
+    await ref.update({
+      status,
+      adminNote,
+      ...(status === "APPROVED" ? { payoutHold: false, payoutHoldReason: "" } : {}),
+      ...(partnerCode ? { partnerCode } : {}),
+      updatedAt: Timestamp.now()
+    });
     if (data.uid) {
       await adminDb.collection("notifications").add({
         uid: data.uid,
@@ -8374,7 +8624,38 @@ app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) =>
           const rDoc = rSnap.docs[0];
           const r = rDoc.data();
           const rStatus = r.status === "ACTIVE" ? "APPROVED" : r.status;
-          if (rStatus === "APPROVED" && rDoc.id !== uid && rDoc.id !== shop.ownerUid) {
+          let partnerDoc = null;
+          if (r.referredByPartnerCode) {
+            const pSnap = await adminDb.collection(PARTNERS_COLLECTION).where("partnerCode", "==", r.referredByPartnerCode).limit(1).get().catch(() => null);
+            if (pSnap && !pSnap.empty) partnerDoc = pSnap.docs[0].data() || null;
+          }
+          const samePhoneSnap = buyerPhone
+            ? await adminDb.collection(SHOP_ORDERS_COLLECTION).where("buyerPhone", "==", buyerPhone).limit(10).get().catch(() => null)
+            : null;
+          const priorSamePhoneOrderCount = samePhoneSnap
+            ? samePhoneSnap.docs.filter(d => d.id !== orderId).length
+            : 0;
+          const fraud = evaluateReferralFraud({
+            buyerUid: uid,
+            buyerPhone,
+            shopOwnerUid: shop.ownerUid || "",
+            shopWhatsapp: shop.whatsapp || "",
+            resellerUid: rDoc.id,
+            resellerPhone: r.phone || "",
+            resellerPayoutNumber: r.payoutNumber || "",
+            partnerUid: partnerDoc?.uid || "",
+            partnerWhatsapp: partnerDoc?.whatsapp || "",
+            partnerPayoutNumber: partnerDoc?.payoutNumber || "",
+            priorSamePhoneOrderCount
+          });
+          if (fraud.flagRepeatPhone) {
+            await notifyAdminSecurityAlert({
+              type: "ADMIN_REPEAT_ORDER_ALERT",
+              title: "Ek Number Se Zyada Orders",
+              message: `Phone ${buyerPhone} se ${fraud.samePhoneOrderCount} orders aa chuke hain (Order ${orderCode}, Code ${referralCode}). Check kar lein.`
+            });
+          }
+          if (rStatus === "APPROVED" && !fraud.blockResellerCommission) {
             const perUnitBonus = Math.max(0, Math.round(Number(prod.resellerBonus) || 0));
             const commissionAmt = perUnitBonus > 0
               ? Math.min(perUnitBonus * quantity, Math.round(subtotal * 0.5))
@@ -8396,6 +8677,7 @@ app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) =>
                 amount: commissionAmt,
                 description: `Order ${orderCode}: ${record.productTitle} × ${quantity}`,
                 status: "PENDING",
+                ...(fraud.flagRepeatPhone ? { fraudFlag: "REPEAT_BUYER_PHONE", samePhoneOrderCount: fraud.samePhoneOrderCount } : {}),
                 createdAt: now
               });
               // Update reseller link stats if saved
@@ -8417,8 +8699,8 @@ app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) =>
                 read: false,
                 createdAt: now
               }).catch(() => {});
-              // Partner earns 10% of reseller's order commission
-              if (r.referredByPartnerCode) {
+              // Partner earns 10% of reseller's order commission (blocked on self-order/phone match)
+              if (r.referredByPartnerCode && !fraud.blockPartnerCommission) {
                 const partnerShare = Math.round(commissionAmt * (PARTNER_TEAM_COMMISSION_PCT / 100));
                 if (partnerShare > 0) {
                   await creditPartnerCommission({

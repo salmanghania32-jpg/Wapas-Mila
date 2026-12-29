@@ -1,5 +1,6 @@
 import { auth } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { normalizePkPhone, isValidOtpCode, validateSimplePartnerForm } from "./partner-security-logic.js";
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -279,17 +280,180 @@ function orderBadgeInfo(status) {
 }
 
 // ---------- RESELLER DASHBOARD ----------
+function syncWalletToggle(inputId, value) {
+  const input = document.getElementById(inputId);
+  const nextVal = String(value || "EASYPAISA").toUpperCase() === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
+  if (input) input.value = nextVal;
+  $$(`[data-wallet-target="${inputId}"]`).forEach(btn => {
+    const active = btn.dataset.walletValue === nextVal;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+$$("[data-wallet-target]").forEach(btn => {
+  btn.addEventListener("click", () => syncWalletToggle(btn.dataset.walletTarget, btn.dataset.walletValue));
+});
+
+function createOtpController(prefix, phoneSel, sendBtnSel, wrapSel, codeSel, verifyBtnSel, badgeSel, previewSel, previewCodeSel, waLinkSel, hintSel, errSel) {
+  const state = { phone: "", verified: false, verifyToken: "", cooldownTimer: null, cooldownLeft: 0 };
+
+  const setErr = msg => {
+    const el = $(errSel);
+    if (!el) return;
+    el.hidden = !msg;
+    el.textContent = msg || "";
+  };
+
+  const reset = () => {
+    state.phone = "";
+    state.verified = false;
+    state.verifyToken = "";
+    if ($(wrapSel)) $(wrapSel).hidden = true;
+    if ($(badgeSel)) $(badgeSel).hidden = true;
+    if ($(previewSel)) $(previewSel).hidden = true;
+    if ($(codeSel)) $(codeSel).value = "";
+    setErr("");
+  };
+
+  const markVerified = (phone, token = "") => {
+    state.phone = normalizePkPhone(phone);
+    state.verified = true;
+    state.verifyToken = token;
+    if ($(wrapSel)) $(wrapSel).hidden = true;
+    if ($(badgeSel)) $(badgeSel).hidden = false;
+    if ($(sendBtnSel)) $(sendBtnSel).textContent = "Confirm ✓";
+    setErr("");
+  };
+
+  const startCooldown = sec => {
+    const btn = $(sendBtnSel);
+    if (!btn) return;
+    if (state.cooldownTimer) clearInterval(state.cooldownTimer);
+    state.cooldownLeft = Math.max(0, sec);
+    const tick = () => {
+      if (state.verified) { clearInterval(state.cooldownTimer); btn.disabled = false; return; }
+      if (state.cooldownLeft <= 0) {
+        clearInterval(state.cooldownTimer);
+        btn.disabled = false;
+        btn.textContent = "Dobara Bhejo";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = `${state.cooldownLeft}s`;
+      state.cooldownLeft -= 1;
+    };
+    tick();
+    state.cooldownTimer = setInterval(tick, 1000);
+  };
+
+  $(phoneSel)?.addEventListener("input", () => {
+    const typed = normalizePkPhone($(phoneSel)?.value);
+    if (state.verified && typed !== state.phone) {
+      reset();
+      if ($(sendBtnSel)) { $(sendBtnSel).disabled = false; $(sendBtnSel).textContent = "Code Bhejo"; }
+    }
+  });
+
+  $(sendBtnSel)?.addEventListener("click", async () => {
+    if (!currentUser) {
+      location.href = `login.html?next=partners.html${prefix === "part" ? "#partner" : ""}`;
+      return;
+    }
+    setErr("");
+    const phone = normalizePkPhone($(phoneSel)?.value);
+    if (!phone) {
+      setErr("Pehle sahi WhatsApp number likhein (e.g. 03001234567).");
+      if ($(wrapSel)) $(wrapSel).hidden = false;
+      $(phoneSel)?.focus();
+      return;
+    }
+    const btn = $(sendBtnSel);
+    btn.disabled = true;
+    btn.textContent = "...";
+    try {
+      const data = await apiAuth("/api/partners/otp/send", "POST", { phone });
+      state.phone = phone;
+      state.verified = false;
+      state.verifyToken = "";
+      if ($(badgeSel)) $(badgeSel).hidden = true;
+      if ($(wrapSel)) $(wrapSel).hidden = false;
+      if ($(codeSel)) { $(codeSel).value = ""; $(codeSel).focus(); }
+      if (data.mode === "PREVIEW" && data.previewCode) {
+        if ($(hintSel)) $(hintSel).textContent = "Neeche diya 6 hindson ka code likh kar Confirm dabayein.";
+        if ($(previewSel)) $(previewSel).hidden = false;
+        if ($(previewCodeSel)) $(previewCodeSel).textContent = data.previewCode;
+        if ($(waLinkSel) && data.whatsappHref) $(waLinkSel).href = data.whatsappHref;
+      } else {
+        if ($(hintSel)) $(hintSel).textContent = "WhatsApp par bheja hua 6 hindson ka code likhein.";
+        if ($(previewSel)) $(previewSel).hidden = true;
+      }
+      startCooldown(60);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = "Code Bhejo";
+      if ($(wrapSel)) $(wrapSel).hidden = false;
+      setErr(err.message);
+    }
+  });
+
+  $(verifyBtnSel)?.addEventListener("click", async () => {
+    setErr("");
+    const phone = normalizePkPhone($(phoneSel)?.value);
+    const code = ($(codeSel)?.value || "").trim();
+    if (!phone) { setErr("Sahi WhatsApp number likhein."); return; }
+    if (!isValidOtpCode(code)) { setErr("6 hindson ka sahi code likhein."); $(codeSel)?.focus(); return; }
+    const vBtn = $(verifyBtnSel);
+    vBtn.disabled = true;
+    vBtn.textContent = "...";
+    try {
+      const data = await apiAuth("/api/partners/otp/verify", "POST", { phone, code });
+      markVerified(phone, data.verifyToken || "");
+    } catch (err) {
+      setErr(err.message);
+    } finally {
+      vBtn.disabled = false;
+      vBtn.textContent = "Confirm";
+    }
+  });
+
+  return { state, reset, markVerified };
+}
+
+const resOtp = createOtpController(
+  "res", "#resPhone", "#resSendOtpBtn", "#resOtpWrap", "#resOtpCode",
+  "#resVerifyOtpBtn", "#resOtpVerifiedBadge", "#resOtpPreview",
+  "#resOtpPreviewCode", "#resOtpWaLink", "#resOtpHint", "#resOtpErr"
+);
+
+const partOtp = createOtpController(
+  "part", "#partWhatsapp", "#partSendOtpBtn", "#partOtpWrap", "#partOtpCode",
+  "#partVerifyOtpBtn", "#partOtpVerifiedBadge", "#partOtpPreview",
+  "#partOtpPreviewCode", "#partOtpWaLink", "#partOtpHint", "#partOtpErr"
+);
+
 function prefillResellerForm(r) {
   if (!r) return;
   if ($("#resFullName")) $("#resFullName").value = r.displayName || currentUser?.displayName || "";
   if ($("#resPhone")) $("#resPhone").value = r.phone || "";
   if ($("#resCity")) $("#resCity").value = r.city || "";
-  if ($("#resArea")) $("#resArea").value = r.area || "";
-  if ($("#resPayoutMethod")) $("#resPayoutMethod").value = r.payoutMethod === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
+  syncWalletToggle("resPayoutMethod", r.payoutMethod);
   if ($("#resPayoutTitle")) $("#resPayoutTitle").value = r.payoutTitle || r.displayName || "";
   if ($("#resPayoutNumber")) $("#resPayoutNumber").value = r.payoutNumber || "";
-  if ($("#resChannel")) $("#resChannel").value = r.promotionChannel || "WhatsApp Groups & Status";
-  if ($("#resNote")) $("#resNote").value = r.note || "";
+  if (r.whatsappVerified && r.phone) resOtp.markVerified(r.phone, "");
+  else resOtp.reset();
+}
+
+function prefillPartnerForm(p) {
+  if (!p) return;
+  if ($("#partName")) $("#partName").value = p.name || currentUser?.displayName || "";
+  if ($("#partWhatsapp")) $("#partWhatsapp").value = p.whatsapp || "";
+  if ($("#partCity")) $("#partCity").value = p.city || "";
+  syncWalletToggle("partPayoutMethod", p.payoutMethod);
+  if ($("#partPayoutNumber")) $("#partPayoutNumber").value = p.payoutNumber || p.whatsapp || "";
+  if ($("#partPayoutTitle")) $("#partPayoutTitle").value = p.payoutTitle || p.name || "";
+  if (p.whatsappVerified && p.whatsapp) partOtp.markVerified(p.whatsapp, "");
+  else partOtp.reset();
 }
 
 function renderResellerGate(r) {
@@ -302,18 +466,20 @@ function renderResellerGate(r) {
     statusCard.hidden = true;
     wsBox.hidden = true;
     applyCard.hidden = false;
-    $("#resellerApplyHeading").textContent = "Apply for Reseller Dashboard";
-    $("#resellerSubmitBtn").textContent = "Submit Reseller Application";
-    $("#cancelResellerEditBtn").hidden = true;
+    if ($("#resellerApplyHeading")) $("#resellerApplyHeading").textContent = "Reseller Ke Liye Apply Karein";
+    if ($("#resellerSubmitBtn")) $("#resellerSubmitBtn").textContent = "Reseller Apply Karo →";
+    if ($("#cancelResellerEditBtn")) $("#cancelResellerEditBtn").hidden = true;
     if (currentUser) {
-      if (!$("#resFullName").value) $("#resFullName").value = currentUser.displayName || "";
-      if (!$("#resPayoutTitle").value) $("#resPayoutTitle").value = currentUser.displayName || "";
+      if ($("#resFullName") && !$("#resFullName").value) $("#resFullName").value = currentUser.displayName || "";
+      if ($("#resPayoutTitle") && !$("#resPayoutTitle").value) $("#resPayoutTitle").value = currentUser.displayName || "";
     }
     updateDashboardBodyClass();
     return;
   }
 
   const status = r.status === "ACTIVE" ? "APPROVED" : (r.status || "PENDING_ADMIN");
+  if ($("#rdHoldAlert")) $("#rdHoldAlert").hidden = !r.payoutHold;
+  if ($("#resellerPayoutHoldBanner")) $("#resellerPayoutHoldBanner").hidden = !r.payoutHold;
   if (status === "APPROVED" && !editingReseller) {
     statusCard.hidden = true;
     applyCard.hidden = true;
@@ -327,9 +493,9 @@ function renderResellerGate(r) {
     statusCard.hidden = true;
     applyCard.hidden = false;
     prefillResellerForm(r);
-    $("#resellerApplyHeading").textContent = "Update Reseller Details";
-    $("#resellerSubmitBtn").textContent = "Save & Submit for Review";
-    $("#cancelResellerEditBtn").hidden = false;
+    if ($("#resellerApplyHeading")) $("#resellerApplyHeading").textContent = "Reseller Detail Badlo";
+    if ($("#resellerSubmitBtn")) $("#resellerSubmitBtn").textContent = "Save Karo →";
+    if ($("#cancelResellerEditBtn")) $("#cancelResellerEditBtn").hidden = false;
     updateDashboardBodyClass();
     return;
   }
@@ -345,30 +511,29 @@ function renderResellerGate(r) {
   chip.className = "wm-ws-status-chip " + (status === "REJECTED" || status === "SUSPENDED" ? "is-rejected" : "is-pending");
 
   if (status === "REJECTED") {
-    chip.textContent = "Needs Update / Rejected";
-    title.textContent = "Your reseller application could not be approved yet";
+    chip.textContent = "Dobara Check Zaroori";
+    title.textContent = "Aapki request abhi approve nahi hui";
     desc.textContent = r.adminNote
-      ? `Admin note: ${r.adminNote}. Update your details below and resubmit for review.`
-      : "Please double-check your name, phone, and Easypaisa/JazzCash details, then resubmit.";
+      ? `Admin note: ${r.adminNote}. Detail sahi kar ke dobara bhejein.`
+      : "Apna naam, WhatsApp aur Easypaisa/JazzCash number dobara check kar ke bhejein.";
   } else if (status === "SUSPENDED") {
-    chip.textContent = "Suspended";
-    title.textContent = "Your reseller workspace is temporarily paused";
-    desc.textContent = r.adminNote ? `Admin note: ${r.adminNote}` : "Contact Wapas Mila support for assistance.";
+    chip.textContent = "Ruka Hua Hai";
+    title.textContent = "Aapka Reseller account waqti tor par ruka hua hai";
+    desc.textContent = r.adminNote ? `Admin note: ${r.adminNote}` : "Madad ke liye Wapas Mila se rabta karein.";
   } else {
-    chip.textContent = "Pending Admin Approval";
-    title.textContent = "Your reseller application is under Admin review";
-    desc.textContent = "Admin approval ke baad aapka naya Reseller Dashboard (referral link & code, products, automatic kamai aur Rs. 500 Easypaisa / JazzCash withdrawal) khud unlock ho jayega.";
+    chip.textContent = r.payoutHold ? "Wallet Check Jaari Hai" : "Admin Check Jaari Hai";
+    title.textContent = r.payoutHold ? "Wallet number badalne ki wajah se dobara check" : "Aapki Reseller request Admin ke paas hai";
+    desc.textContent = "Admin approve karega to aapka Reseller Dashboard khud khul jayega.";
   }
 
   $("#resellerSubmittedGrid").replaceChildren(
-    detailBox("Full Name", r.displayName),
-    detailBox("Phone / WhatsApp", r.phone),
-    detailBox("City / Area", [r.area, r.city].filter(Boolean).join(", ")),
-    detailBox("Payout Method", r.payoutMethod),
-    detailBox("Account Title", r.payoutTitle),
-    detailBox("Payout Account #", r.payoutNumber),
-    detailBox("Promotion Channel", r.promotionChannel),
-    detailBox("Assigned Code", r.code)
+    detailBox("Pura Naam", r.displayName),
+    detailBox("WhatsApp", r.phone),
+    detailBox("Shehar", r.city),
+    detailBox("Method", r.payoutMethod),
+    detailBox("Account Naam", r.payoutTitle),
+    detailBox("Wallet #", r.payoutNumber),
+    detailBox("Code", r.code)
   );
   updateDashboardBodyClass();
 }
@@ -805,10 +970,15 @@ function renderPartnerGate(p) {
     if (currentUser && $("#partName") && !$("#partName").value) {
       $("#partName").value = currentUser.displayName || "";
     }
+    if (currentUser && $("#partPayoutTitle") && !$("#partPayoutTitle").value) {
+      $("#partPayoutTitle").value = currentUser.displayName || "";
+    }
     updateDashboardBodyClass();
     return;
   }
 
+  if ($("#pdHoldAlert")) $("#pdHoldAlert").hidden = !p.payoutHold;
+  if ($("#partnerPayoutHoldBanner")) $("#partnerPayoutHoldBanner").hidden = !p.payoutHold;
   if (p.status === "APPROVED" && !editingPartner) {
     pendingCard.hidden = true;
     applyCard.hidden = true;
@@ -821,6 +991,7 @@ function renderPartnerGate(p) {
   if (editingPartner) {
     pendingCard.hidden = true;
     applyCard.hidden = false;
+    prefillPartnerForm(p);
     updateDashboardBodyClass();
     return;
   }
@@ -830,19 +1001,19 @@ function renderPartnerGate(p) {
   const rejected = p.status === "REJECTED";
   $("#partnerStatusBanner").className = `wm-ws-status-banner ${rejected ? "is-rejected" : "is-pending"}`;
   $("#partnerStatusChip").className = `wm-ws-status-chip ${rejected ? "is-rejected" : "is-pending"}`;
-  $("#partnerStatusChip").textContent = rejected ? "Needs Update / Rejected" : "Pending Admin Approval";
-  $("#partnerStatusTitle").textContent = rejected ? "Partner application needs revision" : "Your partner application is under review";
+  $("#partnerStatusChip").textContent = rejected ? "Dobara Check Zaroori" : (p.payoutHold ? "Wallet Check Jaari Hai" : "Admin Check Jaari Hai");
+  $("#partnerStatusTitle").textContent = rejected ? "Partner request dobara check karein" : "Aapki Partner request Admin ke paas hai";
   $("#partnerStatusDesc").textContent = rejected
-    ? (p.adminNote ? `Admin note: ${p.adminNote}` : "Please check your details and resubmit your application.")
-    : "Admin approval ke baad aapka naya Partner Dashboard (Rs 200 dukaan, Rs 150 deal, 10% team hissa) unlock ho jayega.";
+    ? (p.adminNote ? `Admin note: ${p.adminNote}` : "Detail sahi kar ke dobara bhejein.")
+    : "Admin approval ke baad aapka Partner Dashboard khud khul jayega.";
   $("#editPartnerAppBtn").hidden = !rejected;
   $("#partnerSubmittedGrid").replaceChildren(
-    detailBox("Role", p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Point"),
-    detailBox("Name", p.name),
-    detailBox("Shop / Office", p.shopName || "—"),
-    detailBox("City / Area", [p.area, p.city].filter(Boolean).join(", ")),
+    detailBox("Pura Naam", p.name),
+    detailBox("Shehar", p.city),
     detailBox("WhatsApp", p.whatsapp),
-    detailBox("Payout", p.payoutMethod || "EASYPAISA")
+    detailBox("Method", p.payoutMethod || "EASYPAISA"),
+    detailBox("Account Naam", p.payoutTitle || p.name),
+    detailBox("Wallet #", p.payoutNumber || p.whatsapp)
   );
   updateDashboardBodyClass();
 }
@@ -1174,31 +1345,32 @@ $("#resellerApplyForm")?.addEventListener("submit", async e => {
   const payoutMethod = $("#resPayoutMethod").value === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
   const payoutTitle = $("#resPayoutTitle").value.trim();
   const payoutNumber = $("#resPayoutNumber").value.trim();
-  if (fullName.length < 2) { showInlineMsg("#resellerFormMsg", "Apna poora naam likhein.", "error"); $("#resFullName").focus(); return; }
-  if (phone.replace(/\D/g, "").length < 10) { showInlineMsg("#resellerFormMsg", "Sahi WhatsApp number likhein (e.g. 03001234567).", "error"); $("#resPhone").focus(); return; }
-  if (city.length < 2) { showInlineMsg("#resellerFormMsg", "Apna shehar likhein.", "error"); $("#resCity").focus(); return; }
-  if (payoutTitle.length < 2) { showInlineMsg("#resellerFormMsg", "Account title likhein.", "error"); $("#resPayoutTitle").focus(); return; }
-  if (payoutNumber.replace(/\D/g, "").length < 10) { showInlineMsg("#resellerFormMsg", "Sahi Easypaisa ya JazzCash number likhein.", "error"); $("#resPayoutNumber").focus(); return; }
+  const valErr = validateSimplePartnerForm({
+    fullName, phone, city, payoutMethod, payoutNumber, payoutTitle,
+    otpVerified: resOtp.state.verified && resOtp.state.phone === normalizePkPhone(phone)
+  });
+  if (valErr) {
+    showInlineMsg("#resellerFormMsg", valErr, "error");
+    return;
+  }
 
   const btn = $("#resellerSubmitBtn");
   const origText = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "Submitting...";
+  btn.textContent = "Bhej rahe hain...";
   try {
     const data = await apiAuth("/api/resellers/join", "POST", {
       fullName, phone, city,
-      area: $("#resArea").value.trim(),
       payoutMethod, payoutTitle, payoutNumber,
-      promotionChannel: $("#resChannel").value,
-      note: $("#resNote").value.trim(),
+      whatsappVerifyToken: resOtp.state.verifyToken,
       partnerCode: getSavedPartnerRef()
     });
     editingReseller = false;
     currentReseller = data.reseller;
     currentCode = data.reseller.code;
     const okText = data.reseller.status === "APPROVED"
-      ? "Reseller details update ho gayin!"
-      : `Application submit ho gayi (Code: ${data.reseller.code})! Admin approval ke baad aapka Reseller Dashboard unlock ho jayega.`;
+      ? "Reseller detail update ho gayi!"
+      : `Request bhej di gayi (Code: ${data.reseller.code})! Admin approve karega to dashboard khul jayega.`;
     showMsg(okText, "success");
     showInlineMsg("#resellerFormMsg", okText, "success");
     await loadMyPartnerStatus();
@@ -1265,35 +1437,40 @@ $("#partnerForm")?.addEventListener("submit", async e => {
   const city = $("#partCity").value.trim();
   const whatsapp = $("#partWhatsapp").value.trim();
   const payoutMethod = $("#partPayoutMethod")?.value === "JAZZCASH" ? "JAZZCASH" : "EASYPAISA";
-  const payoutNumber = ($("#partPayoutNumber")?.value || whatsapp).trim();
-  if (name.length < 2) { showInlineMsg("#partnerFormMsg", "Apna poora naam likhein.", "error"); $("#partName").focus(); return; }
-  if (city.length < 2) { showInlineMsg("#partnerFormMsg", "Apna shehar likhein.", "error"); $("#partCity").focus(); return; }
-  if (whatsapp.replace(/\D/g, "").length < 10) { showInlineMsg("#partnerFormMsg", "Sahi WhatsApp number likhein.", "error"); $("#partWhatsapp").focus(); return; }
+  const payoutNumber = ($("#partPayoutNumber")?.value || "").trim();
+  const payoutTitle = ($("#partPayoutTitle")?.value || "").trim();
+  const valErr = validateSimplePartnerForm({
+    fullName: name, phone: whatsapp, city, payoutMethod, payoutNumber, payoutTitle,
+    otpVerified: partOtp.state.verified && partOtp.state.phone === normalizePkPhone(whatsapp)
+  });
+  if (valErr) {
+    showInlineMsg("#partnerFormMsg", valErr, "error");
+    return;
+  }
 
   const btn = $("#partnerSubmitBtn");
   const origText = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "Submitting...";
+  btn.textContent = "Bhej rahe hain...";
   try {
     const data = await apiAuth("/api/partners/apply", "POST", {
-      role: $("#partRole").value,
+      role: "CITY_PARTNER",
       name,
-      shopName: $("#partShopName").value.trim(),
       city,
-      area: $("#partArea").value.trim(),
       whatsapp,
       payoutMethod,
       payoutNumber,
-      operatingHours: $("#partHours").value.trim(),
-      address: $("#partAddress").value.trim(),
-      message: $("#partMessage").value.trim()
+      payoutTitle,
+      whatsappVerifyToken: partOtp.state.verifyToken
     });
     editingPartner = false;
     const pCode = data.partner?.partnerCode ? ` (Code: ${data.partner.partnerCode})` : "";
-    const okText = `Partner application submit ho gayi${pCode}! Admin approval ke baad dashboard unlock ho jayega.`;
+    const okText = `Partner request bhej di gayi${pCode}! Admin approve karega to dashboard khul jayega.`;
     showMsg(okText, "success");
     showInlineMsg("#partnerFormMsg", okText, "success");
     $("#partnerForm").reset();
+    syncWalletToggle("partPayoutMethod", "EASYPAISA");
+    partOtp.reset();
     await loadMyPartnerStatus();
   } catch (err) {
     showMsg(err.message, "error");
@@ -1318,8 +1495,12 @@ $("#pwUpdateForm")?.addEventListener("submit", async e => {
       payoutNumber: $("#pwPayoutNumber")?.value.trim() || ""
     });
     currentPartner = data.partner;
-    showInlineMsg("#pwSaveMsg", "Settings save ho gayin!", "success");
-    loadPublicPartners();
+    if (data.walletChanged) {
+      showInlineMsg("#pwSaveMsg", "Wallet number badalne par account dobara Admin check ke liye bhej diya gaya hai.", "info");
+      await loadMyPartnerStatus();
+    } else {
+      showInlineMsg("#pwSaveMsg", "Setting save ho gayi!", "success");
+    }
   } catch (err) {
     showInlineMsg("#pwSaveMsg", err.message, "error");
   } finally {
@@ -1344,5 +1525,3 @@ onAuthStateChanged(auth, user => {
     renderPartnerGate(null);
   }
 });
-
-loadPublicPartners();

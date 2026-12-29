@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   QUICK_SHOP_CATEGORIES,
   getQuickCategoryValue,
+  isOtherQuickCategory,
+  getCategoryDisplayLabel,
   isValidPkWhatsapp,
   normalizePaymentNumber,
   addPaymentAccount,
@@ -12,13 +14,20 @@ import {
   validateQuickCreateFields
 } from "../public/shop-form-logic.js";
 
-test("quick shop categories include Kiryana, Mobile, Kapray, Khana", () => {
+test("quick shop categories include Kiryana, Mobile, Kapray, Khana, Other", () => {
   assert.deepEqual(
     QUICK_SHOP_CATEGORIES.map(c => c.label),
-    ["Kiryana", "Mobile", "Kapray", "Khana"]
+    ["Kiryana", "Mobile", "Kapray", "Khana", "Other"]
   );
   assert.equal(getQuickCategoryValue("kiryana"), "Grocery & General");
   assert.equal(getQuickCategoryValue("Mobile & Electronics"), "Mobile & Electronics");
+  assert.equal(getQuickCategoryValue("other"), "Other");
+  assert.equal(isOtherQuickCategory("Grocery & General"), false);
+  assert.equal(isOtherQuickCategory("Other"), true);
+  assert.equal(isOtherQuickCategory("Pharmacy & Health"), true);
+  assert.equal(getCategoryDisplayLabel("Other", "Cosmetics"), "Cosmetics");
+  assert.equal(getCategoryDisplayLabel("Other", ""), "Other");
+  assert.equal(getCategoryDisplayLabel("Clothing & Fashion", ""), "Kapray");
 });
 
 test("WhatsApp and payment number normalization handles Pakistani formats", () => {

@@ -479,12 +479,16 @@ const routeBodies = {
   },
   "/api/reseller/links": { productId: "prod-1", customPrice: 1400 },
   "/api/reseller/withdrawals": { amount: 1000 },
+  "/api/partners/otp/send": { phone: "03001234567" },
+  "/api/partners/otp/verify": { phone: "03001234567", code: "123456" },
   "/api/partners/apply": {
-    role: "SAFE_HANDOVER",
-    name: "Safe Point Owner",
-    shopName: "City Pharmacy",
+    role: "CITY_PARTNER",
+    name: "City Partner Owner",
     city: "Lahore",
-    whatsapp: "03001234567"
+    whatsapp: "03001234567",
+    payoutMethod: "EASYPAISA",
+    payoutTitle: "City Partner Owner",
+    payoutNumber: "03001234567"
   },
   "/api/partner/workspace": { operatingHours: "10:00 AM - 8:00 PM" },
   "/api/deals": {
@@ -572,7 +576,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 153);
+  assert.equal(apiRouteInventory.length, 155);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -1575,7 +1579,7 @@ test("Worker supports Shop creation, Reseller join/approval unique referral link
   assert.equal(myShopsData.shops.length, 1);
   assert.equal(myShopsData.shops[0].id, shopData.shop.id);
 
-  // Reseller join (new user) -> PENDING_ADMIN with unique WM-* code
+  // Reseller join (new user) requires WhatsApp OTP verification -> PENDING_ADMIN with unique WM-* code
   store.set("users/member-1", { status: "APPROVED", email: member.email });
   adapter.verifyIdToken = async token => {
     if (token === "Bearer admin-token" || token === "admin-token") return owner;
@@ -1583,6 +1587,34 @@ test("Worker supports Shop creation, Reseller join/approval unique referral link
     if (token === "Bearer new-token" || token === "new-token") return { uid: "new-user-1", email: "new@example.test", email_verified: true };
     throw new Error("invalid token");
   };
+  const otpSendRes = await handleRequest(
+    new Request("https://worker.test/api/partners/otp/send", {
+      method: "POST",
+      headers: { authorization: "Bearer new-token", "content-type": "application/json" },
+      body: JSON.stringify({ phone: "03121234567" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(otpSendRes.status, 200);
+  const otpSendBody = await otpSendRes.json();
+  assert.equal(otpSendBody.ok, true);
+  assert.match(String(otpSendBody.previewCode || ""), /^\d{6}$/);
+
+  const otpVerifyRes = await handleRequest(
+    new Request("https://worker.test/api/partners/otp/verify", {
+      method: "POST",
+      headers: { authorization: "Bearer new-token", "content-type": "application/json" },
+      body: JSON.stringify({ phone: "03121234567", code: otpSendBody.previewCode })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(otpVerifyRes.status, 200);
+  const otpVerifyBody = await otpVerifyRes.json();
+  assert.equal(otpVerifyBody.ok, true);
+  assert.ok(otpVerifyBody.verifyToken);
+
   const joinRes = await handleRequest(
     new Request("https://worker.test/api/resellers/join", {
       method: "POST",
@@ -1590,6 +1622,7 @@ test("Worker supports Shop creation, Reseller join/approval unique referral link
       body: JSON.stringify({
         fullName: "Bilal Ahmed",
         phone: "03121234567",
+        whatsappVerifyToken: otpVerifyBody.verifyToken,
         city: "Karachi",
         payoutMethod: "EASYPAISA",
         payoutTitle: "Bilal Ahmed",
@@ -1628,17 +1661,43 @@ test("Worker supports Shop creation, Reseller join/approval unique referral link
   assert.equal(wsBody.approved, true);
   assert.ok(wsBody.reseller.referralLinkPath.includes(`ref=${wsBody.reseller.code}`));
 
-  // Partner apply -> PENDING_ADMIN with unique WM-P* code -> Admin approve
+  // Partner apply requires WhatsApp OTP -> PENDING_ADMIN with unique WM-P* code -> Admin approve
+  const partnerOtpSendRes = await handleRequest(
+    new Request("https://worker.test/api/partners/otp/send", {
+      method: "POST",
+      headers: { authorization: "Bearer new-token", "content-type": "application/json" },
+      body: JSON.stringify({ phone: "03451234567" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(partnerOtpSendRes.status, 200);
+  const partnerOtpSendBody = await partnerOtpSendRes.json();
+  const partnerOtpVerifyRes = await handleRequest(
+    new Request("https://worker.test/api/partners/otp/verify", {
+      method: "POST",
+      headers: { authorization: "Bearer new-token", "content-type": "application/json" },
+      body: JSON.stringify({ phone: "03451234567", code: partnerOtpSendBody.previewCode })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(partnerOtpVerifyRes.status, 200);
+  const partnerOtpVerifyBody = await partnerOtpVerifyRes.json();
+
   const applyRes = await handleRequest(
     new Request("https://worker.test/api/partners/apply", {
       method: "POST",
       headers: { authorization: "Bearer new-token", "content-type": "application/json" },
       body: JSON.stringify({
-        role: "SAFE_HANDOVER",
+        role: "CITY_PARTNER",
         name: "Usman Khan",
-        shopName: "Al-Noor Pharmacy",
         city: "Islamabad",
-        whatsapp: "03451234567"
+        whatsapp: "03451234567",
+        whatsappVerifyToken: partnerOtpVerifyBody.verifyToken,
+        payoutMethod: "JAZZCASH",
+        payoutTitle: "Usman Khan",
+        payoutNumber: "03451234567"
       })
     }),
     env,
@@ -1649,6 +1708,46 @@ test("Worker supports Shop creation, Reseller join/approval unique referral link
   assert.equal(applyBody.ok, true);
   assert.equal(applyBody.partner.status, "PENDING_ADMIN");
   assert.match(applyBody.partner.partnerCode, /^WM-P/);
+
+  // Another user trying to reuse new-user-1's payout wallet must be rejected (409)
+  const dupOtpSend = await handleRequest(
+    new Request("https://worker.test/api/partners/otp/send", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({ phone: "03017654321" })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  const dupOtpSendBody = await dupOtpSend.json();
+  const dupOtpVerify = await handleRequest(
+    new Request("https://worker.test/api/partners/otp/verify", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({ phone: "03017654321", code: dupOtpSendBody.previewCode })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  const dupOtpVerifyBody = await dupOtpVerify.json();
+  const dupWalletRes = await handleRequest(
+    new Request("https://worker.test/api/resellers/join", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Duplicate Test",
+        phone: "03017654321",
+        whatsappVerifyToken: dupOtpVerifyBody.verifyToken,
+        city: "Lahore",
+        payoutMethod: "EASYPAISA",
+        payoutTitle: "Duplicate Test",
+        payoutNumber: "03121234567"
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(dupWalletRes.status, 409);
 
   const partnerApproveRes = await handleRequest(
     new Request(`https://worker.test/api/admin/partners/${applyBody.partner.id}/approve`, {
