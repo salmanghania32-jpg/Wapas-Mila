@@ -765,12 +765,31 @@ function bindPaymentAccountChips() {
 }
 
 // ---------- Dashboard Tab Navigation ----------
+function syncShopBottomNavCounts(prodCount, orderCount) {
+  const pEl = $("#smBnavProdCount");
+  const oEl = $("#smBnavOrderCount");
+  const p = Math.max(0, Number(prodCount) || 0);
+  const pending = ordersCache.filter(o => String(o?.status || "").toUpperCase() === "PENDING").length;
+  const o = pending > 0 ? pending : Math.max(0, Number(orderCount) || 0);
+  if (pEl) {
+    pEl.textContent = p > 99 ? "99+" : String(p);
+    pEl.hidden = p <= 0;
+  }
+  if (oEl) {
+    oEl.textContent = o > 99 ? "99+" : String(o);
+    oEl.hidden = o <= 0;
+    oEl.classList.toggle("is-alert", pending > 0);
+  }
+}
+
 function setDashTab(tab) {
   const hasShop = Boolean(selectedShopId);
   activeDashTab = hasShop ? tab : "settings";
   const isCreateMode = !hasShop;
   document.body.classList.toggle("is-shop-create", isCreateMode);
+  document.body.classList.toggle("is-shop-dash-active", hasShop);
   document.body.classList.toggle("is-meri-dukaan", Boolean(hasShop && activeDashTab === "overview"));
+  if ($("#smShopBottomBar")) $("#smShopBottomBar").hidden = !hasShop;
   document.querySelectorAll("[data-sm-tab]").forEach(btn => {
     btn.classList.toggle("is-active", btn.getAttribute("data-sm-tab") === activeDashTab);
   });
@@ -880,8 +899,11 @@ function renderStoreHeader(shop) {
   const revCount = analyticsCache?.ratings?.totalReviews ?? shop.ratingCount ?? 0;
   if ($("#smHeaderRating")) $("#smHeaderRating").textContent = `★ ${Number(avg).toFixed(1)} (${revCount})`;
   if ($("#smNavRatingCount")) $("#smNavRatingCount").textContent = Number(avg).toFixed(1);
-  if ($("#smNavProdCount")) $("#smNavProdCount").textContent = String(productsCache.length || shop.productCount || 0);
-  if ($("#smNavOrderCount")) $("#smNavOrderCount").textContent = String(ordersCache.length || analyticsCache?.summary?.totalOrders || 0);
+  const prodCnt = productsCache.length || shop.productCount || 0;
+  const orderCnt = ordersCache.length || analyticsCache?.summary?.totalOrders || 0;
+  if ($("#smNavProdCount")) $("#smNavProdCount").textContent = String(prodCnt);
+  if ($("#smNavOrderCount")) $("#smNavOrderCount").textContent = String(orderCnt);
+  syncShopBottomNavCounts(prodCnt, orderCnt);
   if ($("#smHeaderShopMeta")) {
     $("#smHeaderShopMeta").textContent = `${shop.city}${shop.area ? ` (${shop.area})` : ""} · ${shop.category} · ${shop.planTier || "FREE"} plan`;
   }
@@ -1526,6 +1548,7 @@ function renderProducts() {
   const cap = active?.planTier === "PRO" ? 100 : 20;
   $("#smProdCountLabel").textContent = `${productsCache.length} / ${cap} products (${active?.planTier || "FREE"} plan)`;
   if ($("#smNavProdCount")) $("#smNavProdCount").textContent = String(productsCache.length);
+  syncShopBottomNavCounts(productsCache.length, ordersCache.length);
   renderMeriDukaanDashboard();
 
   const q = String($("#smProdSearchInput")?.value || "").trim().toLowerCase();
@@ -1633,6 +1656,7 @@ function renderOrders() {
   const list = $("#smOrdersList");
   if (!list) return;
   if ($("#smNavOrderCount")) $("#smNavOrderCount").textContent = String(ordersCache.length);
+  syncShopBottomNavCounts(productsCache.length, ordersCache.length);
   const countEl = $("#smOrdersCountLabel");
   if (countEl) {
     const pending = ordersCache.filter(o => o.status === "PENDING").length;
@@ -1873,7 +1897,20 @@ bindPaymentAccountChips();
 document.querySelectorAll("[data-sm-tab]").forEach(btn => {
   btn.addEventListener("click", () => {
     setDashTab(btn.getAttribute("data-sm-tab") || "overview");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   });
+});
+
+$("#smBnavAddBtn")?.addEventListener("click", () => {
+  if (!selectedShopId) return;
+  setDashTab("overview");
+  const aiCard = $("#mdAiCard");
+  if (aiCard) {
+    aiCard.scrollIntoView({ behavior: "smooth", block: "center" });
+    aiCard.classList.remove("is-bnav-pulse");
+    void aiCard.offsetWidth;
+    aiCard.classList.add("is-bnav-pulse");
+  }
 });
 
 document.querySelectorAll("[data-chart-mode]").forEach(btn => {
