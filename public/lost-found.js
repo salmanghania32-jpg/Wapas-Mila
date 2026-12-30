@@ -10,9 +10,17 @@ import { histogramSimilarity } from "./photo-similarity.js";
 import { coarseCoordinates, distanceKm } from "./geo.js";
 import { generateItemVisualFile } from "./item-visual-generator.js";
 import { createShareBar, buildPostShareData } from "./share-post.js?v=1";
+import {
+  LF_CATEGORY_TILES,
+  getPostTypeMeta,
+  formatRelativeTimeUr,
+  getMemberWorkspaceState,
+  getFirstPhotoUrl
+} from "./lost-found-logic.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null, profile = null, posts = [], nearbyPosition = null, photoResults = null;
+let postCoordinates = null;
 let previewObjectUrls = [];
 let uploadedPhotoFiles = [];
 let generatedPhotoFiles = [];
@@ -197,9 +205,73 @@ async function compressPhotoForFirestore(file, maxBytes = 175 * 1024) {
   }
 }
 
-onAuthStateChanged(auth, async user => {
-  currentUser = user;
+const CATEGORY_SVGS = {
+  cnic: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="3" y="8" width="30" height="20" rx="4" fill="#0F766E"/><circle cx="11.5" cy="16.5" r="3.2" fill="#ECFDF5"/><path d="M6.8 23.5c.8-2.8 2.5-4.1 4.7-4.1s3.9 1.3 4.7 4.1" fill="#ECFDF5"/><rect x="19" y="13.5" width="10.5" height="2.4" rx="1.2" fill="#FDE68A"/><rect x="19" y="18" width="8.2" height="2.2" rx="1.1" fill="#A7F3D0"/><rect x="19" y="22.3" width="6.2" height="2" rx="1" fill="#D1FAE5"/></svg>',
+  mobile: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="9.5" y="3.5" width="17" height="29" rx="3.5" fill="#14532D"/><rect x="11.8" y="6.8" width="12.4" height="20.2" rx="1.5" fill="#F0FDF4"/><rect x="15.2" y="4.9" width="5.6" height="1.1" rx=".55" fill="#86EFAC"/><circle cx="18" cy="29.5" r="1.4" fill="#F6DA8A"/><path d="M14.5 14.5h7M14.5 18h4.8" stroke="#15803D" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  wallet: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="5" y="9" width="26" height="19" rx="4" fill="#7C3F19"/><path d="M6.5 9.5 23 5.5c1.5-.4 3 .6 3.3 2.1L27 9.5H6.5Z" fill="#B45309"/><rect x="21.5" y="15.2" width="10.5" height="6.8" rx="2.5" fill="#9A4E1F" stroke="#F6DA8A" stroke-width="1.2"/><circle cx="25.2" cy="18.6" r="1.5" fill="#FDE68A"/></svg>',
+  docs: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M9 5h12.5L27 10.5V30a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="#2563EB"/><path d="M21.5 5v5.5H27L21.5 5Z" fill="#93C5FD"/><rect x="11" y="14" width="12" height="2.1" rx="1" fill="#EFF6FF"/><rect x="11" y="18.3" width="10" height="2.1" rx="1" fill="#DBEAFE"/><circle cx="21.5" cy="24.8" r="3.4" fill="#FBBF24"/><path d="m20 27.6-.8 3.2 2.3-1.2 2.3 1.2-.8-3.2" fill="#D97706"/></svg>',
+  livestock: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><ellipse cx="17.5" cy="21" rx="8.5" ry="5.8" fill="#F5EDE0" stroke="#9A6B3A" stroke-width="1.4"/><circle cx="25.5" cy="14.5" r="4.2" fill="#F5EDE0" stroke="#9A6B3A" stroke-width="1.4"/><path d="M24 10.8c-.5-2.3-1.9-3.6-3.2-3.4M27 10.6c.9-2 2.2-2.9 3.3-2.5" stroke="#784E24" stroke-width="1.8" stroke-linecap="round"/><path d="M12.5 26.2V30M16 26.5V30M20 26.2V30M23 25.5V30" stroke="#784E24" stroke-width="2" stroke-linecap="round"/><circle cx="26.8" cy="14" r=".9" fill="#3B2314"/><path d="M9.5 18.8c-1.8-1.2-2.6-2.8-2.2-4" stroke="#9A6B3A" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  cash: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="3" y="9" width="30" height="18" rx="3.5" fill="#16A34A"/><rect x="6" y="12" width="24" height="12" rx="2" fill="#4ADE80" stroke="#14532D" stroke-width="1.2"/><text x="18" y="21.5" text-anchor="middle" fill="#0D3D23" font-family="Plus Jakarta Sans, DM Sans, sans-serif" font-size="9.5" font-weight="800">Rs.</text></svg>',
+  keys: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><circle cx="12.5" cy="18" r="6.5" fill="#EAB308" stroke="#92400E" stroke-width="1.4"/><circle cx="12.5" cy="18" r="2.4" fill="#FEF9C3"/><path d="M19 18h11.5v3.5h-2.5v2.3h-2.8v-2.3H19" fill="#EAB308" stroke="#92400E" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  vehicle: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M7 22h22l-2.2-6.5A2.5 2.5 0 0 0 24.4 14H11.6a2.5 2.5 0 0 0-2.4 1.5L7 22Z" fill="#0EA5E9"/><rect x="5" y="21" width="26" height="5.5" rx="2.5" fill="#0369A1"/><circle cx="11.5" cy="27" r="3" fill="#1E293B" stroke="#E2E8F0" stroke-width="1.2"/><circle cx="24.5" cy="27" r="3" fill="#1E293B" stroke="#E2E8F0" stroke-width="1.2"/></svg>',
+  bag: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M13 11V9a5 5 0 0 1 10 0v2" stroke="#7C2D12" stroke-width="2.2" stroke-linecap="round"/><rect x="7" y="11" width="22" height="19" rx="4" fill="#C2410C"/><rect x="14.5" y="18" width="7" height="4.5" rx="1.2" fill="#FDE68A"/></svg>',
+  watch: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="14" y="4" width="8" height="28" rx="2.5" fill="#475569"/><circle cx="18" cy="18" r="8" fill="#F8FAFC" stroke="#1E293B" stroke-width="2"/><path d="M18 13.5V18l3 2" stroke="#15803D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  jewellery: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M11 10h14l4 6-11 12L7 16l4-6Z" fill="#FBBF24" stroke="#92400E" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 16h22M11 10l3.5 6 3.5-6 3.5 6 3.5-6" stroke="#FEF3C7" stroke-width="1.1"/></svg>',
+  laptop: '<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="7" y="9" width="22" height="15" rx="2.2" fill="#1E293B"/><rect x="9.5" y="11.5" width="17" height="10" rx="1" fill="#34D399"/><path d="M4 26h28l-2 3H6l-2-3Z" fill="#64748B"/></svg>'
+};
+
+function categoryIconKey(categoryName) {
+  const c = String(categoryName || "").toLowerCase();
+  if (c.includes("id card") || c.includes("cnic")) return "cnic";
+  if (c.includes("mobile") || c.includes("phone")) return "mobile";
+  if (c.includes("wallet")) return "wallet";
+  if (c.includes("doc")) return "docs";
+  if (c.includes("animal") || c.includes("livestock") || c.includes("pet")) return "livestock";
+  if (c.includes("key")) return "keys";
+  if (c.includes("vehicle") || c.includes("bike") || c.includes("car")) return "vehicle";
+  if (c.includes("bag")) return "bag";
+  if (c.includes("watch")) return "watch";
+  if (c.includes("jewel")) return "jewellery";
+  if (c.includes("laptop") || c.includes("elect")) return "laptop";
+  return "cash";
+}
+
+function renderCategoryTiles() {
+  const strip = $("#lfCategoryStrip");
+  if (!strip) return;
+  const activeCat = $("#lfCategory")?.value || "";
+  strip.replaceChildren();
+  LF_CATEGORY_TILES.forEach(tile => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "lf-cat-tile" + (activeCat === tile.id ? " is-active" : "");
+    btn.setAttribute("role", "listitem");
+    btn.setAttribute("aria-pressed", String(activeCat === tile.id));
+    btn.dataset.category = tile.id;
+
+    const ico = document.createElement("span");
+    ico.className = "lf-cat-ico";
+    ico.innerHTML = CATEGORY_SVGS[tile.iconKey] || CATEGORY_SVGS.cash;
+
+    const lbl = document.createElement("span");
+    lbl.className = "lf-cat-lbl";
+    lbl.textContent = tile.label;
+
+    btn.append(ico, lbl);
+    btn.addEventListener("click", () => {
+      const sel = $("#lfCategory");
+      if (!sel) return;
+      sel.value = sel.value === tile.id ? "" : tile.id;
+      renderCategoryTiles();
+      renderPosts();
+    });
+    strip.append(btn);
+  });
+}
+
+function buildDesktopNav(user, state) {
   const nav = $("#navLinks");
+  if (!nav) return;
   const buildNavLink = (href, label, current = false) => {
     const a = document.createElement("a");
     a.href = href;
@@ -208,19 +280,175 @@ onAuthStateChanged(auth, async user => {
     return a;
   };
   nav.replaceChildren(
-    buildNavLink("index.html", "Home"),
-    buildNavLink("about.html", "About"),
     buildNavLink("lost-found.html", "Lost & Found", true),
-    buildNavLink("heroes.html", "Heroes"),
-    buildNavLink("community.html", "Community")
+    buildNavLink("heroes.html", "Hero Wall"),
+    buildNavLink("community.html", "Community"),
+    buildNavLink("about.html", "About"),
+    buildNavLink("contact.html", "Contact"),
+    buildNavLink("index.html?welcome=1", "Portal Badlo")
   );
   if (!user) {
-    profile = null;
-    const loginLink = buildNavLink("login.html?next=" + encodeURIComponent("lost-found.html" + location.search), "Log In");
+    const nextUrl = encodeURIComponent("lost-found.html" + location.search);
+    const loginLink = buildNavLink("login.html?next=" + nextUrl, "Log In");
     loginLink.className = "btn btn-ghost btn-sm";
-    const signupLink = buildNavLink("signup.html?next=" + encodeURIComponent("lost-found.html" + location.search), "Sign Up Free →");
+    const signupLink = buildNavLink("signup.html?next=" + encodeURIComponent("workspace.html"), "Sign Up Free →");
     signupLink.className = "btn btn-primary btn-sm";
     nav.append(loginLink, signupLink);
+    return;
+  }
+  if (state === "approved") {
+    nav.append(
+      buildNavLink("workspace.html", "User Workspace"),
+      buildNavLink("chat.html", "Chat")
+    );
+  } else {
+    const statusHref = state === "unverified" ? "verify-email.html" : "pending.html";
+    const statusLabel = state === "unverified" ? "Verify Email" : "Pending Status";
+    nav.append(buildNavLink(statusHref, statusLabel));
+  }
+  const outBtn = document.createElement("button");
+  outBtn.type = "button";
+  outBtn.className = "btn btn-outline btn-sm";
+  outBtn.textContent = "Logout";
+  outBtn.addEventListener("click", async () => { await logout(); location.href = "index.html?welcome=1"; });
+  nav.append(outBtn);
+}
+
+function updateMemberChrome(user, state) {
+  const titleEl = $("#lfMemberTitle");
+  const subEl = $("#lfMemberSub");
+  const actsEl = $("#lfMemberActions");
+  const bell = $("#lfHeaderBellBtn");
+
+  if (bell) {
+    bell.href = state === "approved"
+      ? "workspace.html#notifications"
+      : state === "unverified"
+        ? "verify-email.html"
+        : user
+          ? "pending.html"
+          : "login.html?next=" + encodeURIComponent("workspace.html");
+  }
+  if (!titleEl || !subEl || !actsEl) return;
+
+  const mkLink = (href, label, cls) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.className = `lf-m-btn ${cls}`;
+    a.textContent = label;
+    return a;
+  };
+
+  if (state === "approved") {
+    const firstName = String(profile?.fullName || user?.displayName || "").trim().split(/\s+/)[0];
+    titleEl.textContent = firstName ? `Khush Aamdeed, ${firstName}` : "Aap ka Account Approved Hai";
+    subEl.textContent = "User Workspace mein aap ki posts, claims, notifications aur live chat tayyar hain.";
+    actsEl.replaceChildren(
+      mkLink("chat.html", "Live Chat", "is-outline"),
+      mkLink("workspace.html", "User Workspace →", "is-solid")
+    );
+  } else if (state === "pending" || state === "blocked" || state === "rejected" || state === "incomplete") {
+    titleEl.textContent = state === "blocked"
+      ? "Account Blocked Hai"
+      : state === "rejected"
+        ? "Account Approve Nahi Hua"
+        : "Approval Pending Hai — Intezar Karein";
+    subEl.textContent = "User Workspace, chat aur posting sirf Admin approval ke baad khultay hain.";
+    actsEl.replaceChildren(
+      mkLink("pending.html", "Status Dekho →", "is-solid")
+    );
+  } else if (state === "unverified") {
+    titleEl.textContent = "Email Verify Karein";
+    subEl.textContent = "User Workspace aur chat kholne ke liye apna email address confirm karein.";
+    actsEl.replaceChildren(
+      mkLink("verify-email.html", "Verify Email →", "is-solid")
+    );
+  } else {
+    titleEl.textContent = "Free Account Banao — Chat & Post Unlock";
+    subEl.textContent = "Account approve hone par User Workspace, live chat aur safe handover khul jata hai.";
+    actsEl.replaceChildren(
+      mkLink("login.html?next=" + encodeURIComponent("workspace.html"), "Log In", "is-outline"),
+      mkLink("signup.html?next=" + encodeURIComponent("workspace.html"), "Sign Up Free", "is-solid")
+    );
+  }
+}
+
+function handleCreateAction(targetType) {
+  const state = getMemberWorkspaceState(currentUser, profile);
+  if (state === "approved") {
+    const card = $("#submitPostCard");
+    if (card) {
+      card.hidden = false;
+      if ($("#postType")) $("#postType").value = targetType;
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+      setTimeout(() => $("#postTitle")?.focus(), 250);
+    }
+    return;
+  }
+  if (state === "unverified") {
+    location.href = "verify-email.html";
+    return;
+  }
+  if (state === "pending" || state === "blocked" || state === "rejected" || state === "incomplete") {
+    location.href = "pending.html";
+    return;
+  }
+  const nextUrl = `lost-found.html?create=1&type=${encodeURIComponent(targetType)}`;
+  location.href = "login.html?next=" + encodeURIComponent(nextUrl);
+}
+
+$("#lfActionLostBtn")?.addEventListener("click", () => handleCreateAction("LOST"));
+$("#lfActionFoundBtn")?.addEventListener("click", () => handleCreateAction("FOUND"));
+
+$("#lfFilterToggleBtn")?.addEventListener("click", () => {
+  const drawer = $("#lfAdvancedFilters");
+  const btn = $("#lfFilterToggleBtn");
+  if (!drawer || !btn) return;
+  const open = drawer.hidden;
+  drawer.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+  btn.classList.toggle("is-open", open);
+});
+
+$("#lfHeroSearchInput")?.addEventListener("input", () => {
+  const v = $("#lfHeroSearchInput").value;
+  if ($("#lfSearch") && $("#lfSearch").value !== v) $("#lfSearch").value = v;
+  renderPosts();
+});
+$("#lfSearch")?.addEventListener("input", () => {
+  const v = $("#lfSearch").value;
+  if ($("#lfHeroSearchInput") && $("#lfHeroSearchInput").value !== v) $("#lfHeroSearchInput").value = v;
+});
+
+$("#lfCatSeeAllBtn")?.addEventListener("click", () => {
+  if ($("#lfCategory")) $("#lfCategory").value = "";
+  renderCategoryTiles();
+  renderPosts();
+  $("#lfFeedSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+$("#lfPostSeeAllBtn")?.addEventListener("click", () => {
+  ["lfType", "lfCategory", "lfCity", "lfDate", "lfSearch", "lfHeroSearchInput"].forEach(id => {
+    const el = $("#" + id);
+    if (el) el.value = "";
+  });
+  nearbyPosition = null;
+  photoResults = null;
+  if ($("#clearNearby")) $("#clearNearby").hidden = true;
+  if ($("#clearPhotoSearch")) $("#clearPhotoSearch").hidden = true;
+  renderCategoryTiles();
+  renderPosts();
+  $("#lfFeedSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+renderCategoryTiles();
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+  if (!user) {
+    profile = null;
+    buildDesktopNav(null, "guest");
+    updateMemberChrome(null, "guest");
     $("#submitPostCard").hidden = true;
     const params = new URLSearchParams(location.search);
     if (params.get("create") === "1") {
@@ -228,16 +456,10 @@ onAuthStateChanged(auth, async user => {
       location.href = "login.html?next=" + encodeURIComponent(nextCreate);
       return;
     }
-    if ($("#createCallout")) $("#createCallout").hidden = false;
+    if ($("#createCallout")) $("#createCallout").hidden = true;
     await loadPosts();
     return;
   }
-  const outBtn = document.createElement("button");
-  outBtn.type = "button";
-  outBtn.className = "btn btn-outline btn-sm";
-  outBtn.textContent = "Logout";
-  outBtn.addEventListener("click", async () => { await logout(); location.href = "index.html"; });
-  nav.append(outBtn);
   try {
     profile = await getProfile(user.uid);
   } catch {
@@ -245,20 +467,12 @@ onAuthStateChanged(auth, async user => {
     notice("Could not verify your account. Refresh and try again.", "error");
   }
   initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
-  const allowed = canAccess(user, profile);
-  if (allowed) {
-    const insertBefore = nav.querySelector(":scope > .btn") || nav.querySelector(":scope > .nav-extras");
-    const wsLink = buildNavLink("workspace.html", "User Workspace");
-    const chatLink = buildNavLink("chat.html", "Chat");
-    if (insertBefore) {
-      nav.insertBefore(wsLink, insertBefore);
-      nav.insertBefore(chatLink, insertBefore);
-    } else {
-      nav.append(wsLink, chatLink);
-    }
-  }
+  const state = getMemberWorkspaceState(user, profile);
+  const allowed = canAccess(user, profile) && state === "approved";
+  buildDesktopNav(user, state);
+  updateMemberChrome(user, state);
   $("#submitPostCard").hidden = !allowed;
-  if ($("#createCallout")) $("#createCallout").hidden = allowed;
+  if ($("#createCallout")) $("#createCallout").hidden = true;
   const params = new URLSearchParams(location.search);
   const applyAutoLocation = res => {
     const statusEl = $("#oneClickPostLocStatus");
@@ -398,67 +612,144 @@ function renderPosts() {
     });
   }
   const box = $("#postList");
+  const feedSub = $("#lfFeedSub");
   box.replaceChildren();
   if (!list.length) {
+    if (feedSub) feedSub.textContent = "Is filter mein abhi koi approved post nahi mili";
+    const emptyWrap = document.createElement("div");
+    emptyWrap.className = "lf-empty-state";
+    const emptyTitle = document.createElement("strong");
+    emptyTitle.textContent = "Koi approved post nahi mili";
     const emptyMsg = document.createElement("p");
-    emptyMsg.className = "empty";
-    emptyMsg.textContent = "No approved posts found.";
-    box.append(emptyMsg);
+    emptyMsg.textContent = "Filter badal kar dekhein ya nayi lost/found post lagayein.";
+    emptyWrap.append(emptyTitle, emptyMsg);
+    box.append(emptyWrap);
     return;
   }
-  list.forEach(item => {
+  if (feedSub) feedSub.textContent = `${list.length} taza approved post${list.length === 1 ? "" : "s"} — amanat ki talash`;
+
+  list.forEach((item, idx) => {
     const p = nearbyPosition && !photoResults ? item.post : item;
     const distance = nearbyPosition ? distanceKm(nearbyPosition, p.approxCoordinates) : null;
-    const card = document.createElement("article"); card.className = "post-card";
+    const typeMeta = getPostTypeMeta(p.postType);
     const memberCanAct = canAccess(currentUser, profile);
+    const photoUrl = getFirstPhotoUrl(p, API_BASE);
 
-    const typeBadge = document.createElement("div");
-    const normType = p.postType === "FOUND" ? "FOUND" : p.postType === "STOLEN" ? "STOLEN" : "LOST";
-    typeBadge.className = `post-type is-${normType.toLowerCase()}`;
-    typeBadge.textContent = normType === "STOLEN" ? "STOLEN / THEFT" : normType;
+    const card = document.createElement("article");
+    card.className = "lf-post-card" + (idx === 0 ? " is-featured" : "");
+
+    const media = document.createElement("a");
+    media.className = "lf-post-media";
+    media.href = `post.html?id=${encodeURIComponent(p.id)}`;
+    media.setAttribute("aria-label", p.title || "Post details dekho");
+
+    const buildPlaceholder = () => {
+      const ph = document.createElement("div");
+      ph.className = "lf-post-ph";
+      ph.innerHTML = CATEGORY_SVGS[categoryIconKey(p.category)] || CATEGORY_SVGS.cash;
+      return ph;
+    };
+
+    if (photoUrl) {
+      const img = document.createElement("img");
+      img.src = photoUrl;
+      img.alt = p.title || "Lost or found item";
+      img.loading = idx < 3 ? "eager" : "lazy";
+      img.addEventListener("error", () => {
+        img.replaceWith(buildPlaceholder());
+      }, { once: true });
+      media.append(img);
+    } else {
+      media.append(buildPlaceholder());
+    }
+
+    const badge = document.createElement("span");
+    badge.className = `lf-type-badge ${typeMeta.badgeClass}`;
+    badge.textContent = typeMeta.label;
+    media.append(badge);
+
+    const body = document.createElement("div");
+    body.className = "lf-post-body";
 
     const heading = document.createElement("h3");
-    heading.textContent = p.title || "";
+    const headingLink = document.createElement("a");
+    headingLink.href = `post.html?id=${encodeURIComponent(p.id)}`;
+    headingLink.textContent = p.title || "Untitled item";
+    heading.append(headingLink);
+
+    const metaRow = document.createElement("div");
+    metaRow.className = "lf-post-meta";
+    const cityLabel = [p.cityName, p.district && String(p.district).toLowerCase() !== String(p.cityName || "").toLowerCase() ? p.district : ""].filter(Boolean).join(", ") || "Pakistan";
+    const timeLabel = formatRelativeTimeUr(p.publishedAt || p.createdAt);
+    const locSpan = document.createElement("span");
+    locSpan.className = "lf-meta-loc";
+    locSpan.textContent = distance !== null ? `${cityLabel} (~${Math.round(distance)} km)` : cityLabel;
+    const dotSpan = document.createElement("span");
+    dotSpan.textContent = "·";
+    const timeSpan = document.createElement("span");
+    timeSpan.textContent = timeLabel;
+    metaRow.append(locSpan, dotSpan, timeSpan);
 
     const desc = document.createElement("p");
+    desc.className = "lf-post-desc";
     desc.textContent = p.description || "";
 
     const matchedScore = photoResults?.find(result => result.post.id === p.id)?.score;
-    const meta = document.createElement("small");
-    const distPart = p.district && String(p.district).toLowerCase() !== String(p.cityName || "").toLowerCase()
-      ? `Dist. ${p.district}`
-      : "";
-    const locLine = [p.cityName, distPart, p.province].filter(Boolean).join(", ");
-    meta.textContent = [
-      `${p.category} · ${locLine} · ${p.approximateLocation}`,
-      distance !== null ? `~${Math.round(distance)} km away` : "",
-      matchedScore !== undefined ? `${Math.round(matchedScore * 100)}% visual colour similarity` : ""
-    ].filter(Boolean).join(" · ");
+    const chipRow = document.createElement("div");
+    chipRow.className = "lf-post-chips";
+    const catChip = document.createElement("span");
+    catChip.className = "lf-cat-chip";
+    catChip.textContent = p.category || "Item";
+    chipRow.append(catChip);
+    if (matchedScore !== undefined) {
+      const scoreChip = document.createElement("span");
+      scoreChip.className = "lf-cat-chip is-match";
+      scoreChip.textContent = `${Math.round(matchedScore * 100)}% Match`;
+      chipRow.append(scoreChip);
+    }
 
     const acts = document.createElement("div");
-    acts.className = "acts";
-    const detailsLink = document.createElement("a");
-    detailsLink.className = "btn btn-sm btn-outline details";
-    detailsLink.href = `post.html?id=${encodeURIComponent(p.id)}`;
-    detailsLink.textContent = "Details";
+    acts.className = "lf-post-acts";
+
+    const utilBtns = document.createElement("div");
+    utilBtns.className = "lf-post-utils";
+
     const shareBtn = document.createElement("button");
     shareBtn.type = "button";
-    shareBtn.className = "btn btn-sm btn-outline";
-    shareBtn.textContent = "Share";
+    shareBtn.className = "lf-icon-btn";
+    shareBtn.setAttribute("aria-label", `Share ${p.title || "post"}`);
+    shareBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>';
     shareBtn.addEventListener("click", () => openLfShareDialog({ ...p, status: p.status || "APPROVED" }));
-    acts.append(detailsLink, shareBtn);
+    utilBtns.append(shareBtn);
+
+    if (memberCanAct) {
+      const reportBtn = document.createElement("button");
+      reportBtn.type = "button";
+      reportBtn.className = "lf-icon-btn is-report";
+      reportBtn.setAttribute("aria-label", `Report ${p.title || "post"}`);
+      reportBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>';
+      reportBtn.addEventListener("click", async () => {
+        const reason = await askReportReason();
+        if (!reason) return;
+        try { await api("/posts/" + encodeURIComponent(p.id) + "/report", "POST", { reason }); notice("Report submitted.", "success"); }
+        catch (e) { notice(e.message, "error"); }
+      });
+      utilBtns.append(reportBtn);
+    }
 
     const chatBtn = document.createElement("button");
     chatBtn.type = "button";
-    chatBtn.className = "btn btn-sm chat";
-    chatBtn.textContent = "Chat with owner";
+    chatBtn.className = "lf-rabta-btn";
+    chatBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Rabta Karo</span>';
     chatBtn.addEventListener("click", async () => {
       if (!currentUser) {
         location.href = "login.html?next=" + encodeURIComponent(`post.html?id=${p.id}`);
         return;
       }
       if (!memberCanAct) {
-        notice("Your account must be approved and email-verified to start a chat.", "warn");
+        const st = getMemberWorkspaceState(currentUser, profile);
+        if (st === "unverified") location.href = "verify-email.html";
+        else location.href = "pending.html";
         return;
       }
       try {
@@ -466,23 +757,10 @@ function renderPosts() {
         location.href = "chat.html?chat=" + encodeURIComponent(out.chatId);
       } catch (e) { notice(e.message, "error"); }
     });
-    acts.append(chatBtn);
 
-    if (memberCanAct) {
-      const reportBtn = document.createElement("button");
-      reportBtn.type = "button";
-      reportBtn.className = "btn btn-sm btn-outline report";
-      reportBtn.textContent = "Report";
-      reportBtn.addEventListener("click", async () => {
-        const reason = await askReportReason();
-        if (!reason) return;
-        try { await api("/posts/" + encodeURIComponent(p.id) + "/report", "POST", { reason }); notice("Report submitted.", "success"); }
-        catch (e) { notice(e.message, "error"); }
-      });
-      acts.append(reportBtn);
-    }
-
-    card.append(typeBadge, heading, desc, meta, acts);
+    acts.append(utilBtns, chatBtn);
+    body.append(heading, metaRow, desc, chipRow, acts);
+    card.append(media, body);
     box.append(card);
   });
 }
@@ -719,7 +997,6 @@ $("#clearPhotoSearch").addEventListener("click", () => {
   renderPosts();
 });
 
-let postCoordinates = null;
 $("#postLocationConsent").addEventListener("change", event => {
   $("#tagPostLocation").disabled = !event.currentTarget.checked;
   if (!event.currentTarget.checked) {
@@ -781,8 +1058,16 @@ if (["LOST", "FOUND", "STOLEN"].includes(initialFilters.get("type"))) $("#lfType
 if (initialFilters.has("category") && $("#lfCategory")?.querySelector(`option[value="${CSS.escape(initialFilters.get("category"))}"]`)) {
   $("#lfCategory").value = initialFilters.get("category");
 }
-if (initialFilters.has("search")) $("#lfSearch").value = initialFilters.get("search").slice(0, 80);
-["lfType","lfCategory","lfCity","lfSort","lfSearch","lfDate"].forEach(id => $("#" + id)?.addEventListener(id === "lfSearch" ? "input" : "change", renderPosts));
+if (initialFilters.has("search")) {
+  const s = initialFilters.get("search").slice(0, 80);
+  if ($("#lfSearch")) $("#lfSearch").value = s;
+  if ($("#lfHeroSearchInput")) $("#lfHeroSearchInput").value = s;
+}
+renderCategoryTiles();
+["lfType","lfCategory","lfCity","lfSort","lfSearch","lfDate"].forEach(id => $("#" + id)?.addEventListener(id === "lfSearch" ? "input" : "change", () => {
+  if (id === "lfCategory") renderCategoryTiles();
+  renderPosts();
+}));
 
 $("#postPhotos")?.addEventListener("change", () => {
   const maxUploads = Math.max(0, 5 - generatedPhotoFiles.length);

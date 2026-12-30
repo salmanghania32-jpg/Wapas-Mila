@@ -412,41 +412,46 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
     "lost-found.html", "heroes.html", "community.html", "post.html", "chat.html", "certificate.html"
   ].includes(path);
   const isBazaarGroup = [
-    "shops.html", "partners.html", "earn.html", "shop-manager.html"
+    "shops.html", "partners.html", "earn.html", "shop-manager.html", "bazaar-guide.html"
   ].includes(path);
   const isHeroWall = path === "heroes.html";
   const isCommunity = path === "community.html";
   const isLostFound = path === "lost-found.html";
   const isPartners = path === "partners.html";
+  const isBazaarGuide = path === "bazaar-guide.html" || path === "earn.html";
   const isProfile = path === "profile.html";
   const isDealsHash = isBazaar && (location.hash === "#deals");
 
   const switchIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>';
 
+  const settingsBtnIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>';
+  const isLfSettingActive = isHeroWall || isCommunity;
+
   if (isLostFoundGroup) {
-    // STRICT LOST & FOUND BAR — Zero Bazaar / My Shop / Partner links
+    // STRICT LOST & FOUND BAR — Home | Talash | + Post | Meri Post | Setting
+    // Zero Bazaar / My Shop / Reseller / Partner links
     nav.setAttribute("aria-label", "Lost and Found navigation");
     nav.innerHTML =
       `<a class="wm-bnav-item${isLostFound ? " is-active" : ""}" href="lost-found.html"${isLostFound ? ' aria-current="page"' : ""}>` +
-        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></span>' +
-        "<span>Lost/Found</span>" +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>' +
+        "<span>Home</span>" +
       "</a>" +
-      `<a class="wm-bnav-item${isHeroWall ? " is-active" : ""}" href="heroes.html"${isHeroWall ? ' aria-current="page"' : ""}>` +
-        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z"/></svg></span>' +
-        "<span>Hero Wall</span>" +
+      `<a class="wm-bnav-item" href="lost-found.html#lfSearchSection" aria-label="Talash karo">` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></span>' +
+        "<span>Talash</span>" +
       "</a>" +
       `<a class="wm-bnav-item wm-bnav-post${isPost ? " is-active" : ""}" href="lost-found.html?create=1" data-requires-auth="1" aria-label="Post Lost or Found item"${isPost ? ' aria-current="page"' : ""}>` +
         '<span class="wm-bnav-fab" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>' +
         "<span>Post</span>" +
       "</a>" +
-      `<a class="wm-bnav-item${isCommunity ? " is-active" : ""}" href="community.html"${isCommunity ? ' aria-current="page"' : ""}>` +
-        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>' +
-        "<span>Community</span>" +
+      `<a class="wm-bnav-item${path === "chat.html" ? " is-active" : ""}" href="workspace.html#posts" data-requires-auth="1" aria-label="Meri Post aur Workspace">` +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span>' +
+        "<span>Meri Post</span>" +
       "</a>" +
-      `<a class="wm-bnav-item" href="index.html?welcome=1" aria-label="Switch portal">` +
-        `<span class="wm-bnav-ico" aria-hidden="true">${switchIcon}</span>` +
-        "<span>Switch</span>" +
-      "</a>";
+      `<button type="button" class="wm-bnav-item wm-bnav-settings${isLfSettingActive ? " is-active" : ""}" id="wmAppSettingsBtn" aria-controls="wmMobileSheet" aria-expanded="false">` +
+        `<span class="wm-bnav-ico" aria-hidden="true">${settingsBtnIcon}</span>` +
+        "<span>Setting</span>" +
+      "</button>";
   } else if (isBazaarGroup) {
     // STRICT BAZAAR & SHOP CREATOR BAR — Zero Lost & Found / Hero Wall / Post links
     nav.setAttribute("aria-label", "Bazaar and Shop navigation");
@@ -467,10 +472,10 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
         '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>' +
         "<span>Partner</span>" +
       "</a>" +
-      `<a class="wm-bnav-item" href="index.html?welcome=1" aria-label="Switch portal">` +
-        `<span class="wm-bnav-ico" aria-hidden="true">${switchIcon}</span>` +
-        "<span>Switch</span>" +
-      "</a>";
+      `<button type="button" class="wm-bnav-item wm-bnav-settings${isBazaarGuide ? " is-active" : ""}" id="wmAppSettingsBtn" aria-controls="wmMobileSheet" aria-expanded="false">` +
+        `<span class="wm-bnav-ico" aria-hidden="true">${settingsBtnIcon}</span>` +
+        "<span>Setting</span>" +
+      "</button>";
   } else {
     // GENERAL PAGES (Home fallback, Profile, Login, About, Contact)
     nav.innerHTML =
@@ -512,18 +517,84 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   const installHidden =
     window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
-  sheet.innerHTML =
-    '<div class="wm-sheet-handle" aria-hidden="true"></div>' +
-    '<div class="wm-sheet-head">' +
-      '<div class="wm-sheet-brand">' +
-        `<img src="${LOGO_SRC}" referrerpolicy="no-referrer" alt="" width="34" height="34">` +
-        '<div><strong id="wmSheetTitle">Wapas Mila</strong><span>Mera Menu</span></div>' +
+  const sheetHeaderSubtitle = isLostFoundGroup
+    ? "Lost & Found Menu"
+    : isBazaarGroup
+      ? "Bazaar & Kamai Menu"
+      : "Mera Menu";
+  const sheetGridHtml = isLostFoundGroup
+    ? '<div class="wm-sheet-label">Lost &amp; Found</div>' +
+      '<div class="wm-sheet-grid">' +
+        '<a class="wm-sheet-tile" href="workspace.html" data-requires-auth="1">' +
+          '<span class="wm-st-ico is-emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>' +
+          "<strong>User Workspace</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="chat.html" data-requires-auth="1">' +
+          '<span class="wm-st-ico is-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>' +
+          "<strong>Live Chat</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="heroes.html">' +
+          '<span class="wm-st-ico is-gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></span>' +
+          "<strong>Hero Wall</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="community.html">' +
+          '<span class="wm-st-ico is-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>' +
+          "<strong>Community</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="about.html">' +
+          '<span class="wm-st-ico is-emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span>' +
+          "<strong>About</strong>" +
+        "</a>" +
+        '<a class="wm-sheet-tile" href="contact.html">' +
+          '<span class="wm-st-ico is-gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>' +
+          "<strong>Contact</strong>" +
+        "</a>" +
       "</div>" +
-      '<button type="button" class="wm-sheet-close" id="wmSheetClose" aria-label="Menu band karein">&times;</button>' +
-    "</div>" +
-    '<div class="wm-sheet-body">' +
-      '<div class="wm-sheet-account" id="wmSheetAccount"></div>' +
-      '<div class="wm-sheet-label">Portals</div>' +
+      '<div class="wm-sheet-label">Maloomat Aur Madad</div>' +
+      '<div class="wm-sheet-list">' +
+        '<a class="wm-sheet-row" href="about.html#safety"><span>Hifazat Ke Usool</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="about.html#rules"><span>Community Ke Usool</span><span class="wm-sr-arrow">›</span></a>' +
+        '<a class="wm-sheet-row" href="index.html?welcome=1"><span>Portal Badlo</span><span class="wm-sr-arrow">›</span></a>' +
+        `<button type="button" class="wm-sheet-row wm-sheet-install" data-install-app${installHidden ? " hidden" : ""}><span>App Lagao</span><span class="wm-sr-badge">FREE</span></button>` +
+      "</div>"
+    : isBazaarGroup
+      ? '<div class="wm-sheet-label">Dukaan Aur Kamai</div>' +
+        '<div class="wm-sheet-grid">' +
+          '<a class="wm-sheet-tile" href="shop-manager.html" data-requires-auth="1">' +
+            '<span class="wm-st-ico is-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg></span>' +
+            "<strong>My Shop</strong>" +
+          "</a>" +
+          '<a class="wm-sheet-tile" href="partners.html#reseller">' +
+            '<span class="wm-st-ico is-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg></span>' +
+            "<strong>Reseller</strong>" +
+          "</a>" +
+          '<a class="wm-sheet-tile" href="partners.html#partner">' +
+            '<span class="wm-st-ico is-emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>' +
+            "<strong>Partner</strong>" +
+          "</a>" +
+          '<a class="wm-sheet-tile" href="bazaar-guide.html">' +
+            '<span class="wm-st-ico is-gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>' +
+            "<strong>Kamao Guide</strong>" +
+          "</a>" +
+          '<a class="wm-sheet-tile" href="about.html">' +
+            '<span class="wm-st-ico is-emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg></span>' +
+            "<strong>About</strong>" +
+          "</a>" +
+          '<a class="wm-sheet-tile" href="contact.html">' +
+            '<span class="wm-st-ico is-gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>' +
+            "<strong>Contact</strong>" +
+          "</a>" +
+        "</div>" +
+        '<div class="wm-sheet-label">Seekho Aur Madad</div>' +
+        '<div class="wm-sheet-list">' +
+          '<a class="wm-sheet-row" href="bazaar-guide.html#shop"><span>Dukaan Kaise Banayein</span><span class="wm-sr-arrow">›</span></a>' +
+          '<a class="wm-sheet-row" href="bazaar-guide.html#reseller"><span>Reseller Kaise Kamao</span><span class="wm-sr-arrow">›</span></a>' +
+          '<a class="wm-sheet-row" href="bazaar-guide.html#partner"><span>Partner Kaise Kamao</span><span class="wm-sr-arrow">›</span></a>' +
+          '<a class="wm-sheet-row" href="earn.html"><span>Deal &amp; Boost Plans</span><span class="wm-sr-arrow">›</span></a>' +
+          '<a class="wm-sheet-row" href="index.html?welcome=1"><span>Portal Badlo</span><span class="wm-sr-arrow">›</span></a>' +
+          `<button type="button" class="wm-sheet-row wm-sheet-install" data-install-app${installHidden ? " hidden" : ""}><span>App Lagao</span><span class="wm-sr-badge">FREE</span></button>` +
+        "</div>"
+      : '<div class="wm-sheet-label">Portals</div>' +
       '<div class="wm-sheet-grid">' +
         '<a class="wm-sheet-tile" href="shop-manager.html" data-requires-auth="1">' +
           '<span class="wm-st-ico is-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg></span>' +
@@ -557,7 +628,20 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
         '<a class="wm-sheet-row" href="about.html#safety"><span>Hifazat Ke Usool</span><span class="wm-sr-arrow">›</span></a>' +
         '<a class="wm-sheet-row" href="about.html#rules"><span>Community Ke Usool</span><span class="wm-sr-arrow">›</span></a>' +
         `<button type="button" class="wm-sheet-row wm-sheet-install" data-install-app${installHidden ? " hidden" : ""}><span>App Lagao</span><span class="wm-sr-badge">FREE</span></button>` +
+      "</div>";
+
+  sheet.innerHTML =
+    '<div class="wm-sheet-handle" aria-hidden="true"></div>' +
+    '<div class="wm-sheet-head">' +
+      '<div class="wm-sheet-brand">' +
+        `<img src="${LOGO_SRC}" referrerpolicy="no-referrer" alt="" width="34" height="34">` +
+        `<div><strong id="wmSheetTitle">Wapas Mila</strong><span>${sheetHeaderSubtitle}</span></div>` +
       "</div>" +
+      '<button type="button" class="wm-sheet-close" id="wmSheetClose" aria-label="Menu band karein">&times;</button>' +
+    "</div>" +
+    '<div class="wm-sheet-body">' +
+      '<div class="wm-sheet-account" id="wmSheetAccount"></div>' +
+      sheetGridHtml +
       '<button type="button" class="wm-sheet-logout" id="wmSheetLogoutBtn" hidden>Log Out</button>' +
       `<div class="wm-sheet-foot">&copy; ${Math.max(2027, new Date().getFullYear())} Wapas Mila · Shorkot, Punjab</div>` +
     "</div>";
@@ -661,12 +745,12 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
       small.textContent = user?.email || "Verified Account";
       info.append(strong, small);
 
-      const ordersLink = document.createElement("a");
-      ordersLink.className = "wm-sa-orders";
-      ordersLink.href = "shops.html?open=orders";
-      ordersLink.textContent = "Mere Order";
+      const shortcutLink = document.createElement("a");
+      shortcutLink.className = "wm-sa-orders";
+      shortcutLink.href = isLostFoundGroup ? "workspace.html" : "shops.html?open=orders";
+      shortcutLink.textContent = isLostFoundGroup ? "Workspace" : "Mere Order";
 
-      card.append(avatar, info, ordersLink);
+      card.append(avatar, info, shortcutLink);
       accountBox.replaceChildren(card);
     } else {
       accountBox.innerHTML =

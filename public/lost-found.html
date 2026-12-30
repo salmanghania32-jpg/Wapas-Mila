@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=103">
+<link rel="stylesheet" href="style.css?v=105">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila"><meta name="apple-mobile-web-app-title" content="Wapas Mila">
 <title>Lost &amp; Found Pakistan — Wapas Mila Recovery Hub</title>
@@ -62,21 +62,108 @@
 }
 </script>
 </head>
-<body data-page="lostfound">
+<body data-page="lostfound" class="lf-home-body">
 <div id="configBanner" class="config-banner" hidden></div>
-<header class="nav"><a class="brand" href="index.html"><span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="38" height="38"></span><span>Wapas Mila</span></a><button class="btn btn-install btn-sm install-top" data-install-app type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Install App</span></button><button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button><nav id="navLinks" class="nav-links"></nav></header>
-<main class="page-wrap wide">
-  <div id="lostAccess" class="card">
-    <h1>Lost &amp; Found</h1>
-    <p class="sub">Browse approved posts or submit a new lost/found item for Admin approval.</p>
-    <div id="lfMsg" class="alert" hidden></div>
-    <div id="lfPostShareBox" class="wm-share-card" hidden>
-      <h3 id="lfPostShareTitle">Share Your Post &amp; Wapas Mila Link</h3>
-      <p id="lfPostShareHint">Send this ready-made message to WhatsApp &amp; Facebook groups so more people can help right away.</p>
-      <pre id="lfPostSharePreview" class="wm-share-preview"></pre>
-      <div id="lfPostShareBar"></div>
+
+<!-- Desktop / Laptop Professional Top Bar (Hidden on <= 860px where emerald curved mobile hero takes over) -->
+<header class="nav wm-topnav lf-desktop-nav">
+  <a class="brand wm-brand" href="lost-found.html">
+    <span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="40" height="40"></span>
+    <span class="wm-brand-text"><strong>Lost &amp; Found</strong><small>Wapas Mila · Amanat Hub</small></span>
+  </a>
+  <button class="nav-toggle" id="navToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
+  <nav id="navLinks" class="nav-links" aria-label="Lost and Found navigation">
+    <a href="lost-found.html" aria-current="page">Lost &amp; Found</a>
+    <a href="heroes.html">Hero Wall</a>
+    <a href="community.html">Community</a>
+    <a href="about.html">About</a>
+    <a href="contact.html">Contact</a>
+    <a href="index.html?welcome=1">Portal Badlo</a>
+    <a class="btn btn-ghost btn-sm" href="login.html?next=workspace.html">Log In</a>
+    <a class="btn btn-primary btn-sm" href="signup.html?next=workspace.html">Sign Up Free →</a>
+  </nav>
+</header>
+
+<!-- Emerald & Gold Curved Hero Header (Mobile-first, also refined search band on desktop) -->
+<section class="lf-hero-band" id="lfSearchSection" aria-label="Lost and Found search">
+  <div class="lf-hero-inner">
+    <div class="lf-hero-top">
+      <a class="lf-hero-circle-btn" href="index.html?welcome=1" aria-label="Portal chuno par wapas jayein">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      </a>
+      <a class="lf-hero-brand" href="lost-found.html">
+        <span class="lf-hero-logo-ring">
+          <img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="44" height="44">
+        </span>
+        <span class="lf-hero-brand-copy">
+          <strong>Lost &amp; <em>Found</em></strong>
+          <span>— Wapas Mila —</span>
+        </span>
+      </a>
+      <a class="lf-hero-circle-btn lf-hero-bell" id="lfHeaderBellBtn" href="workspace.html#notifications" aria-label="Notifications aur Workspace">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      </a>
     </div>
-    <p id="createCallout" class="hint" hidden>Sign in and get your account approved to report an item. <a href="login.html">Login</a> or <a href="signup.html">create an account</a>.</p>
+
+    <div class="lf-hero-search-row">
+      <label class="lf-search-pill" for="lfHeroSearchInput">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="lfHeroSearchInput" type="search" placeholder="CNIC, mobile, wallet talash..." autocomplete="off">
+      </label>
+      <button type="button" class="lf-filter-gold-btn" id="lfFilterToggleBtn" aria-expanded="false" aria-controls="lfAdvancedFilters" aria-label="Filter aur talash options">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+      </button>
+    </div>
+  </div>
+</section>
+
+<main class="lf-main">
+  <!-- 2 Big Vibrant Action Cards (Matching screenshot) -->
+  <section class="lf-cta-grid" aria-label="Report lost or found item">
+    <button type="button" class="lf-cta-card is-lost" id="lfActionLostBtn">
+      <span class="lf-cta-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/><path d="M9 9.1a1.7 1.7 0 0 1 3.1.8c0 1.2-1.6 1.5-1.6 2.6"/><circle cx="10.5" cy="14.7" r=".6" fill="currentColor" stroke="none"/></svg>
+      </span>
+      <span class="lf-cta-copy">
+        <strong>Meri Cheez <br>Gum Ho Gayi</strong>
+        <small>Abhi post lagao →</small>
+      </span>
+    </button>
+
+    <button type="button" class="lf-cta-card is-found" id="lfActionFoundBtn">
+      <span class="lf-cta-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/><path d="m9 11 2 2 4-4"/></svg>
+      </span>
+      <span class="lf-cta-copy">
+        <strong>Mujhe Cheez <br>Mili Hai</strong>
+        <small>Post karke wapas dilao →</small>
+      </span>
+    </button>
+  </section>
+
+  <!-- Compact Account / Approval Status Strip -->
+  <section class="lf-member-strip" id="lfMemberStrip" aria-label="Account aur workspace access">
+    <div class="lf-member-copy">
+      <strong id="lfMemberTitle">Free Account Banao — Chat &amp; Post Unlock</strong>
+      <small id="lfMemberSub">Account approve hone par User Workspace, live chat aur safe handover khul jata hai.</small>
+    </div>
+    <div class="lf-member-actions" id="lfMemberActions">
+      <a class="lf-m-btn is-outline" href="login.html?next=workspace.html">Log In</a>
+      <a class="lf-m-btn is-solid" href="signup.html?next=workspace.html">Sign Up Free</a>
+    </div>
+  </section>
+
+  <div id="lfMsg" class="alert" hidden role="status"></div>
+  <div id="lfPostShareBox" class="wm-share-card" hidden>
+    <h3 id="lfPostShareTitle">Share Your Post &amp; Wapas Mila Link</h3>
+    <p id="lfPostShareHint">Send this ready-made message to WhatsApp &amp; Facebook groups so more people can help right away.</p>
+    <pre id="lfPostSharePreview" class="wm-share-preview"></pre>
+    <div id="lfPostShareBar"></div>
+  </div>
+  <p id="createCallout" class="hint lf-callout" hidden>Post lagane ya chat karne ke liye account banao aur Admin approval hasil karo. <a href="login.html?next=lost-found.html%3Fcreate%3D1">Log In</a> ya <a href="signup.html?next=workspace.html">Muft Account Banao</a>.</p>
+
+  <!-- Expandable Advanced Filter Drawer -->
+  <section id="lfAdvancedFilters" class="lf-filter-drawer card" hidden>
     <div class="toolbar">
       <select id="lfType" aria-label="Post type"><option value="">All (Lost + Found + Stolen)</option><option value="LOST">LOST — Kho Gaya</option><option value="FOUND">FOUND — Mila Hai</option><option value="STOLEN">STOLEN — Chori / Theft</option></select>
       <select id="lfCategory" aria-label="Category"><option value="">All categories</option><option>Mobile</option><option>Wallet</option><option>ID Card</option><option>Keys</option><option>Bag</option><option>Laptop</option><option>Watch</option><option>Jewellery</option><option>Documents</option><option>Pets</option><option>Animals &amp; Livestock</option><option>Vehicles</option><option>Machinery &amp; Tools</option><option>Electronics</option><option>Stolen / Theft</option><option>Clothing &amp; Shoes</option><option>Home &amp; Furniture</option><option>Other</option></select>
@@ -96,24 +183,44 @@
       </select>
       <button id="nearbySearch" class="btn btn-outline btn-sm" type="button">Find near me</button>
       <button id="clearNearby" class="btn btn-outline btn-sm" type="button" hidden>Clear nearby</button>
-      <span class="hint">Your current location stays in this browser; only coarse tagged post locations can match.</span>
+      <span class="hint">Aap ki live location browser se bahar nahi jati; sirf area match hota hai.</span>
     </div>
     <div class="photo-search-tools">
-      <label for="photoSearchFile">Find visually similar photos</label>
+      <label for="photoSearchFile">Photo se milta saman talash karo</label>
       <input id="photoSearchFile" type="file" accept="image/jpeg,image/png,image/webp">
       <button id="photoSearch" class="btn btn-outline btn-sm" type="button">Search by photo</button>
       <button id="clearPhotoSearch" class="btn btn-outline btn-sm" type="button" hidden>Clear photo search</button>
-      <span class="hint">Your selected image is processed in this browser and is not uploaded. Similarity is experimental and may be inaccurate.</span>
     </div>
     <div id="searchFeatureMessage" class="alert" hidden></div>
-    <div id="postList" class="post-grid"></div>
-  </div>
+  </section>
 
-  <div class="card" id="submitPostCard" style="margin-top:16px" hidden>
+  <!-- Category Icon Strip (Matching screenshot) -->
+  <section class="lf-section" aria-labelledby="lfCatHeading">
+    <div class="lf-sec-head">
+      <h2 id="lfCatHeading">Category</h2>
+      <button type="button" class="lf-see-all" id="lfCatSeeAllBtn">Sab Dekho ›</button>
+    </div>
+    <div class="lf-cat-strip" id="lfCategoryStrip" role="list" aria-label="Lost and Found categories"></div>
+  </section>
+
+  <!-- Taza Post Feed -->
+  <section class="lf-section" id="lfFeedSection" aria-labelledby="lfFeedHeading">
+    <div class="lf-sec-head lf-sec-head-bar">
+      <div>
+        <h2 id="lfFeedHeading">Taza Post</h2>
+        <p id="lfFeedSub">Pakistan aur aas paas ki latest approved posts</p>
+      </div>
+      <button type="button" class="lf-see-all" id="lfPostSeeAllBtn">Sab Dekho ›</button>
+    </div>
+    <div id="postList" class="lf-post-grid"></div>
+  </section>
+
+  <!-- Submit Post Card (Unlocked strictly for APPROVED + email-verified users) -->
+  <div class="card lf-submit-card" id="submitPostCard" hidden>
     <div class="lf-create-head">
       <span class="section-kicker">Fast &amp; Easy — Post Anything</span>
       <h2>Post Lost, Found, Stolen, Animals, Vehicles or Machinery</h2>
-      <p>Koi bhi cheez post karein — mobile, wallet, janwar/pets, bike/car, machinery, chori shuda saman ya kuch bhi. Photos automatically compress ho kar upload hoti hain.</p>
+      <p>Koi bhi cheez post karein — CNIC, mobile, wallet, bakri/janwar, bike/car, paisay, machinery ya documents. Photos automatically compress ho kar upload hoti hain.</p>
     </div>
     <form id="submitPostForm">
       <div class="grid-2">
@@ -176,15 +283,17 @@
     </form>
   </div>
 </main>
-<footer class="site-footer">
+
+<footer class="site-footer lf-footer">
   <div class="footer-main section-shell">
-    <div class="footer-about"><a class="brand footer-brand" href="index.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" alt="" width="38" height="38"></span><span>Wapas Mila</span></a><p>A trusted recovery hub that helps people recover lost belongings and recognizes honest helpers.</p></div>
-    <div class="footer-col"><h4>Explore</h4><a href="index.html">Home</a><a href="about.html">About Wapas Mila</a><a href="lost-found.html">Lost &amp; Found</a><a href="heroes.html">Hero Wall</a><a href="community.html">Community Feedback</a></div>
-    <div class="footer-col"><h4>Workspace</h4><a href="login.html">Log in</a><a href="signup.html">Create an account</a><a href="workspace.html">User Workspace</a><a href="chat.html">Private chat</a></div>
-    <div class="footer-col"><h4>Help &amp; safety</h4><p>Questions or concerns about a post? Use the Report option on the post, or message the Admin team through your account.</p><a href="about.html#safety">Safety guidelines</a></div>
+    <div class="footer-about"><a class="brand footer-brand" href="lost-found.html"><span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila logo" width="38" height="38"></span><span>Wapas Mila</span></a><p>Trusted Lost &amp; Found recovery hub — amanat wapas dilane ke liye, 100% free aur safe.</p></div>
+    <div class="footer-col"><h4>Lost &amp; Found</h4><a href="lost-found.html">Home</a><a href="heroes.html">Hero Wall</a><a href="community.html">Community</a><a href="about.html">About</a><a href="contact.html">Contact</a></div>
+    <div class="footer-col"><h4>Account &amp; Workspace</h4><a href="login.html?next=workspace.html">Log In</a><a href="signup.html?next=workspace.html">Sign Up Free</a><a href="workspace.html">User Workspace</a><a href="chat.html">Live Chat</a></div>
+    <div class="footer-col"><h4>Switch Portal</h4><p>Dukaan ya kharidari ke liye alag portal chuno.</p><a href="index.html?welcome=1">Portal Badlo →</a></div>
   </div>
-  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Jo kho jaye safar mein, usey raah dikhayein — har amanat ghar laute, har chehra muskuraye.</span></div>
+  <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Lost &amp; Found</span><span>Amanat wapas, bharosa qaaim.</span></div>
 </footer>
+
 <dialog id="lfReportDialog" aria-labelledby="lfReportTitle">
   <form id="lfReportForm">
     <h3 id="lfReportTitle" style="margin-top:0">Report This Post</h3>
@@ -208,7 +317,7 @@
   </div>
 </dialog>
 
-<script src="site.js?v=22" defer></script>
-<script type="module" src="lost-found.js?v=8"></script>
+<script src="site.js?v=23" defer></script>
+<script type="module" src="lost-found.js?v=10"></script>
 </body>
 </html>
