@@ -9,7 +9,9 @@ import {
   removePaymentAccount,
   hydratePaymentAccountsFromShop,
   serializePaymentAccountsToLegacyFields,
-  validateQuickCreateFields
+  validateQuickCreateFields,
+  isShopApproved,
+  SHOP_LOCKED_ERROR
 } from "./shop-form-logic.js";
 
 const $ = s => document.querySelector(s);
@@ -782,14 +784,93 @@ function syncShopBottomNavCounts(prodCount, orderCount) {
   }
 }
 
+function getActiveShop() {
+  return selectedShopId ? (shopsCache.find(s => s.id === selectedShopId) || null) : null;
+}
+
+function isSelectedShopLocked() {
+  const active = getActiveShop();
+  return Boolean(active && !isShopApproved(active));
+}
+
+function guardApprovedAction(showAlert = true) {
+  if (!isSelectedShopLocked()) return true;
+  if (showAlert) showMsg(SHOP_LOCKED_ERROR, "error", true);
+  return false;
+}
+
+function renderApprovalLock(shop) {
+  const card = $("#smPendingApprovalLock");
+  const locked = Boolean(shop && !isShopApproved(shop));
+  document.body.classList.toggle("is-shop-locked", locked);
+  if (!card) return;
+  card.hidden = !locked;
+  if (!locked) return;
+
+  const st = String(shop.status || "PENDING_ADMIN").toUpperCase();
+  const isRejected = st === "REJECTED";
+  const ring = $("#smLockIconRing");
+  const pill = $("#smLockStatusPill");
+  const title = $("#smLockTitle");
+  const meta = $("#smLockShopMeta");
+  const msg = $("#smLockMsg");
+  const note = $("#smLockNote");
+  const step2Text = $("#smLockStep2Text");
+
+  if (ring) ring.classList.toggle("is-rejected", isRejected);
+  if (pill) {
+    pill.textContent = isRejected ? "REJECTED / ROK DI GAYI" : "PENDING APPROVAL";
+    pill.classList.toggle("is-rejected", isRejected);
+  }
+  if (title) {
+    title.textContent = isRejected ? "Dukaan Approve Nahi Hui" : "Admin Approval Ka Intezar Hai";
+  }
+  if (meta) {
+    meta.textContent = `${shop.name || "Meri Dukaan"} · ${shop.city || "Pakistan"}${shop.area ? ` (${shop.area})` : ""}`;
+  }
+  if (msg) {
+    msg.textContent = isRejected
+      ? "Aap ki dukaan ki darkhwast abhi approve nahi hui. Jab tak Admin review karke approve na kare, dashboard lock rahega aur koi activity nahi ho sakti."
+      : "Aap ki dukaan ki darkhwast Admin ko mil gayi hai. Security aur quality check ke baad jab Admin approve karega, tab aap ka mukammal dashboard khul jayega — is se pehle koi activity nahi ho sakti.";
+  }
+  const rejectReason = String(shop.rejectionReason || shop.adminNote || "").trim();
+  if (note) {
+    note.hidden = !rejectReason;
+    note.textContent = rejectReason ? `Admin Note: ${rejectReason}` : "";
+  }
+  if (step2Text) {
+    step2Text.textContent = isRejected
+      ? "Admin review / approval ka intezar hai (Contact ya Feedback se rabta karein)"
+      : "Admin aap ki dukaan check aur approve kar raha hai";
+  }
+}
+
 function setDashTab(tab) {
-  const hasShop = Boolean(selectedShopId);
+  const active = getActiveShop();
+  const hasShop = Boolean(active);
+  const locked = Boolean(active && !isShopApproved(active));
   activeDashTab = hasShop ? tab : "settings";
   const isCreateMode = !hasShop;
+
+  renderApprovalLock(active);
   document.body.classList.toggle("is-shop-create", isCreateMode);
-  document.body.classList.toggle("is-shop-dash-active", hasShop);
-  document.body.classList.toggle("is-meri-dukaan", Boolean(hasShop && activeDashTab === "overview"));
-  if ($("#smShopBottomBar")) $("#smShopBottomBar").hidden = !hasShop;
+  document.body.classList.toggle("is-shop-dash-active", Boolean(hasShop && !locked));
+  document.body.classList.toggle("is-meri-dukaan", Boolean(hasShop && !locked && activeDashTab === "overview"));
+  if ($("#smShopBottomBar")) $("#smShopBottomBar").hidden = !hasShop || locked;
+
+  if (locked) {
+    if ($("#smStoreHeader")) $("#smStoreHeader").hidden = true;
+    if ($("#smSubNav")) $("#smSubNav").hidden = true;
+    if ($("#smOverviewSection")) $("#smOverviewSection").hidden = true;
+    if ($("#smProductsCard")) $("#smProductsCard").hidden = true;
+    if ($("#smOrdersSection")) $("#smOrdersSection").hidden = true;
+    if ($("#smRatingsSection")) $("#smRatingsSection").hidden = true;
+    if ($("#smDealsSection")) $("#smDealsSection").hidden = true;
+    if ($("#smSettingsSection")) $("#smSettingsSection").hidden = true;
+    if ($("#smShopSelector")) $("#smShopSelector").hidden = shopsCache.length <= 1;
+    return;
+  }
+
   document.querySelectorAll("[data-sm-tab]").forEach(btn => {
     btn.classList.toggle("is-active", btn.getAttribute("data-sm-tab") === activeDashTab);
   });
@@ -854,7 +935,7 @@ function renderShopGiftBanner(shop) {
 function renderStoreHeader(shop) {
   const head = $("#smStoreHeader");
   const nav = $("#smSubNav");
-  if (!shop) {
+  if (!shop || !isShopApproved(shop)) {
     if (head) head.hidden = true;
     if (nav) nav.hidden = true;
     renderShopGiftBanner(null);
@@ -1534,7 +1615,13 @@ function renderShopTabs() {
         setDashTab("overview");
         $("#smProdForm").hidden = true;
         resetProdForm();
-        await Promise.all([loadProducts(shop.id), loadOrders(shop.id), loadAnalytics(shop.id)]);
+        if (isShopApproved(shop)) {
+          await Promise.all([loadProducts(shop.id), loadOrders(shop.id), loadAnalytics(shop.id)]);
+        } else {
+          productsCache = [];
+          ordersCache = [];
+          analyticsCache = null;
+        }
       }
     }, h("span", { text: shop.name }), h("small", { text: ` · ${shop.productCount || 0}` }))
   ));
@@ -1880,8 +1967,15 @@ async function loadMyShops() {
     const active = shopsCache.find(s => s.id === selectedShopId) || null;
     fillShopForm(active);
     if (active) {
-      setDashTab(location.hash === "#smDealsSection" ? "deals" : "overview");
-      await Promise.all([loadProducts(active.id), loadOrders(active.id), loadMyDeals(), loadAnalytics(active.id)]);
+      if (isShopApproved(active)) {
+        setDashTab(location.hash === "#smDealsSection" ? "deals" : "overview");
+        await Promise.all([loadProducts(active.id), loadOrders(active.id), loadMyDeals(), loadAnalytics(active.id)]);
+      } else {
+        productsCache = [];
+        ordersCache = [];
+        analyticsCache = null;
+        setDashTab("overview");
+      }
     } else {
       setDashTab("settings");
     }
@@ -1997,8 +2091,25 @@ async function copyCurrentStoreLink() {
 $("#smShopCopyLinkBtn")?.addEventListener("click", copyCurrentStoreLink);
 $("#smHeaderCopyLinkBtn")?.addEventListener("click", copyCurrentStoreLink);
 
+$("#smLockRefreshBtn")?.addEventListener("click", async () => {
+  const btn = $("#smLockRefreshBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Check ho raha hai..."; }
+  try {
+    await loadMyShops();
+    const active = getActiveShop();
+    if (active && isShopApproved(active)) {
+      showMsg("Mubarak ho! Aap ki dukaan approve ho gayi hai. Dashboard khul gaya ✓", "success", true);
+    } else {
+      showMsg("Abhi bhi Admin approval ka intezar hai. Thori der baad dobara check karein.", "info", true);
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Status Dobara Check Karein"; }
+  }
+});
+
 $("#smShopForm")?.addEventListener("submit", async e => {
   e.preventDefault();
+  if (selectedShopId && !guardApprovedAction(true)) return;
   showFormMsg("");
   const name = $("#smShopName").value.trim();
   const city = $("#smShopCity").value.trim();
@@ -2067,15 +2178,20 @@ $("#smShopForm")?.addEventListener("submit", async e => {
       renderOrders();
       renderAnalyticsDashboard();
       setDashTab("overview");
-      showMsg("Mubarak ho! Dukaan ban gayi — ab Photo Kheecho dabao aur pehla product lagao.", "success");
-      const aiCard = $("#mdAiCard");
-      if (aiCard) {
-        aiCard.scrollIntoView({ behavior: "smooth", block: "start" });
-        aiCard.classList.add("is-pulse-focus");
-        setTimeout(() => aiCard.classList.remove("is-pulse-focus"), 2200);
+      if (isShopApproved(data.shop)) {
+        showMsg("Mubarak ho! Dukaan ban gayi — ab Photo Kheecho dabao aur pehla product lagao.", "success");
+        const aiCard = $("#mdAiCard");
+        if (aiCard) {
+          aiCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          aiCard.classList.add("is-pulse-focus");
+          setTimeout(() => aiCard.classList.remove("is-pulse-focus"), 2200);
+        }
+        setTimeout(() => $("#mdOpenCameraBtn")?.focus({ preventScroll: true }), 260);
+        await Promise.all([loadAnalytics(data.shop.id), loadMyDeals()]);
+      } else {
+        showMsg("Shukriya! Dukaan ki darkhwast Admin ko bhej di gayi hai. Approval ke baad dashboard khulega.", "success");
+        $("#smPendingApprovalLock")?.scrollIntoView({ behavior: "smooth", block: "start" });
       }
-      setTimeout(() => $("#mdOpenCameraBtn")?.focus({ preventScroll: true }), 260);
-      await Promise.all([loadAnalytics(data.shop.id), loadMyDeals()]);
     }
   } catch (err) {
     showFormMsg(err.message || "Dukaan save nahi ho saki. Dobara try karein.", "error");
@@ -2150,7 +2266,7 @@ $("#smProdImgRemoveBtn")?.addEventListener("click", () => {
 
 $("#smProdForm")?.addEventListener("submit", async e => {
   e.preventDefault();
-  if (!selectedShopId) return;
+  if (!selectedShopId || !guardApprovedAction(true)) return;
   const btn = $("#smProdSaveBtn");
   btn.disabled = true;
   const editId = $("#smProdEditId").value.trim();
@@ -2246,12 +2362,7 @@ $("#smDealProofRemoveBtn")?.addEventListener("click", () => {
 
 $("#smDealForm")?.addEventListener("submit", async e => {
   e.preventDefault();
-  if (!selectedShopId) return;
-  const shop = shopsCache.find(s => s.id === selectedShopId);
-  if (shop && shop.status !== "APPROVED") {
-    showMsg("Your shop must be approved by Admin before submitting a paid deal.", "error", true);
-    return;
-  }
+  if (!selectedShopId || !guardApprovedAction(true)) return;
   const productId = $("#smDealProduct").value;
   if (!productId) { showMsg("Pehle product add aur select karein.", "error", true); return; }
   const prod = getSelectedDealProduct();
@@ -2320,7 +2431,7 @@ function captureShopReferralCode() {
 
 // ---------- Meri Dukaan AI Dashboard Event Wiring ----------
 $("#mdOpenToggle")?.addEventListener("change", async e => {
-  if (!selectedShopId) return;
+  if (!selectedShopId || !guardApprovedAction(true)) { e.target.checked = !e.target.checked; return; }
   const wantOpen = Boolean(e.target.checked);
   syncMdOpenState(wantOpen);
   try {
@@ -2394,7 +2505,7 @@ $("#mdPickCleanBtn")?.addEventListener("click", () => setAiPhotoSelection("clean
 
 $("#mdQuickProdForm")?.addEventListener("submit", async e => {
   e.preventDefault();
-  if (!selectedShopId || !currentUser) return;
+  if (!selectedShopId || !currentUser || !guardApprovedAction(true)) return;
   setMdQuickMsg("");
   const title = $("#mdProdTitle").value.trim();
   const category = $("#mdProdCategory").value || "Grocery & General";
@@ -2459,6 +2570,7 @@ $("#mdQuickProdForm")?.addEventListener("submit", async e => {
 $("#mdCloseEditBtn")?.addEventListener("click", () => $("#smQuickEditDialog")?.close());
 $("#mdQuickEditForm")?.addEventListener("submit", async e => {
   e.preventDefault();
+  if (!guardApprovedAction(true)) return;
   const id = $("#mdEditProdId").value.trim();
   const prod = productsCache.find(p => p.id === id);
   if (!prod) return;

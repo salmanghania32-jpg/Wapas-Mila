@@ -618,8 +618,13 @@ function buildShopReviewsSection(shopId) {
     }, "★")
   );
   const commentInput = h("textarea", {
-    rows: "2", maxlength: "500", placeholder: "Apna tajurba likhein (optional)...",
+    rows: "2", maxlength: "500", placeholder: "Choti si baat likhein (e.g. Cheeni time par mil gayi)...",
     style: "width:100%;padding:9px 11px;border-radius:10px;border:1px solid #CFDED4;font-size:.86rem;margin-bottom:8px"
+  });
+  const ruleNote = h("p", {
+    class: "hint",
+    style: "margin:0 0 8px;font-size:.78rem",
+    text: "Sirf order deliver honay ke baad aap 1 se 5 star aur review de sakte hain."
   });
   const submitBtn = h("button", { type: "button", class: "btn btn-sm" }, "Rating Bhejo");
 
@@ -629,16 +634,17 @@ function buildShopReviewsSection(shopId) {
       const data = await res.json();
       const total = Number(data.totalReviews) || 0;
       const avg = Number(data.avgRating) || 0;
-      summaryLine.textContent = total ? `Rating: ★ ${avg.toFixed(1)} / 5 (${total} reviews)` : "Gahakon Ki Rating (pehle rate karein)";
+      summaryLine.textContent = total ? `Asal Rating: ★ ${avg.toFixed(1)} / 5 (${total} reviews)` : "Grahakon Ki Rating (pehle rate karein)";
       const reviews = Array.isArray(data.reviews) ? data.reviews : [];
       if (!reviews.length) { listWrap.replaceChildren(h("p", { class: "hint", text: "Abhi koi review nahi." })); return; }
       listWrap.replaceChildren(...reviews.slice(0, 8).map(r =>
         h("article", { class: "wm-review-card" },
           h("div", { class: "wm-review-head" },
-            h("strong", { text: r.reviewerName || "Buyer" }),
+            h("strong", { text: `${r.reviewerName || "Buyer"}${r.reviewerCity ? " · " + r.reviewerCity : ""}` }),
             h("span", { class: "wm-review-stars", text: starText(r.stars) })
           ),
-          r.comment ? h("p", { text: r.comment }) : null
+          r.comment ? h("p", { text: r.comment }) : null,
+          r.adminReply ? h("p", { class: "hint", style: "margin:4px 0 0;color:#15803D;font-weight:600", text: `Admin Jawab: ${r.adminReply}` }) : null
         )
       ));
     } catch {
@@ -669,7 +675,7 @@ function buildShopReviewsSection(shopId) {
     }
   });
 
-  wrap.append(summaryLine, h("div", { style: "margin-top:8px" }, h("div", { class: "wm-star-picker" }, ...starButtons), commentInput, submitBtn, statusEl), listWrap);
+  wrap.append(summaryLine, ruleNote, h("div", { style: "margin-top:6px" }, h("div", { class: "wm-star-picker" }, ...starButtons), commentInput, submitBtn, statusEl), listWrap);
   loadReviews();
   return wrap;
 }

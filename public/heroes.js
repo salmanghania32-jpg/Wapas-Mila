@@ -18,6 +18,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const THANKED_KEY = "wm_hero_thanked_v1";
 
 let allHeroes = [];
+let monthlyChampions = null;
 let monthlyTotalReturned = 0;
 let allTimeTotalReturned = 0;
 let activeTab = "month";
@@ -367,14 +368,55 @@ async function loadHeroes() {
     if (!res.ok) throw new Error(data.error || "Hero Wall load nahi ho saka.");
     const monthKey = data.monthKey;
     allHeroes = (Array.isArray(data.heroes) ? data.heroes : []).map(h => normalizeHeroRecord(h, monthKey));
+    monthlyChampions = data.monthlyChampions || null;
     monthlyTotalReturned = Math.max(0, Math.floor(Number(data.monthlyTotalReturned) || 0));
     allTimeTotalReturned = Math.max(0, Math.floor(Number(data.allTimeTotalReturned) || 0));
     showMsg("");
+    renderChampionsStrip();
     renderWall();
   } catch {
     allHeroes = [];
+    monthlyChampions = null;
+    renderChampionsStrip();
     renderWall();
   }
+}
+
+function renderChampionsStrip() {
+  const card = $("#hwChampsCard");
+  const grid = $("#hwChampsGrid");
+  const mkEl = $("#hwChampsMonth");
+  if (!card || !grid) return;
+  const c = monthlyChampions;
+  if (!c || (!c.bestShop && !c.bestReseller && !c.bestPartner)) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  if (mkEl) mkEl.textContent = c.monthKey || "";
+  const items = [];
+  if (c.bestShop) {
+    items.push(h("div", { class: "hw-champ-item" },
+      h("span", { class: "hw-champ-role", text: "👑 Top Dukaan" }),
+      h("strong", { text: c.bestShop.name || "Top Dukaan" }),
+      h("small", { text: `📍 ${c.bestShop.city || "Shorkot"} • ${c.bestShop.deliveredOrders || 0} Deliver` })
+    ));
+  }
+  if (c.bestReseller) {
+    items.push(h("div", { class: "hw-champ-item" },
+      h("span", { class: "hw-champ-role", text: "🥇 #1 Reseller" }),
+      h("strong", { text: c.bestReseller.firstName || "Reseller" }),
+      h("small", { text: `📍 ${c.bestReseller.city || "Shorkot"} • ${c.bestReseller.deliveredOrders || 0} Deliver` })
+    ));
+  }
+  if (c.bestPartner) {
+    items.push(h("div", { class: "hw-champ-item" },
+      h("span", { class: "hw-champ-role", text: "🤝 Top Partner" }),
+      h("strong", { text: c.bestPartner.firstName || "Partner" }),
+      h("small", { text: `📍 ${c.bestPartner.city || "Shorkot"} • ${c.bestPartner.shopsCount || 0} Dukaanen` })
+    ));
+  }
+  grid.replaceChildren(...items);
 }
 
 // Wire tabs, city selector, Sab Dekho

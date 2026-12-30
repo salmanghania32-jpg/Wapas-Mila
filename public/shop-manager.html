@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=101">
+<link rel="stylesheet" href="style.css?v=102">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -74,6 +74,49 @@
 
   <div id="smWorkspace" hidden>
     <div class="wm-sm-tabs" id="smShopSelector" aria-label="Your shops"></div>
+
+    <!-- Admin Approval Lock Card (shown when shop status !== APPROVED — blocks ALL dashboard activity) -->
+    <section id="smPendingApprovalLock" class="sm-lock-card" hidden aria-live="polite">
+      <div class="sm-lock-hero">
+        <span class="sm-lock-brand">
+          <img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="24" height="24">
+          <span>Wapas Mila · Bazaar</span>
+        </span>
+        <div class="sm-lock-icon-ring" id="smLockIconRing" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <span class="sm-lock-status-pill" id="smLockStatusPill">PENDING APPROVAL</span>
+        <h2 id="smLockTitle">Admin Approval Ka Intezar Hai</h2>
+        <p class="sm-lock-shop-meta" id="smLockShopMeta">—</p>
+      </div>
+      <div class="sm-lock-body">
+        <p class="sm-lock-msg" id="smLockMsg">
+          Aap ki dukaan ki darkhwast Admin ko mil gayi hai. Security aur quality check ke baad jab Admin approve karega, tab aap ka mukammal dashboard khul jayega — is se pehle koi activity nahi ho sakti.
+        </p>
+        <div class="sm-lock-note" id="smLockNote" hidden></div>
+        <div class="sm-lock-steps" aria-label="Approval progress">
+          <div class="sm-lock-step">
+            <span class="sm-lock-step-num" aria-hidden="true">✓</span>
+            <span>Dukaan ki darkhwast submit ho chuki hai</span>
+          </div>
+          <div class="sm-lock-step is-wait" id="smLockStep2">
+            <span class="sm-lock-step-num" aria-hidden="true">2</span>
+            <span id="smLockStep2Text">Admin aap ki dukaan check aur approve kar raha hai</span>
+          </div>
+          <div class="sm-lock-step is-locked">
+            <span class="sm-lock-step-num" aria-hidden="true">3</span>
+            <span>Approval ke baad products, orders aur deals unlock honge</span>
+          </div>
+        </div>
+        <div class="sm-lock-actions">
+          <button type="button" class="sm-lock-btn-primary" id="smLockRefreshBtn">Status Dobara Check Karein</button>
+          <div class="sm-lock-btn-row">
+            <a class="sm-lock-btn-sec" href="shops.html">Bazaar Dekho</a>
+            <a class="sm-lock-btn-sec" href="index.html?welcome=1">Portal Badlo</a>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- Store Identity Header (shown when managing an existing shop) -->
     <section class="wm-sm-store-head" id="smStoreHeader" hidden>
@@ -960,8 +1003,8 @@
   </button>
 </nav>
 
-<script src="site.js?v=20" defer></script>
-<script type="module" src="shop-manager.js?v=12"></script>
+<script src="site.js?v=21" defer></script>
+<script type="module" src="shop-manager.js?v=13"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

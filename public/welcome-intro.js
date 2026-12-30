@@ -86,11 +86,6 @@
     if (params.get("welcome") === "0" || params.get("skipIntro") === "1") return true;
     const hash = window.location.hash || "";
     if (hash && hash.length > 1) return true;
-    const remaining = readCycleRemaining();
-    if (remaining !== null && remaining > 0) {
-      writeCycleRemaining(remaining - 1);
-      return true;
-    }
     return false;
   }
 
@@ -223,20 +218,11 @@
     if (!reducedMotion) {
       projectAndDraw(now);
     }
-    if (startTime) {
-      const elapsed = now - startTime;
-      updateCountdownUI(elapsed);
-      if (elapsed >= AUTO_MS) {
-        dismissIntro();
-        return;
-      }
-    }
     rafId = window.requestAnimationFrame(frame);
   }
 
   function scheduleAutoDismiss() {
     window.clearTimeout(autoTimer);
-    autoTimer = window.setTimeout(() => dismissIntro(), AUTO_MS);
   }
 
   function dismissIntro(immediate = false) {
@@ -288,27 +274,11 @@
   skipBtn?.addEventListener("click", () => dismissIntro());
   navCards.forEach(card => {
     card.addEventListener("click", () => {
-      writeCycleRemaining(SKIPS_BETWEEN_LOGOS);
-      dismissIntro(true);
+      writeCycleRemaining(0);
     });
-  });
-  document.addEventListener("keydown", e => {
-    if (!dismissed && (e.key === "Escape" || (e.key === "Enter" && (document.activeElement === curtain || document.activeElement === document.body)))) {
-      dismissIntro();
-    }
   });
   window.addEventListener("resize", () => {
     if (!dismissed) resizeCanvas();
-  }, { passive: true });
-
-  // Swipe up anywhere on mobile splash dismisses naturally
-  let touchStartY = 0;
-  curtain.addEventListener("touchstart", e => {
-    touchStartY = e.touches?.[0]?.clientY || 0;
-  }, { passive: true });
-  curtain.addEventListener("touchend", e => {
-    const endY = e.changedTouches?.[0]?.clientY || 0;
-    if (touchStartY && touchStartY - endY > 56) dismissIntro();
   }, { passive: true });
 
   // Allow instant replay from navigation/sidebar button

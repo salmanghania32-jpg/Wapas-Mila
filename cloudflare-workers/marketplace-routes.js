@@ -13,6 +13,20 @@ import {
   shouldHoldPayoutOnWalletChange,
   evaluateReferralFraud
 } from "../public/partner-security-logic.js";
+import {
+  normalizePeriod,
+  getMonthKey,
+  getPreviousMonthKey,
+  rankShops,
+  rankResellers,
+  rankPartners,
+  buildWeeklyOrderBars,
+  sortReviewsForAdmin,
+  buildAdminAlerts,
+  buildMonthlyChampionsPayload,
+  computeRatingStats,
+  isInPeriod
+} from "../public/admin-report-logic.js";
 
 const SHOPS_COLLECTION = "shops";
 const SHOP_PRODUCTS_COLLECTION = "shop_products";
@@ -1308,6 +1322,9 @@ export function registerMarketplaceRoutes(helpers) {
           stars,
           comment: String(r.comment || ""),
           reviewerName: String(r.reviewerName || "Buyer"),
+          reviewerCity: String(r.reviewerCity || ""),
+          adminReply: String(r.adminReply || ""),
+          repliedAt: tsMs(r.repliedAt),
           createdAt: tsMs(r.updatedAt || r.createdAt)
         };
       }).sort((a, b) => b.createdAt - a.createdAt);
@@ -1490,6 +1507,9 @@ export function registerMarketplaceRoutes(helpers) {
       const current = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
       if (!current) return apiError("Shop not found.", 404);
       if (current.ownerUid !== authUser.uid) return apiError("You can only edit your own shop.", 403);
+      if (String(current.status || "").toUpperCase() !== "APPROVED") {
+        return apiError("Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.", 403);
+      }
       const name = text(body?.name, 2, 80);
       const category = SHOP_CATEGORIES.has(body?.category) ? body.category : current.category;
       const customCategory = category === "Other"
@@ -1557,6 +1577,9 @@ export function registerMarketplaceRoutes(helpers) {
       const current = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
       if (!current) return apiError("Shop not found.", 404);
       if (current.ownerUid !== authUser.uid) return apiError("You can only update your own shop.", 403);
+      if (String(current.status || "").toUpperCase() !== "APPROVED") {
+        return apiError("Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.", 403);
+      }
       const isOpen = body?.isOpen !== false;
       await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, { isOpen, updatedAt: FirestoreTimestamp.fromMillis(Date.now()) });
       return json({ ok: true, isOpen });
@@ -1621,6 +1644,9 @@ export function registerMarketplaceRoutes(helpers) {
       const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
       if (!shopData) return apiError("Shop not found.", 404);
       if (shopData.ownerUid !== authUser.uid) return apiError("You can only add products to your own shop.", 403);
+      if (String(shopData.status || "").toUpperCase() !== "APPROVED") {
+        return apiError("Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.", 403);
+      }
       const existingProds = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
         filters: [fieldFilter("shopId", shopId)],
         limit: 105
@@ -1681,6 +1707,12 @@ export function registerMarketplaceRoutes(helpers) {
       const current = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
       if (!current) return apiError("Product not found.", 404);
       if (current.ownerUid !== authUser.uid) return apiError("You can only edit your own products.", 403);
+      if (current.shopId) {
+        const parentShop = await readDocument(db, `${SHOPS_COLLECTION}/${current.shopId}`);
+        if (!parentShop || String(parentShop.status || "").toUpperCase() !== "APPROVED") {
+          return apiError("Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.", 403);
+        }
+      }
       const title = text(body?.title, 2, 100);
       const price = Math.round(Number(body?.price) || 0);
       const originalPrice = Math.max(0, Math.round(Number(body?.originalPrice) || 0));
@@ -1726,6 +1758,12 @@ export function registerMarketplaceRoutes(helpers) {
       const current = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
       if (!current) return apiError("Product not found.", 404);
       if (current.ownerUid !== authUser.uid) return apiError("You can only delete your own products.", 403);
+      if (current.shopId) {
+        const parentShop = await readDocument(db, `${SHOPS_COLLECTION}/${current.shopId}`);
+        if (!parentShop || String(parentShop.status || "").toUpperCase() !== "APPROVED") {
+          return apiError("Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.", 403);
+        }
+      }
       if (current.imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${current.imageMediaId}`).catch(() => {});
       await db.deleteDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`);
       if (current.shopId) {
@@ -2487,8 +2525,8 @@ export function registerMarketplaceRoutes(helpers) {
       ]);
       if (!shop) return apiError("Shop not found.", 404);
       if (shop.ownerUid !== uid) return apiError("You can only promote deals for your own shop.", 403);
-      if (shop.status !== "APPROVED") {
-        return apiError("Your shop must be approved by Admin before submitting a paid deal.", 400);
+      if (String(shop.status || "").toUpperCase() !== "APPROVED") {
+        return apiError("Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.", 403);
       }
       if (!prod || prod.shopId !== shopId) {
         return apiError("Selected product does not belong to this shop.", 404);
@@ -2876,6 +2914,12 @@ export function registerMarketplaceRoutes(helpers) {
       if (data.shopOwnerUid !== authUser.uid && !adminOk) {
         return apiError("Not authorized to update this order.", 403);
       }
+      if (!adminOk && data.shopId) {
+        const parentShop = await readDocument(db, `${SHOPS_COLLECTION}/${data.shopId}`);
+        if (!parentShop || String(parentShop.status || "").toUpperCase() !== "APPROVED") {
+          return apiError("Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.", 403);
+        }
+      }
       const nowTs = FirestoreTimestamp.fromMillis(Date.now());
       const patch = { status: nextStatus, updatedAt: nowTs };
       if (nextStatus === "DELIVERED") patch.paymentStatus = "PAID";
@@ -3053,17 +3097,34 @@ export function registerMarketplaceRoutes(helpers) {
       if (!shop) return apiError("Shop not found.", 404);
       if (shop.status !== "APPROVED") return apiError("Reviews are enabled for approved shops.", 400);
       if (shop.ownerUid === authUser.uid) return apiError("Shop owners cannot review their own shop.", 403);
+      const buyerOrders = await db.queryCollection(SHOP_ORDERS_COLLECTION, {
+        filters: [fieldFilter("buyerUid", authUser.uid)],
+        limit: 100
+      });
+      const deliveredOrder = buyerOrders.find(d => {
+        const o = d.fields || {};
+        return String(o.shopId || "") === shopId && String(o.status || "").toUpperCase() === "DELIVERED";
+      });
+      if (!deliveredOrder) {
+        return apiError("Review sirf order deliver honay ke baad diya ja sakta hai.", 403);
+      }
+      const orderData = deliveredOrder.fields || {};
       const stars = Math.round(Number(body?.stars));
       if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
-        return apiError("Please select a rating between 1 and 5 stars.", 400);
+        return apiError("1 se 5 star ke darmiyan rating chunein.", 400);
       }
       const comment = text(body?.comment, 0, 500) || "";
       const reviewId = `rev_${shopId}_${authUser.uid}`.slice(0, 120);
       const nowTs = FirestoreTimestamp.fromMillis(Date.now());
       await db.setDocument(`${SHOP_REVIEWS_COLLECTION}/${reviewId}`, {
         shopId,
+        shopName: String(shop.name || "Dukaan").slice(0, 100),
+        orderId: uidFromDocument(deliveredOrder),
+        orderCode: String(orderData.orderCode || "").slice(0, 24),
         reviewerUid: authUser.uid,
-        reviewerName: String(authUser.displayName || "Verified Buyer").slice(0, 80),
+        reviewerName: String(orderData.buyerName || authUser.displayName || "Verified Buyer").slice(0, 80),
+        reviewerCity: String(orderData.city || "").slice(0, 60),
+        reviewerPhone: normalizePkWhatsapp(orderData.buyerPhone) || String(orderData.buyerPhone || "").slice(0, 24),
         stars, comment, createdAt: nowTs, updatedAt: nowTs
       }, { merge: true });
 
@@ -3071,17 +3132,478 @@ export function registerMarketplaceRoutes(helpers) {
         filters: [fieldFilter("shopId", shopId)],
         limit: 200
       });
-      let sum = 0;
-      for (const d of allReviews) {
-        sum += Math.min(5, Math.max(1, Math.round(Number(d.fields?.stars) || 0)));
-      }
-      const ratingCount = allReviews.length;
-      const ratingAvg = ratingCount ? Math.round((sum / ratingCount) * 10) / 10 : 0;
-      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, { ratingAvg, ratingCount, updatedAt: nowTs }).catch(() => {});
-      return json({ ok: true, ratingAvg, ratingCount }, 201);
+      const stats = computeRatingStats(allReviews.map(d => d.fields || {}));
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, { ratingAvg: stats.avgRating, ratingCount: stats.reviewCount, updatedAt: nowTs }).catch(() => {});
+      return json({ ok: true, ratingAvg: stats.avgRating, ratingCount: stats.reviewCount }, 201);
     } catch (e) {
       cleanError(e, "Submit shop review");
       return apiError("Could not submit review right now.");
+    }
+  });
+
+  // ---------- User Feedback, Admin Report, Entity Controls & Monthly Hero Wall Champions ----------
+  const USER_FEEDBACK_COLLECTION = "user_feedback";
+  const ADMIN_WARNINGS_COLLECTION = "admin_warnings";
+  const MONTHLY_CHAMPIONS_COLLECTION = "monthly_champions";
+
+  register("POST", "/api/feedback", "public", async ({ request, env, body, db }) => {
+    try {
+      const lim = await rateLimit(request, db, env, 10, 60 * 60 * 1000, "user-feedback");
+      if (lim) return lim;
+      const rawKind = String(body?.kind || "SUGGESTION").trim().toUpperCase();
+      const kind = ["SUGGESTION", "COMPLAINT", "SHOP_COMPLAINT"].includes(rawKind) ? rawKind : "SUGGESTION";
+      const name = text(body?.name, 2, 80);
+      const message = text(body?.message, 5, 1000);
+      if (!name) return apiError("Apna naam likhein (kam az kam 2 haroof).", 400);
+      if (!message) return apiError("Apni rai ya shikayat likhein (kam az kam 5 haroof).", 400);
+      const city = text(body?.city, 0, 60) || "";
+      const phone = normalizePkWhatsapp(body?.phone) || text(body?.phone, 0, 24) || "";
+      const shopName = text(body?.shopName, 0, 100) || "";
+      const shopId = POST_ID.test(String(body?.shopId || "")) ? String(body.shopId) : "";
+      const pageSource = text(body?.pageSource, 0, 40) || "home";
+      const id = `fb_${randomHex(8)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      await db.setDocument(`${USER_FEEDBACK_COLLECTION}/${id}`, {
+        kind, name, city, phone, shopName, shopId, message, pageSource, uid: "",
+        adminReply: "", repliedAt: null, status: "OPEN",
+        createdAt: nowTs, updatedAt: nowTs
+      });
+      return json({ ok: true, id, message: "Shukriya! Aap ki rai / shikayat Admin ko mil gayi hai." }, 201);
+    } catch (e) {
+      cleanError(e, "Feedback submit");
+      return apiError("Abhi send nahi ho saka. Dobara koshish karein.");
+    }
+  });
+
+  register("GET", "/api/admin/feedback", "admin", async ({ db }) => {
+    try {
+      const rows = await db.queryCollection(USER_FEEDBACK_COLLECTION, { limit: 200 });
+      const feedback = rows.map(d => {
+        const f = d.fields || {};
+        return {
+          id: uidFromDocument(d),
+          kind: String(f.kind || "SUGGESTION"),
+          name: String(f.name || "Member"),
+          city: String(f.city || ""),
+          phone: String(f.phone || ""),
+          shopName: String(f.shopName || ""),
+          shopId: String(f.shopId || ""),
+          message: String(f.message || ""),
+          pageSource: String(f.pageSource || ""),
+          uid: String(f.uid || ""),
+          adminReply: String(f.adminReply || ""),
+          status: String(f.status || "OPEN"),
+          repliedAt: tsMs(f.repliedAt),
+          createdAt: tsMs(f.createdAt)
+        };
+      }).sort((a, b) => {
+        const aOpen = !a.adminReply;
+        const bOpen = !b.adminReply;
+        if (aOpen !== bOpen) return aOpen ? -1 : 1;
+        return b.createdAt - a.createdAt;
+      });
+      return json({ ok: true, feedback });
+    } catch (e) {
+      cleanError(e, "Admin feedback list");
+      return apiError("Feedback load nahi ho saka.");
+    }
+  });
+
+  register("POST", "/api/admin/feedback/:id/action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const id = String(params.id || "");
+      if (!POST_ID.test(id)) return apiError("Invalid feedback id.", 400);
+      const data = await readDocument(db, `${USER_FEEDBACK_COLLECTION}/${id}`);
+      if (!data) return apiError("Feedback nahi mila.", 404);
+      const action = String(body?.action || "").trim().toUpperCase();
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+
+      if (action === "DELETE") {
+        await db.deleteDocument(`${USER_FEEDBACK_COLLECTION}/${id}`);
+        return json({ ok: true, deleted: true, id });
+      }
+      if (action === "REPLY") {
+        const reply = text(body?.reply, 2, 1000);
+        if (!reply) return apiError("Jawab likhein.", 400);
+        await db.updateDocument(`${USER_FEEDBACK_COLLECTION}/${id}`, {
+          adminReply: reply, status: "REPLIED", repliedAt: nowTs, updatedAt: nowTs
+        });
+        if (data.uid) {
+          await db.addDocument("notifications", {
+            uid: data.uid, type: "ADMIN_REPLY", title: "Wapas Mila Admin ka Jawab",
+            message: reply.slice(0, 400), read: false, createdAt: nowTs
+          }).catch(() => {});
+        }
+        return json({ ok: true, id, adminReply: reply, status: "REPLIED" });
+      }
+      if (action === "WARN_SHOP") {
+        if (!data.shopId) return apiError("Is shikayat ke sath koi shop ID juri nahi hai.", 400);
+        const warnMsg = text(body?.message, 3, 600) || `Customer shikayat: ${String(data.message || "").slice(0, 200)}`;
+        const shop = await readDocument(db, `${SHOPS_COLLECTION}/${data.shopId}`);
+        if (!shop) return apiError("Dukaan nahi mili.", 404);
+        const ownerUid = String(shop.ownerUid || "");
+        await db.addDocument(ADMIN_WARNINGS_COLLECTION, {
+          entityType: "shop", entityId: data.shopId, ownerUid, message: warnMsg,
+          sourceFeedbackId: id, adminUid: admin?.uid || "", createdAt: nowTs
+        });
+        if (ownerUid) {
+          await db.addDocument("notifications", {
+            uid: ownerUid, type: "ADMIN_WARNING", title: "Admin Warning — Dukaan",
+            message: warnMsg.slice(0, 400), read: false, createdAt: nowTs
+          }).catch(() => {});
+        }
+        await db.updateDocument(`${USER_FEEDBACK_COLLECTION}/${id}`, { status: "WARNED", updatedAt: nowTs });
+        return json({ ok: true, id, status: "WARNED" });
+      }
+      return apiError("Invalid action.", 400);
+    } catch (e) {
+      cleanError(e, "Admin feedback action");
+      return apiError("Action poora nahi ho saka.");
+    }
+  });
+
+  register("GET", "/api/admin/report", "admin", async ({ url, db }) => {
+    try {
+      const nowMs = Date.now();
+      const period = normalizePeriod(url?.searchParams?.get("period"));
+      const currentMk = getMonthKey(nowMs);
+      const prevMk = getPreviousMonthKey(nowMs);
+
+      const [
+        shopDocs, orderDocs, reviewDocs, resellerDocs, partnerDocs,
+        resCommDocs, prtCommDocs, warningDocs, feedbackDocs, prevChamp
+      ] = await Promise.all([
+        db.queryCollection(SHOPS_COLLECTION, { limit: 300 }).catch(() => []),
+        db.queryCollection(SHOP_ORDERS_COLLECTION, { limit: 1000 }).catch(() => []),
+        db.queryCollection(SHOP_REVIEWS_COLLECTION, { limit: 500 }).catch(() => []),
+        db.queryCollection(RESELLERS_COLLECTION, { limit: 300 }).catch(() => []),
+        db.queryCollection(PARTNERS_COLLECTION, { limit: 300 }).catch(() => []),
+        db.queryCollection(COMMISSIONS_COLLECTION, { limit: 1000 }).catch(() => []),
+        db.queryCollection(PARTNER_COMMISSIONS_COLLECTION, { limit: 1000 }).catch(() => []),
+        db.queryCollection(ADMIN_WARNINGS_COLLECTION, { limit: 500 }).catch(() => []),
+        db.queryCollection(USER_FEEDBACK_COLLECTION, { limit: 200 }).catch(() => []),
+        readDocument(db, `${MONTHLY_CHAMPIONS_COLLECTION}/${prevMk}`).catch(() => null)
+      ]);
+
+      const shops = (shopDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }));
+      const orders = (orderDocs || []).map(d => {
+        const o = d.fields || {};
+        return { id: uidFromDocument(d), ...o, createdAt: tsMs(o.createdAt), updatedAt: tsMs(o.updatedAt), deliveredAt: tsMs(o.deliveredAt) };
+      });
+      const shopNameById = new Map(shops.map(s => [s.id, s.name || "Dukaan"]));
+      const reviews = (reviewDocs || []).map(d => {
+        const r = d.fields || {};
+        return {
+          id: uidFromDocument(d),
+          shopId: String(r.shopId || ""),
+          shopName: String(r.shopName || shopNameById.get(String(r.shopId || "")) || "Dukaan"),
+          reviewerUid: String(r.reviewerUid || ""),
+          reviewerName: String(r.reviewerName || "Buyer"),
+          reviewerCity: String(r.reviewerCity || ""),
+          reviewerPhone: String(r.reviewerPhone || ""),
+          stars: Math.min(5, Math.max(1, Math.round(Number(r.stars) || 0))),
+          comment: String(r.comment || ""),
+          adminReply: String(r.adminReply || ""),
+          repliedAt: tsMs(r.repliedAt),
+          createdAt: tsMs(r.updatedAt || r.createdAt)
+        };
+      });
+      const resellers = (resellerDocs || []).map(d => ({ uid: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }));
+      const partners = (partnerDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }));
+      const resComms = (resCommDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }));
+      const prtComms = (prtCommDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }));
+      const warnings = (warningDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }));
+      const feedback = (feedbackDocs || []).map(d => {
+        const f = d.fields || {};
+        return {
+          id: uidFromDocument(d),
+          kind: String(f.kind || "SUGGESTION"),
+          name: String(f.name || "Member"),
+          city: String(f.city || ""),
+          phone: String(f.phone || ""),
+          shopName: String(f.shopName || ""),
+          shopId: String(f.shopId || ""),
+          message: String(f.message || ""),
+          pageSource: String(f.pageSource || ""),
+          adminReply: String(f.adminReply || ""),
+          status: String(f.status || "OPEN"),
+          repliedAt: tsMs(f.repliedAt),
+          createdAt: tsMs(f.createdAt)
+        };
+      }).sort((a, b) => {
+        const aOpen = !a.adminReply;
+        const bOpen = !b.adminReply;
+        if (aOpen !== bOpen) return aOpen ? -1 : 1;
+        return b.createdAt - a.createdAt;
+      });
+
+      const shopRank = rankShops({ shops, orders, reviews, warnings, period, nowMs });
+      const resellerRank = rankResellers({ resellers, orders, commissions: resComms, period, nowMs });
+      const partnerRank = rankPartners({ partners, shops, orders, commissions: prtComms, period, nowMs });
+      const weeklyBars = buildWeeklyOrderBars(orders, nowMs);
+      const sortedReviews = sortReviewsForAdmin(reviews);
+      const alerts = buildAdminAlerts({ shops, orders, reviews, feedback, resellers, partners });
+
+      let todayOrders = 0;
+      let todaySale = 0;
+      for (const o of orders) {
+        const st = String(o.status || "").toUpperCase();
+        if (st === "CANCELLED" || st === "RETURNED") continue;
+        const ts = st === "DELIVERED" ? (o.deliveredAt || o.updatedAt || o.createdAt) : (o.createdAt || o.updatedAt);
+        if (isInPeriod(ts, "today", nowMs)) {
+          todayOrders += 1;
+          if (st === "DELIVERED") todaySale += Math.max(0, Math.round(Number(o.totalAmount || o.subtotal || 0)));
+        }
+      }
+      const pendingEarnings =
+        resellerRank.list.reduce((s, r) => s + r.pendingAmount, 0) +
+        partnerRank.list.reduce((s, p) => s + p.pendingAmount, 0);
+      const newApps =
+        shops.filter(s => String(s.status || "").toUpperCase() === "PENDING").length +
+        resellers.filter(r => String(r.status || "").toUpperCase() === "PENDING").length +
+        partners.filter(p => String(p.status || "").toUpperCase() === "PENDING").length;
+
+      let monthlyChampions = prevChamp || null;
+      let autoPublished = false;
+      if (!prevChamp) {
+        const prevShopRank = rankShops({ shops, orders, reviews, warnings, monthKey: prevMk, nowMs });
+        const prevResRank = rankResellers({ resellers, orders, commissions: resComms, monthKey: prevMk, nowMs });
+        const prevPrtRank = rankPartners({ partners, shops, orders, commissions: prtComms, monthKey: prevMk, nowMs });
+        const candidate = buildMonthlyChampionsPayload({
+          monthKey: prevMk, shopRank: prevShopRank, resellerRank: prevResRank, partnerRank: prevPrtRank, publishedAt: nowMs
+        });
+        if (candidate.bestShop || candidate.bestReseller || candidate.bestPartner) {
+          await db.setDocument(`${MONTHLY_CHAMPIONS_COLLECTION}/${prevMk}`, candidate).catch(() => {});
+          monthlyChampions = candidate;
+          autoPublished = true;
+        }
+      }
+
+      return json({
+        ok: true, period, monthKey: currentMk, previousMonthKey: prevMk, autoPublished,
+        kpis: { todayOrders, todaySale, pendingEarnings, newApps },
+        alerts,
+        shops: shopRank.list, bestShop: shopRank.bestShop, weakestShop: shopRank.weakestShop,
+        resellers: resellerRank.list, bestReseller: resellerRank.bestReseller,
+        partners: partnerRank.list, bestPartner: partnerRank.bestPartner,
+        reviews: sortedReviews, feedback, weeklyBars, monthlyChampions
+      }, 200, { "Cache-Control": "no-store" });
+    } catch (e) {
+      cleanError(e, "Admin report");
+      return apiError("Report load nahi ho saka.");
+    }
+  });
+
+  register("GET", "/api/admin/report/history", "admin", async ({ url, db }) => {
+    try {
+      const type = String(url?.searchParams?.get("type") || "").trim().toLowerCase();
+      const id = String(url?.searchParams?.get("id") || "").trim();
+      if (!["shop", "reseller", "partner"].includes(type) || !POST_ID.test(id)) {
+        return apiError("Invalid type ya id.", 400);
+      }
+      const [warningDocs, allOrderDocs] = await Promise.all([
+        db.queryCollection(ADMIN_WARNINGS_COLLECTION, { filters: [fieldFilter("entityId", id)], limit: 50 }).catch(() => []),
+        db.queryCollection(SHOP_ORDERS_COLLECTION, { limit: 600 }).catch(() => [])
+      ]);
+      const warnings = (warningDocs || [])
+        .map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }))
+        .filter(w => String(w.entityType || "").toLowerCase() === type)
+        .sort((a, b) => b.createdAt - a.createdAt);
+
+      let entity = null;
+      let orders = [];
+      let reviews = [];
+      let commissions = [];
+      let linkedShops = [];
+      let ownerUid = "";
+
+      if (type === "shop") {
+        const s = await readDocument(db, `${SHOPS_COLLECTION}/${id}`);
+        if (!s) return apiError("Dukaan nahi mili.", 404);
+        ownerUid = String(s.ownerUid || "");
+        entity = { id, name: s.name || "Dukaan", city: s.city || "", whatsapp: s.whatsapp || "", status: s.status || "", payoutHold: Boolean(s.payoutHold) };
+        orders = (allOrderDocs || [])
+          .map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt), deliveredAt: tsMs(d.fields?.deliveredAt) }))
+          .filter(o => o.shopId === id).sort((a, b) => b.createdAt - a.createdAt).slice(0, 60);
+        const revDocs = await db.queryCollection(SHOP_REVIEWS_COLLECTION, { filters: [fieldFilter("shopId", id)], limit: 50 }).catch(() => []);
+        reviews = (revDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.updatedAt || d.fields?.createdAt) }))
+          .sort((a, b) => b.createdAt - a.createdAt);
+      } else if (type === "reseller") {
+        const r = await readDocument(db, `${RESELLERS_COLLECTION}/${id}`);
+        if (!r) return apiError("Reseller nahi mila.", 404);
+        ownerUid = id;
+        const code = normalizeReferralCode(r.code);
+        entity = { id, name: r.fullName || r.name || "Reseller", city: r.city || "", whatsapp: r.whatsapp || "", code, status: r.status || "", payoutHold: Boolean(r.payoutHold) };
+        orders = (allOrderDocs || [])
+          .map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt), deliveredAt: tsMs(d.fields?.deliveredAt) }))
+          .filter(o => normalizeReferralCode(o.referralCode) === code && code).sort((a, b) => b.createdAt - a.createdAt).slice(0, 60);
+        const cDocs = await db.queryCollection(COMMISSIONS_COLLECTION, { filters: [fieldFilter("resellerUid", id)], limit: 80 }).catch(() => []);
+        commissions = (cDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }))
+          .sort((a, b) => b.createdAt - a.createdAt);
+      } else {
+        const p = await readDocument(db, `${PARTNERS_COLLECTION}/${id}`);
+        if (!p) return apiError("Partner nahi mila.", 404);
+        ownerUid = String(p.uid || "");
+        const code = normalizeReferralCode(p.partnerCode || p.code);
+        entity = { id, name: p.fullName || p.name || "Partner", city: p.city || "", whatsapp: p.whatsapp || "", code, status: p.status || "", payoutHold: Boolean(p.payoutHold) };
+        if (code) {
+          const lsDocs = await db.queryCollection(SHOPS_COLLECTION, { filters: [fieldFilter("referralCodeUsed", code)], limit: 50 }).catch(() => []);
+          linkedShops = (lsDocs || []).map(d => ({ id: uidFromDocument(d), name: d.fields?.name || "Dukaan", city: d.fields?.city || "", status: d.fields?.status || "" }));
+          const sIds = new Set(linkedShops.map(x => x.id));
+          orders = (allOrderDocs || [])
+            .map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt), deliveredAt: tsMs(d.fields?.deliveredAt) }))
+            .filter(o => sIds.has(o.shopId)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 60);
+        }
+        const pcDocs = await db.queryCollection(PARTNER_COMMISSIONS_COLLECTION, { filters: [fieldFilter("partnerId", id)], limit: 80 }).catch(() => []);
+        commissions = (pcDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }))
+          .sort((a, b) => b.createdAt - a.createdAt);
+      }
+
+      let messages = [];
+      if (ownerUid) {
+        const mDocs = await db.queryCollection("notifications", { filters: [fieldFilter("uid", ownerUid)], limit: 40 }).catch(() => []);
+        messages = (mDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}), createdAt: tsMs(d.fields?.createdAt) }))
+          .filter(m => String(m.type || "").startsWith("ADMIN_")).sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
+      }
+      return json({ ok: true, type, entity, orders, reviews, commissions, linkedShops, warnings, messages });
+    } catch (e) {
+      cleanError(e, "Admin report history");
+      return apiError("History load nahi ho saki.");
+    }
+  });
+
+  register("POST", "/api/admin/entity-action", "admin", async ({ admin, body, db }) => {
+    try {
+      const type = String(body?.type || "").trim().toLowerCase();
+      const id = String(body?.id || "").trim();
+      const action = String(body?.action || "").trim().toUpperCase();
+      if (!["shop", "reseller", "partner"].includes(type) || !POST_ID.test(id)) {
+        return apiError("Invalid type ya id.", 400);
+      }
+      const collectionName = type === "shop" ? SHOPS_COLLECTION : type === "reseller" ? RESELLERS_COLLECTION : PARTNERS_COLLECTION;
+      const data = await readDocument(db, `${collectionName}/${id}`);
+      if (!data) return apiError("Record nahi mila.", 404);
+      const ownerUid = type === "reseller" ? id : String(data.ownerUid || data.uid || "");
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+
+      if (action === "DELETE") {
+        await db.deleteDocument(`${collectionName}/${id}`);
+        return json({ ok: true, deleted: true, type, id });
+      }
+      if (action === "HOLD" || action === "RELEASE") {
+        const hold = action === "HOLD";
+        await db.updateDocument(`${collectionName}/${id}`, { payoutHold: hold, updatedAt: nowTs });
+        return json({ ok: true, type, id, payoutHold: hold });
+      }
+      if (action === "MESSAGE" || action === "WARN") {
+        const msg = text(body?.message, 2, 600);
+        if (!msg) return apiError("Paigham likhein.", 400);
+        if (action === "WARN") {
+          await db.addDocument(ADMIN_WARNINGS_COLLECTION, {
+            entityType: type, entityId: id, ownerUid, message: msg,
+            adminUid: admin?.uid || "", createdAt: nowTs
+          });
+        }
+        if (ownerUid) {
+          const label = type === "shop" ? "Dukaan" : type === "reseller" ? "Reseller" : "Partner";
+          await db.addDocument("notifications", {
+            uid: ownerUid,
+            type: action === "WARN" ? "ADMIN_WARNING" : "ADMIN_MESSAGE",
+            title: action === "WARN" ? `Admin Warning — ${label}` : `Admin Paigham — ${label}`,
+            message: msg, read: false, createdAt: nowTs
+          }).catch(() => {});
+        }
+        return json({ ok: true, type, id, action });
+      }
+      return apiError("Invalid action.", 400);
+    } catch (e) {
+      cleanError(e, "Admin entity action");
+      return apiError("Action poora nahi ho saka.");
+    }
+  });
+
+  register("POST", "/api/admin/reviews/:reviewId/action", "admin", async ({ params, body, db }) => {
+    try {
+      const reviewId = String(params.reviewId || "").trim();
+      if (!POST_ID.test(reviewId)) return apiError("Invalid review id.", 400);
+      const data = await readDocument(db, `${SHOP_REVIEWS_COLLECTION}/${reviewId}`);
+      if (!data) return apiError("Review nahi mila.", 404);
+      const action = String(body?.action || "").trim().toUpperCase();
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+
+      if (action === "DELETE") {
+        await db.deleteDocument(`${SHOP_REVIEWS_COLLECTION}/${reviewId}`);
+        if (data.shopId) {
+          const allRev = await db.queryCollection(SHOP_REVIEWS_COLLECTION, {
+            filters: [fieldFilter("shopId", data.shopId)], limit: 200
+          });
+          const stats = computeRatingStats(allRev.map(d => d.fields || {}));
+          await db.updateDocument(`${SHOPS_COLLECTION}/${data.shopId}`, {
+            ratingAvg: stats.avgRating, ratingCount: stats.reviewCount, updatedAt: nowTs
+          }).catch(() => {});
+        }
+        return json({ ok: true, deleted: true, reviewId });
+      }
+      if (action === "REPLY") {
+        const reply = text(body?.reply, 2, 600);
+        if (!reply) return apiError("Jawab likhein.", 400);
+        await db.updateDocument(`${SHOP_REVIEWS_COLLECTION}/${reviewId}`, {
+          adminReply: reply, repliedAt: nowTs, updatedAt: nowTs
+        });
+        if (data.reviewerUid) {
+          await db.addDocument("notifications", {
+            uid: data.reviewerUid, type: "ADMIN_REVIEW_REPLY",
+            title: "Aap ke review par Admin ka jawab",
+            message: reply.slice(0, 400), read: false, createdAt: nowTs
+          }).catch(() => {});
+        }
+        return json({ ok: true, reviewId, adminReply: reply });
+      }
+      return apiError("Invalid action.", 400);
+    } catch (e) {
+      cleanError(e, "Admin review action");
+      return apiError("Review action poora nahi ho saka.");
+    }
+  });
+
+  register("POST", "/api/admin/hero-wall/publish-champions", "admin", async ({ body, db }) => {
+    try {
+      const nowMs = Date.now();
+      const requestedMk = String(body?.monthKey || "").trim();
+      const targetMk = /^\d{4}-\d{2}$/.test(requestedMk) ? requestedMk : getMonthKey(nowMs);
+      const [shopDocs, orderDocs, reviewDocs, resellerDocs, partnerDocs, resCommDocs, prtCommDocs, warningDocs] = await Promise.all([
+        db.queryCollection(SHOPS_COLLECTION, { limit: 300 }).catch(() => []),
+        db.queryCollection(SHOP_ORDERS_COLLECTION, { limit: 1000 }).catch(() => []),
+        db.queryCollection(SHOP_REVIEWS_COLLECTION, { limit: 500 }).catch(() => []),
+        db.queryCollection(RESELLERS_COLLECTION, { limit: 300 }).catch(() => []),
+        db.queryCollection(PARTNERS_COLLECTION, { limit: 300 }).catch(() => []),
+        db.queryCollection(COMMISSIONS_COLLECTION, { limit: 1000 }).catch(() => []),
+        db.queryCollection(PARTNER_COMMISSIONS_COLLECTION, { limit: 1000 }).catch(() => []),
+        db.queryCollection(ADMIN_WARNINGS_COLLECTION, { limit: 500 }).catch(() => [])
+      ]);
+      const shops = (shopDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}) }));
+      const orders = (orderDocs || []).map(d => {
+        const o = d.fields || {};
+        return { id: uidFromDocument(d), ...o, createdAt: tsMs(o.createdAt), updatedAt: tsMs(o.updatedAt), deliveredAt: tsMs(o.deliveredAt) };
+      });
+      const reviews = (reviewDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}) }));
+      const resellers = (resellerDocs || []).map(d => ({ uid: uidFromDocument(d), ...(d.fields || {}) }));
+      const partners = (partnerDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}) }));
+      const resComms = (resCommDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}) }));
+      const prtComms = (prtCommDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}) }));
+      const warnings = (warningDocs || []).map(d => ({ id: uidFromDocument(d), ...(d.fields || {}) }));
+
+      const shopRank = rankShops({ shops, orders, reviews, warnings, monthKey: targetMk, nowMs });
+      const resellerRank = rankResellers({ resellers, orders, commissions: resComms, monthKey: targetMk, nowMs });
+      const partnerRank = rankPartners({ partners, shops, orders, commissions: prtComms, monthKey: targetMk, nowMs });
+      const payload = buildMonthlyChampionsPayload({
+        monthKey: targetMk, shopRank, resellerRank, partnerRank, publishedAt: nowMs
+      });
+      await db.setDocument(`${MONTHLY_CHAMPIONS_COLLECTION}/${targetMk}`, payload);
+      return json({ ok: true, monthlyChampions: payload });
+    } catch (e) {
+      cleanError(e, "Publish champions");
+      return apiError("Hero Wall update nahi ho saka.");
     }
   });
 
@@ -3982,12 +4504,16 @@ export function registerMarketplaceRoutes(helpers) {
           }, monthKey);
         })
         .filter(Boolean);
-      return json({ ok: true, heroes, monthlyTotalReturned, allTimeTotalReturned, monthKey }, 200, {
+      const champDocs = await db.queryCollection(MONTHLY_CHAMPIONS_COLLECTION, { limit: 24 }).catch(() => []);
+      const monthlyChampions = (champDocs || [])
+        .map(d => ({ monthKey: uidFromDocument(d), ...(d.fields || {}) }))
+        .sort((a, b) => String(b.monthKey || "").localeCompare(String(a.monthKey || "")))[0] || null;
+      return json({ ok: true, heroes, monthlyTotalReturned, allTimeTotalReturned, monthKey, monthlyChampions }, 200, {
         "Cache-Control": "public, max-age=30"
       });
     } catch (e) {
       cleanError(e, "Public hero-wall");
-      return json({ ok: true, heroes: [], monthlyTotalReturned: 0, allTimeTotalReturned: 0, monthKey });
+      return json({ ok: true, heroes: [], monthlyTotalReturned: 0, allTimeTotalReturned: 0, monthKey, monthlyChampions: null });
     }
   });
 

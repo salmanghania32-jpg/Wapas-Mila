@@ -223,3 +223,10 @@ export function validateQuickCreateFields(fields = {}) {
   const waOk = isValidPkWhatsapp(fields.whatsapp);
   return { nameOk, cityOk, waOk, allOk: nameOk && cityOk && waOk };
 }
+
+export const SHOP_LOCKED_ERROR = "Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega.";
+
+export function isShopApproved(shop) {
+  return String(shop?.status || "").trim().toUpperCase() === "APPROVED";
+}
+

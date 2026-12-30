@@ -11,7 +11,9 @@ import {
   removePaymentAccount,
   hydratePaymentAccountsFromShop,
   serializePaymentAccountsToLegacyFields,
-  validateQuickCreateFields
+  validateQuickCreateFields,
+  isShopApproved,
+  SHOP_LOCKED_ERROR
 } from "../public/shop-form-logic.js";
 
 test("quick shop categories include Kiryana, Mobile, Kapray, Khana, Other", () => {
@@ -95,3 +97,15 @@ test("validateQuickCreateFields returns live checkmark flags", () => {
     { nameOk: false, cityOk: false, waOk: false, allOk: false }
   );
 });
+
+test("isShopApproved strictly locks every non-APPROVED shop status", () => {
+  assert.equal(isShopApproved({ status: "APPROVED" }), true);
+  assert.equal(isShopApproved({ status: "approved" }), true);
+  assert.equal(isShopApproved({ status: "PENDING" }), false);
+  assert.equal(isShopApproved({ status: "PENDING_ADMIN" }), false);
+  assert.equal(isShopApproved({ status: "REJECTED" }), false);
+  assert.equal(isShopApproved({}), false);
+  assert.equal(isShopApproved(null), false);
+  assert.match(SHOP_LOCKED_ERROR, /Admin approval/i);
+});
+

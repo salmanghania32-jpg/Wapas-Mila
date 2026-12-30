@@ -256,6 +256,31 @@ class MemoryAdapter {
         createdAt: FirestoreTimestamp.now()
       });
     }
+    if (path === "user_feedback/fb-1") {
+      return document(path, {
+        kind: "SUGGESTION",
+        name: "Ali Khan",
+        city: "Shorkot",
+        phone: "03001234567",
+        message: "App bohat achi hai!",
+        status: "OPEN",
+        adminReply: "",
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "shop_reviews/rev-1") {
+      return document(path, {
+        shopId: "shop-1",
+        shopName: "Test Shop",
+        reviewerUid: "other-1",
+        reviewerName: "Fatima",
+        reviewerCity: "Shorkot",
+        stars: 2,
+        comment: "Delivery late thi",
+        adminReply: "",
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
     if (path === "payment_requests/pay-1") {
       return document(path, {
         uid: "member-1",
@@ -509,6 +534,11 @@ const routeBodies = {
   },
   "/api/orders/:orderId/status": { status: "CONFIRMED" },
   "/api/shops/:shopId/reviews": { stars: 5, comment: "Fast delivery and original product!" },
+  "/api/feedback": { kind: "SUGGESTION", name: "Ali Khan", city: "Shorkot", message: "App bohat achi hai, shukriya!", pageSource: "home" },
+  "/api/admin/feedback/:id/action": { action: "REPLY", reply: "Shukriya aap ki rai ka!" },
+  "/api/admin/entity-action": { type: "shop", id: "shop-1", action: "MESSAGE", message: "Assalam o Alaikum" },
+  "/api/admin/reviews/:reviewId/action": { action: "REPLY", reply: "Shukriya aap ke review ka!" },
+  "/api/admin/hero-wall/publish-champions": { monthKey: "2026-11" },
   "/api/payments/verify-and-submit": {
     planId: "URGENT_24H",
     amount: 150,
@@ -530,6 +560,7 @@ function samplePath(route) {
     if (name === "linkId") return "link-1";
     if (name === "dealId") return "deal-1";
     if (name === "orderId") return "ord-1";
+    if (name === "reviewId") return "rev-1";
     if (name === "index") return "0";
     if (name === "action") {
       if (route.path.includes("/admin/posts/")) return "remove";
@@ -554,6 +585,7 @@ function samplePath(route) {
       if (route.path.startsWith("/api/admin/partners")) return "prt-1";
       if (route.path.startsWith("/api/admin/commissions")) return "com-1";
       if (route.path.startsWith("/api/admin/payment-requests")) return "pay-1";
+      if (route.path.startsWith("/api/admin/feedback")) return "fb-1";
       if (route.path.includes("/returned-items/")) return "returned-post";
       return "post-1";
     }
@@ -574,7 +606,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 153);
+  assert.equal(apiRouteInventory.length, 161);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -1727,3 +1759,185 @@ test("Worker supports Shop creation, Reseller join/approval unique referral link
   )).json();
   assert.equal(bellAfter.unreadCount, 0);
 });
+
+test("Worker enforces delivered-order reviews, handles feedback & admin report, and publishes privacy-safe monthly champions", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const store = new Map();
+  const adapter = new MemoryAdapter(env);
+  const origGet = adapter.getDocument.bind(adapter);
+  const origSet = adapter.setDocument.bind(adapter);
+  const origUpdate = adapter.updateDocument.bind(adapter);
+  const origDelete = adapter.deleteDocument.bind(adapter);
+  const origQuery = adapter.queryCollection.bind(adapter);
+
+  adapter.getDocument = async path => store.has(path) ? document(path, store.get(path)) : origGet(path);
+  adapter.setDocument = async (path, data, opts) => {
+    const prev = opts?.merge ? (store.get(path) || {}) : {};
+    store.set(path, { ...prev, ...data });
+    return origSet(path, data, opts);
+  };
+  adapter.updateDocument = async (path, patch) => {
+    store.set(path, { ...(store.get(path) || {}), ...patch });
+    return origUpdate(path, patch);
+  };
+  adapter.deleteDocument = async path => {
+    store.delete(path);
+    return origDelete(path);
+  };
+  adapter.queryCollection = async (col, opts) => {
+    const matches = [];
+    for (const [k, v] of store.entries()) {
+      if (!k.startsWith(`${col}/`)) continue;
+      const ok = (opts?.filters || []).every(f => {
+        const key = f?.fieldFilter?.field?.fieldPath || f?.field;
+        const val = f?.fieldFilter?.value?.stringValue ?? f?.value;
+        return !key || v[key] === val;
+      });
+      if (ok) matches.push(document(k, v));
+    }
+    if (matches.length) return matches;
+    return origQuery(col, opts);
+  };
+
+  // 1) Feedback submission (public) -> admin list
+  const fbRes = await handleRequest(new Request("https://worker.test/api/feedback", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "SHOP_COMPLAINT", name: "Hassan", city: "Jhang", phone: "03001112233", shopName: "Test Shop", message: "Order late mila hai" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(fbRes.status, 201);
+  const fbBody = await fbRes.json();
+  assert.equal(fbBody.ok, true);
+
+  const fbList = await handleRequest(new Request("https://worker.test/api/admin/feedback", {
+    headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(fbList.status, 200);
+  const fbListBody = await fbList.json();
+  assert.ok(fbListBody.feedback.some(x => x.id === fbBody.id));
+
+  // 2) Delivered-order review gate: blocked when buyer has NO delivered order
+  store.set("shops/shop-1", {
+    ownerUid: "owner-shop-1",
+    name: "Ahmed Kiryana",
+    city: "Shorkot",
+    status: "APPROVED",
+    whatsapp: "03009998877"
+  });
+  const blockedRev = await handleRequest(new Request("https://worker.test/api/shops/shop-1/reviews", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ stars: 5, comment: "Great!" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(blockedRev.status, 403);
+
+  store.set("shop_orders/ord-deliv-1", {
+    orderCode: "WM-DEL1",
+    shopId: "shop-1",
+    buyerUid: "member-1",
+    buyerName: "Fatima",
+    buyerPhone: "03005556677",
+    city: "Shorkot",
+    status: "DELIVERED",
+    totalAmount: 2400,
+    createdAt: FirestoreTimestamp.now(),
+    deliveredAt: FirestoreTimestamp.now()
+  });
+
+  const allowedRev = await handleRequest(new Request("https://worker.test/api/shops/shop-1/reviews", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ stars: 4, comment: "Cheeni time par mil gayi" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(allowedRev.status, 201);
+
+  const pubRev = await handleRequest(new Request("https://worker.test/api/public/shops/shop-1/reviews"), env, { adapter, rateLimit: false });
+  const pubRevBody = await pubRev.json();
+  assert.equal(pubRevBody.ok, true);
+  assert.equal(pubRevBody.reviews.some(r => "reviewerPhone" in r), false);
+
+  // 3) Admin report returns rankings + 7-day chart + KPIs
+  const repRes = await handleRequest(new Request("https://worker.test/api/admin/report?period=week", {
+    headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(repRes.status, 200);
+  const rep = await repRes.json();
+  assert.equal(rep.ok, true);
+  assert.equal(rep.weeklyBars.bars.length, 7);
+  assert.equal(rep.bestShop.id, "shop-1");
+
+  // 4) Publish monthly champions and verify Hero Wall exposes zero PII
+  const nowMk = new Date().toISOString().slice(0, 7);
+  const pubChampRes = await handleRequest(new Request("https://worker.test/api/admin/hero-wall/publish-champions", {
+    method: "POST",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({ monthKey: nowMk })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(pubChampRes.status, 200);
+  const pubChamp = await pubChampRes.json();
+  assert.equal(pubChamp.monthlyChampions.bestShop.name, "Ahmed Kiryana");
+  assert.equal("whatsapp" in pubChamp.monthlyChampions.bestShop, false);
+
+  const heroWallRes = await handleRequest(new Request("https://worker.test/api/public/hero-wall"), env, { adapter, rateLimit: false });
+  const heroWall = await heroWallRes.json();
+  assert.equal(heroWall.ok, true);
+  assert.equal(heroWall.monthlyChampions?.bestShop?.name, "Ahmed Kiryana");
+});
+
+test("Worker locks all mutating shop dashboard actions with 403 until shop is APPROVED", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const store = new Map();
+  const adapter = new MemoryAdapter(env);
+  const origGet = adapter.getDocument.bind(adapter);
+  adapter.getDocument = async path => store.has(path) ? document(path, store.get(path)) : origGet(path);
+
+  store.set("shops/shop-pending-1", {
+    ownerUid: "member-1",
+    name: "Nayi Dukaan",
+    city: "Shorkot",
+    whatsapp: "03001234567",
+    category: "Grocery & General",
+    status: "PENDING_ADMIN",
+    isOpen: true,
+    productCount: 0,
+    createdAt: FirestoreTimestamp.now()
+  });
+  store.set("shop_products/prd-pending-1", {
+    shopId: "shop-pending-1",
+    ownerUid: "member-1",
+    title: "Cheeni 1kg",
+    price: 150,
+    category: "Grocery & General",
+    stockStatus: "IN_STOCK",
+    stockCount: 10
+  });
+  store.set("shop_orders/ord-pending-1", {
+    shopId: "shop-pending-1",
+    shopOwnerUid: "member-1",
+    status: "PENDING",
+    orderCode: "WM-LOCK1"
+  });
+
+  const checks = [
+    ["PUT", "/api/shops/shop-pending-1", { name: "Nayi Dukaan 2", city: "Shorkot", whatsapp: "03001234567" }],
+    ["PATCH", "/api/shops/shop-pending-1/open", { isOpen: false }],
+    ["POST", "/api/shops/shop-pending-1/products", { title: "Atta 10kg", price: 1200 }],
+    ["PUT", "/api/products/prd-pending-1", { title: "Cheeni 2kg", price: 300 }],
+    ["DELETE", "/api/products/prd-pending-1", null],
+    ["POST", "/api/deals", { shopId: "shop-pending-1", productId: "prd-pending-1", planId: "DEAL_24H", dealPrice: 120, originalPrice: 150, paymentRef: "TXN99988" }],
+    ["POST", "/api/orders/ord-pending-1/status", { status: "CONFIRMED" }]
+  ];
+
+  for (const [method, urlPath, body] of checks) {
+    const res = await handleRequest(new Request(`https://worker.test${urlPath}`, {
+      method,
+      headers: { authorization: "Bearer member-token", ...(body ? { "content-type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    }), env, { adapter, rateLimit: false });
+    assert.equal(res.status, 403, `${method} ${urlPath} should be locked with 403 when shop is PENDING_ADMIN`);
+    const data = await res.json();
+    assert.match(String(data.error || ""), /Admin approval/i);
+  }
+});
+
+

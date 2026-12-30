@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v133";
+const CACHE = "wapas-mila-v136";
 const CORE = [
   "/",
   "/index.html",
@@ -27,10 +27,12 @@ const CORE = [
   "/pwa.js",
   "/support-composer.js",
   "/share-post.js",
+  "/feedback-widget.js",
   "/welcome-intro.js",
   "/ai-photo.js",
   "/bazaar-filter.js",
   "/hero-wall-logic.js",
+  "/admin-report-logic.js",
   "/shop-form-logic.js",
   "/welcome-init.js",
   "/welcome-apply.js",
