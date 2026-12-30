@@ -1,6 +1,6 @@
 import { auth } from "./firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { normalizePkPhone, isValidOtpCode, validateSimplePartnerForm } from "./partner-security-logic.js";
+import { validateSimplePartnerForm } from "./partner-security-logic.js";
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -295,143 +295,6 @@ $$("[data-wallet-target]").forEach(btn => {
   btn.addEventListener("click", () => syncWalletToggle(btn.dataset.walletTarget, btn.dataset.walletValue));
 });
 
-function createOtpController(prefix, phoneSel, sendBtnSel, wrapSel, codeSel, verifyBtnSel, badgeSel, previewSel, previewCodeSel, waLinkSel, hintSel, errSel) {
-  const state = { phone: "", verified: false, verifyToken: "", cooldownTimer: null, cooldownLeft: 0 };
-
-  const setErr = msg => {
-    const el = $(errSel);
-    if (!el) return;
-    el.hidden = !msg;
-    el.textContent = msg || "";
-  };
-
-  const reset = () => {
-    state.phone = "";
-    state.verified = false;
-    state.verifyToken = "";
-    if ($(wrapSel)) $(wrapSel).hidden = true;
-    if ($(badgeSel)) $(badgeSel).hidden = true;
-    if ($(previewSel)) $(previewSel).hidden = true;
-    if ($(codeSel)) $(codeSel).value = "";
-    setErr("");
-  };
-
-  const markVerified = (phone, token = "") => {
-    state.phone = normalizePkPhone(phone);
-    state.verified = true;
-    state.verifyToken = token;
-    if ($(wrapSel)) $(wrapSel).hidden = true;
-    if ($(badgeSel)) $(badgeSel).hidden = false;
-    if ($(sendBtnSel)) $(sendBtnSel).textContent = "Confirm ✓";
-    setErr("");
-  };
-
-  const startCooldown = sec => {
-    const btn = $(sendBtnSel);
-    if (!btn) return;
-    if (state.cooldownTimer) clearInterval(state.cooldownTimer);
-    state.cooldownLeft = Math.max(0, sec);
-    const tick = () => {
-      if (state.verified) { clearInterval(state.cooldownTimer); btn.disabled = false; return; }
-      if (state.cooldownLeft <= 0) {
-        clearInterval(state.cooldownTimer);
-        btn.disabled = false;
-        btn.textContent = "Dobara Bhejo";
-        return;
-      }
-      btn.disabled = true;
-      btn.textContent = `${state.cooldownLeft}s`;
-      state.cooldownLeft -= 1;
-    };
-    tick();
-    state.cooldownTimer = setInterval(tick, 1000);
-  };
-
-  $(phoneSel)?.addEventListener("input", () => {
-    const typed = normalizePkPhone($(phoneSel)?.value);
-    if (state.verified && typed !== state.phone) {
-      reset();
-      if ($(sendBtnSel)) { $(sendBtnSel).disabled = false; $(sendBtnSel).textContent = "Code Bhejo"; }
-    }
-  });
-
-  $(sendBtnSel)?.addEventListener("click", async () => {
-    if (!currentUser) {
-      location.href = `login.html?next=partners.html${prefix === "part" ? "#partner" : ""}`;
-      return;
-    }
-    setErr("");
-    const phone = normalizePkPhone($(phoneSel)?.value);
-    if (!phone) {
-      setErr("Pehle sahi WhatsApp number likhein (e.g. 03001234567).");
-      if ($(wrapSel)) $(wrapSel).hidden = false;
-      $(phoneSel)?.focus();
-      return;
-    }
-    const btn = $(sendBtnSel);
-    btn.disabled = true;
-    btn.textContent = "...";
-    try {
-      const data = await apiAuth("/api/partners/otp/send", "POST", { phone });
-      state.phone = phone;
-      state.verified = false;
-      state.verifyToken = "";
-      if ($(badgeSel)) $(badgeSel).hidden = true;
-      if ($(wrapSel)) $(wrapSel).hidden = false;
-      if ($(codeSel)) { $(codeSel).value = ""; $(codeSel).focus(); }
-      if (data.mode === "PREVIEW" && data.previewCode) {
-        if ($(hintSel)) $(hintSel).textContent = "Neeche diya 6 hindson ka code likh kar Confirm dabayein.";
-        if ($(previewSel)) $(previewSel).hidden = false;
-        if ($(previewCodeSel)) $(previewCodeSel).textContent = data.previewCode;
-        if ($(waLinkSel) && data.whatsappHref) $(waLinkSel).href = data.whatsappHref;
-      } else {
-        if ($(hintSel)) $(hintSel).textContent = "WhatsApp par bheja hua 6 hindson ka code likhein.";
-        if ($(previewSel)) $(previewSel).hidden = true;
-      }
-      startCooldown(60);
-    } catch (err) {
-      btn.disabled = false;
-      btn.textContent = "Code Bhejo";
-      if ($(wrapSel)) $(wrapSel).hidden = false;
-      setErr(err.message);
-    }
-  });
-
-  $(verifyBtnSel)?.addEventListener("click", async () => {
-    setErr("");
-    const phone = normalizePkPhone($(phoneSel)?.value);
-    const code = ($(codeSel)?.value || "").trim();
-    if (!phone) { setErr("Sahi WhatsApp number likhein."); return; }
-    if (!isValidOtpCode(code)) { setErr("6 hindson ka sahi code likhein."); $(codeSel)?.focus(); return; }
-    const vBtn = $(verifyBtnSel);
-    vBtn.disabled = true;
-    vBtn.textContent = "...";
-    try {
-      const data = await apiAuth("/api/partners/otp/verify", "POST", { phone, code });
-      markVerified(phone, data.verifyToken || "");
-    } catch (err) {
-      setErr(err.message);
-    } finally {
-      vBtn.disabled = false;
-      vBtn.textContent = "Confirm";
-    }
-  });
-
-  return { state, reset, markVerified };
-}
-
-const resOtp = createOtpController(
-  "res", "#resPhone", "#resSendOtpBtn", "#resOtpWrap", "#resOtpCode",
-  "#resVerifyOtpBtn", "#resOtpVerifiedBadge", "#resOtpPreview",
-  "#resOtpPreviewCode", "#resOtpWaLink", "#resOtpHint", "#resOtpErr"
-);
-
-const partOtp = createOtpController(
-  "part", "#partWhatsapp", "#partSendOtpBtn", "#partOtpWrap", "#partOtpCode",
-  "#partVerifyOtpBtn", "#partOtpVerifiedBadge", "#partOtpPreview",
-  "#partOtpPreviewCode", "#partOtpWaLink", "#partOtpHint", "#partOtpErr"
-);
-
 function prefillResellerForm(r) {
   if (!r) return;
   if ($("#resFullName")) $("#resFullName").value = r.displayName || currentUser?.displayName || "";
@@ -440,8 +303,6 @@ function prefillResellerForm(r) {
   syncWalletToggle("resPayoutMethod", r.payoutMethod);
   if ($("#resPayoutTitle")) $("#resPayoutTitle").value = r.payoutTitle || r.displayName || "";
   if ($("#resPayoutNumber")) $("#resPayoutNumber").value = r.payoutNumber || "";
-  if (r.whatsappVerified && r.phone) resOtp.markVerified(r.phone, "");
-  else resOtp.reset();
 }
 
 function prefillPartnerForm(p) {
@@ -452,8 +313,6 @@ function prefillPartnerForm(p) {
   syncWalletToggle("partPayoutMethod", p.payoutMethod);
   if ($("#partPayoutNumber")) $("#partPayoutNumber").value = p.payoutNumber || p.whatsapp || "";
   if ($("#partPayoutTitle")) $("#partPayoutTitle").value = p.payoutTitle || p.name || "";
-  if (p.whatsappVerified && p.whatsapp) partOtp.markVerified(p.whatsapp, "");
-  else partOtp.reset();
 }
 
 function renderResellerGate(r) {
@@ -1346,8 +1205,7 @@ $("#resellerApplyForm")?.addEventListener("submit", async e => {
   const payoutTitle = $("#resPayoutTitle").value.trim();
   const payoutNumber = $("#resPayoutNumber").value.trim();
   const valErr = validateSimplePartnerForm({
-    fullName, phone, city, payoutMethod, payoutNumber, payoutTitle,
-    otpVerified: resOtp.state.verified && resOtp.state.phone === normalizePkPhone(phone)
+    fullName, phone, city, payoutMethod, payoutNumber, payoutTitle
   });
   if (valErr) {
     showInlineMsg("#resellerFormMsg", valErr, "error");
@@ -1362,7 +1220,6 @@ $("#resellerApplyForm")?.addEventListener("submit", async e => {
     const data = await apiAuth("/api/resellers/join", "POST", {
       fullName, phone, city,
       payoutMethod, payoutTitle, payoutNumber,
-      whatsappVerifyToken: resOtp.state.verifyToken,
       partnerCode: getSavedPartnerRef()
     });
     editingReseller = false;
@@ -1440,8 +1297,7 @@ $("#partnerForm")?.addEventListener("submit", async e => {
   const payoutNumber = ($("#partPayoutNumber")?.value || "").trim();
   const payoutTitle = ($("#partPayoutTitle")?.value || "").trim();
   const valErr = validateSimplePartnerForm({
-    fullName: name, phone: whatsapp, city, payoutMethod, payoutNumber, payoutTitle,
-    otpVerified: partOtp.state.verified && partOtp.state.phone === normalizePkPhone(whatsapp)
+    fullName: name, phone: whatsapp, city, payoutMethod, payoutNumber, payoutTitle
   });
   if (valErr) {
     showInlineMsg("#partnerFormMsg", valErr, "error");
@@ -1460,8 +1316,7 @@ $("#partnerForm")?.addEventListener("submit", async e => {
       whatsapp,
       payoutMethod,
       payoutNumber,
-      payoutTitle,
-      whatsappVerifyToken: partOtp.state.verifyToken
+      payoutTitle
     });
     editingPartner = false;
     const pCode = data.partner?.partnerCode ? ` (Code: ${data.partner.partnerCode})` : "";
@@ -1470,7 +1325,6 @@ $("#partnerForm")?.addEventListener("submit", async e => {
     showInlineMsg("#partnerFormMsg", okText, "success");
     $("#partnerForm").reset();
     syncWalletToggle("partPayoutMethod", "EASYPAISA");
-    partOtp.reset();
     await loadMyPartnerStatus();
   } catch (err) {
     showMsg(err.message, "error");

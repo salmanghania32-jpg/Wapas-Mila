@@ -6,7 +6,8 @@ import {
   normalizePayoutMethod,
   shouldHoldPayoutOnWalletChange,
   evaluateReferralFraud,
-  validateSimplePartnerForm
+  validateSimplePartnerForm,
+  checkWalletFormat
 } from "../public/partner-security-logic.js";
 
 test("normalizePkPhone normalizes valid Pakistani mobile formats", () => {
@@ -116,16 +117,15 @@ test("evaluateReferralFraud blocks self-orders, own shop, matching phone/wallet 
   assert.equal(repeat.samePhoneOrderCount, 3);
 });
 
-test("validateSimplePartnerForm enforces OTP confirmation and clean Roman Urdu errors", () => {
+test("validateSimplePartnerForm enforces valid fields and clean Roman Urdu errors without OTP", () => {
   assert.equal(validateSimplePartnerForm({
     fullName: "Ahmed Raza",
-    phone: "03001234567",
+    phone: "12345",
     city: "Shorkot",
     payoutMethod: "EASYPAISA",
     payoutNumber: "03001234567",
-    payoutTitle: "Ahmed Raza",
-    otpVerified: false
-  }), "Pehle WhatsApp number par code bhej kar confirm karein.");
+    payoutTitle: "Ahmed Raza"
+  }), "Sahi WhatsApp number likhein (e.g. 03001234567).");
 
   assert.equal(validateSimplePartnerForm({
     fullName: "Ahmed Raza",
@@ -133,7 +133,22 @@ test("validateSimplePartnerForm enforces OTP confirmation and clean Roman Urdu e
     city: "Shorkot",
     payoutMethod: "JAZZCASH",
     payoutNumber: "03017654321",
-    payoutTitle: "Ahmed Raza",
-    otpVerified: true
+    payoutTitle: "Ahmed Raza"
   }), "");
+});
+
+test("checkWalletFormat validates Pakistani wallets and Bank IBANs", () => {
+  const ep = checkWalletFormat("EASYPAISA", "0300 1234567");
+  assert.equal(ep.ok, true);
+  assert.equal(ep.normalized, "923001234567");
+
+  const jcBad = checkWalletFormat("JAZZCASH", "02134567890");
+  assert.equal(jcBad.ok, false);
+
+  const iban = checkWalletFormat("BANK", "PK36 MEZN 0002 1001 0123 4567");
+  assert.equal(iban.ok, true);
+  assert.equal(iban.normalized, "PK36MEZN0002100101234567");
+
+  const empty = checkWalletFormat("SADAPAY", "");
+  assert.equal(empty.ok, false);
 });

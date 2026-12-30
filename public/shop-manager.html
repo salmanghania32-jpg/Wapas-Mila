@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=97">
+<link rel="stylesheet" href="style.css?v=100">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -442,6 +442,7 @@
             </span>
             <div class="sc-field-body">
               <label for="smShopWhatsapp">WhatsApp Number <span class="sc-req">*</span></label>
+              <p class="wm-num-notice">Number bilkul sahi likhna — isi WhatsApp par customer ke orders aur rabta aayega.</p>
               <div class="sc-input-wrap">
                 <input id="smShopWhatsapp" required inputmode="tel" placeholder="0300 1234567" autocomplete="tel">
                 <span class="sc-check" id="scCheckWa" aria-hidden="true">✓</span>
@@ -463,6 +464,8 @@
               </div>
               <span class="sc-pay-count" id="scPayCount" hidden>0 added</span>
             </div>
+
+            <p class="wm-num-notice">Account number bilkul sahi likhna — isi number par aapki payment aayegi.</p>
 
             <div class="sc-pay-providers" role="group" aria-label="Payment method chuno">
               <button type="button" class="sc-prov-btn is-active" data-sc-prov="EASYPAISA">Easypaisa</button>
@@ -922,7 +925,7 @@
 </footer>
 
 <script src="site.js?v=20" defer></script>
-<script type="module" src="shop-manager.js?v=10"></script>
+<script type="module" src="shop-manager.js?v=11"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

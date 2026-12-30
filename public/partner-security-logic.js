@@ -121,8 +121,7 @@ export function validateSimplePartnerForm({
   city = "",
   payoutMethod = "",
   payoutNumber = "",
-  payoutTitle = "",
-  otpVerified = false
+  payoutTitle = ""
 } = {}) {
   const cleanName = String(fullName || "").trim();
   const cleanCity = String(city || "").trim();
@@ -133,10 +132,66 @@ export function validateSimplePartnerForm({
 
   if (cleanName.length < 2) return "Apna poora naam likhein.";
   if (!normPhone) return "Sahi WhatsApp number likhein (e.g. 03001234567).";
-  if (!otpVerified) return "Pehle WhatsApp number par code bhej kar confirm karein.";
   if (cleanCity.length < 2) return "Apna shehar likhein.";
   if (!method) return "Easypaisa ya JazzCash me se aik chunein.";
   if (!normWallet) return "Sahi Easypaisa ya JazzCash number likhein.";
   if (cleanTitle.length < 2) return "Account wala naam likhein.";
   return "";
+}
+
+export const WALLET_CHECK_METHODS = Object.freeze([
+  "EASYPAISA",
+  "JAZZCASH",
+  "SADAPAY",
+  "NAYAPAY",
+  "BANK"
+]);
+
+export function checkWalletFormat(method, rawNumber) {
+  const m = String(method || "EASYPAISA").trim().toUpperCase();
+  const safeMethod = WALLET_CHECK_METHODS.includes(m) ? m : "EASYPAISA";
+  const raw = String(rawNumber || "").trim();
+  if (!raw) {
+    return {
+      ok: false,
+      method: safeMethod,
+      normalized: "",
+      message: "Pehle wallet ya account number likhein."
+    };
+  }
+  if (safeMethod === "BANK") {
+    const clean = raw.replace(/\s+/g, "").toUpperCase();
+    const isIban = /^PK\d{2}[A-Z0-9]{20}$/.test(clean);
+    const digits = clean.replace(/\D/g, "");
+    const isAcct = digits.length >= 10 && digits.length <= 24;
+    if (!isIban && !isAcct) {
+      return {
+        ok: false,
+        method: safeMethod,
+        normalized: "",
+        message: "Sahi Bank account number ya IBAN likhein (PK... ya 10-24 hindse)."
+      };
+    }
+    return {
+      ok: true,
+      method: safeMethod,
+      normalized: isIban ? clean : digits,
+      message: "Bank account format durust hai."
+    };
+  }
+  const phone = normalizePkPhone(raw);
+  if (!phone) {
+    return {
+      ok: false,
+      method: safeMethod,
+      normalized: "",
+      message: `Sahi ${safeMethod === "JAZZCASH" ? "JazzCash" : safeMethod === "SADAPAY" ? "SadaPay" : safeMethod === "NAYAPAY" ? "NayaPay" : "Easypaisa"} number likhein (e.g. 03001234567).`
+    };
+  }
+  return {
+    ok: true,
+    method: safeMethod,
+    normalized: phone,
+    message: "Wallet number format durust hai."
+  };
 }

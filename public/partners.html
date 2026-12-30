@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=98">
+<link rel="stylesheet" href="style.css?v=100">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="application-name" content="Wapas Mila">
@@ -198,26 +198,8 @@
 
         <div class="pt-field">
           <label for="resPhone">WhatsApp Number <span class="pt-req">*</span></label>
-          <div class="pt-otp-send-row">
-            <input id="resPhone" required inputmode="tel" maxlength="18" autocomplete="tel" placeholder="03001234567">
-            <button type="button" class="pt-otp-btn" id="resSendOtpBtn">Code Bhejo</button>
-          </div>
-          <div class="pt-otp-verified" id="resOtpVerifiedBadge" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>
-            <span>WhatsApp number confirm ho gaya</span>
-          </div>
-          <div class="pt-otp-box" id="resOtpWrap" hidden>
-            <p class="pt-otp-hint" id="resOtpHint">6 hindson ka code likh kar Confirm dabayein.</p>
-            <div class="pt-otp-preview" id="resOtpPreview" hidden>
-              <span>Aapka code: <strong id="resOtpPreviewCode">000000</strong></span>
-              <a id="resOtpWaLink" href="#" target="_blank" rel="noopener noreferrer">WhatsApp me kholo →</a>
-            </div>
-            <div class="pt-otp-verify-row">
-              <input id="resOtpCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code">
-              <button type="button" class="pt-otp-confirm-btn" id="resVerifyOtpBtn">Confirm</button>
-            </div>
-            <p class="pt-otp-err" id="resOtpErr" hidden></p>
-          </div>
+          <p class="wm-num-notice">Number bilkul sahi likhna — isi WhatsApp par customer, orders aur zaroori khabar aayegi.</p>
+          <input id="resPhone" required inputmode="tel" maxlength="18" autocomplete="tel" placeholder="03001234567">
         </div>
 
         <div class="pt-field">
@@ -227,6 +209,7 @@
 
         <div class="pt-field">
           <label>Easypaisa / JazzCash Chunein <span class="pt-req">*</span></label>
+          <p class="wm-num-notice">Account number bilkul sahi likhna — isi number par aapki kamai / payment aayegi.</p>
           <input type="hidden" id="resPayoutMethod" value="EASYPAISA">
           <div class="pt-wallet-toggle" role="radiogroup" aria-label="Reseller payout method">
             <button type="button" class="pt-wallet-opt is-active" data-wallet-target="resPayoutMethod" data-wallet-value="EASYPAISA" aria-pressed="true">
@@ -566,26 +549,8 @@
 
         <div class="pt-field">
           <label for="partWhatsapp">WhatsApp Number <span class="pt-req">*</span></label>
-          <div class="pt-otp-send-row">
-            <input id="partWhatsapp" required inputmode="tel" maxlength="18" autocomplete="tel" placeholder="03001234567">
-            <button type="button" class="pt-otp-btn" id="partSendOtpBtn">Code Bhejo</button>
-          </div>
-          <div class="pt-otp-verified" id="partOtpVerifiedBadge" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>
-            <span>WhatsApp number confirm ho gaya</span>
-          </div>
-          <div class="pt-otp-box" id="partOtpWrap" hidden>
-            <p class="pt-otp-hint" id="partOtpHint">6 hindson ka code likh kar Confirm dabayein.</p>
-            <div class="pt-otp-preview" id="partOtpPreview" hidden>
-              <span>Aapka code: <strong id="partOtpPreviewCode">000000</strong></span>
-              <a id="partOtpWaLink" href="#" target="_blank" rel="noopener noreferrer">WhatsApp me kholo →</a>
-            </div>
-            <div class="pt-otp-verify-row">
-              <input id="partOtpCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code">
-              <button type="button" class="pt-otp-confirm-btn" id="partVerifyOtpBtn">Confirm</button>
-            </div>
-            <p class="pt-otp-err" id="partOtpErr" hidden></p>
-          </div>
+          <p class="wm-num-notice">Number bilkul sahi likhna — isi WhatsApp par customer, orders aur zaroori khabar aayegi.</p>
+          <input id="partWhatsapp" required inputmode="tel" maxlength="18" autocomplete="tel" placeholder="03001234567">
         </div>
 
         <div class="pt-field">
@@ -595,6 +560,7 @@
 
         <div class="pt-field">
           <label>Easypaisa / JazzCash Chunein <span class="pt-req">*</span></label>
+          <p class="wm-num-notice">Account number bilkul sahi likhna — isi number par aapki kamai / payment aayegi.</p>
           <input type="hidden" id="partPayoutMethod" value="EASYPAISA">
           <div class="pt-wallet-toggle" role="radiogroup" aria-label="Partner payout method">
             <button type="button" class="pt-wallet-opt is-active" data-wallet-target="partPayoutMethod" data-wallet-value="EASYPAISA" aria-pressed="true">
@@ -923,7 +889,7 @@
 </footer>
 
 <script src="site.js?v=20" defer></script>
-<script type="module" src="partners.js?v=8"></script>
+<script type="module" src="partners.js?v=9"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

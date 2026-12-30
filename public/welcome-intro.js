@@ -14,7 +14,9 @@
   const crestFallback = document.getElementById("wmIntroCrestFallback");
   const replayBtns = document.querySelectorAll("[data-replay-welcome]");
 
-  const AUTO_MS = 2300;
+  const navCards = curtain.querySelectorAll("[data-intro-nav]");
+
+  const AUTO_MS = 3800;
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
   let rafId = 0;
   let autoTimer = 0;
@@ -35,22 +37,14 @@
   }
 
   function timeGreeting() {
-    const h = new Date().getHours();
-    if (h >= 5 && h < 12) return "Assalam-o-Alaikum · خوش آمدید";
-    if (h >= 12 && h < 17) return "Khush Amdeed · خوش آمدید";
-    return "Dil Se Khush Amdeed · خوش آمدید";
+    return "Assalam-o-Alaikum";
   }
 
   function updateGreeting(name) {
     if (!greetingEl) return;
     const clean = String(name || "").trim().split(/\s+/)[0];
-    if (clean) {
-      greetingEl.textContent = `Assalam-o-Alaikum, ${clean} · خوش آمدید`;
-      greetingEl.hidden = false;
-    } else {
-      greetingEl.textContent = timeGreeting();
-      greetingEl.hidden = true;
-    }
+    greetingEl.textContent = clean ? `Assalam-o-Alaikum, ${clean}` : timeGreeting();
+    greetingEl.hidden = false;
   }
 
   try {
@@ -134,13 +128,15 @@
     }
     const t = now * 0.001;
 
-    // Flowing emerald & warm gold aurora waves across the dark backdrop
-    const waveOffset = Math.sin(t * 0.7) * 18;
+    // Flowing emerald & warm gold aurora waves matching the Wapas Mila welcome screen
+    const waveOffset = Math.sin(t * 0.65) * 16;
     const ribbonSpecs = [
-      { y0: h * 0.78, c1y: h * 0.42, c2y: h * 0.62, y1: h * 0.16, width: Math.max(44, h * 0.11), color: "rgba(52, 211, 153, 0.10)" },
-      { y0: h * 0.84, c1y: h * 0.56, c2y: h * 0.28, y1: h * 0.24, width: Math.max(22, h * 0.055), color: "rgba(232, 196, 122, 0.11)" },
-      { y0: h * 0.72, c1y: h * 0.68, c2y: h * 0.34, y1: h * 0.20, width: 2.2, color: "rgba(167, 243, 208, 0.22)" },
-      { y0: h * 0.81, c1y: h * 0.48, c2y: h * 0.52, y1: h * 0.28, width: 1.4, color: "rgba(246, 229, 184, 0.22)" }
+      { y0: h * 0.72, c1y: h * 0.42, c2y: h * 0.56, y1: h * 0.14, width: Math.max(54, h * 0.14), color: "rgba(16, 185, 129, 0.11)" },
+      { y0: h * 0.60, c1y: h * 0.72, c2y: h * 0.86, y1: h * 0.52, width: Math.max(36, h * 0.09), color: "rgba(21, 128, 61, 0.13)" },
+      { y0: h * 0.64, c1y: h * 0.52, c2y: h * 0.76, y1: h * 0.34, width: Math.max(16, h * 0.04), color: "rgba(232, 196, 122, 0.10)" },
+      { y0: h * 0.68, c1y: h * 0.66, c2y: h * 0.82, y1: h * 0.24, width: 1.8, color: "rgba(246, 224, 155, 0.30)" },
+      { y0: h * 0.96, c1y: h * 0.90, c2y: h * 0.98, y1: h * 0.92, width: 1.6, color: "rgba(232, 196, 122, 0.28)" },
+      { y0: h * 0.82, c1y: h * 0.46, c2y: h * 0.52, y1: h * 0.22, width: 1.4, color: "rgba(134, 239, 172, 0.24)" }
     ];
     ctx.save();
     ctx.lineCap = "round";
@@ -174,10 +170,10 @@
     }
 
     // Two crossed luminous orbital ellipse rings framing the medallion
-    const baseR = Math.max(66, medallionR);
+    const baseR = Math.max(58, medallionR);
     const orbits = [
-      { rx: baseR * 1.62, ry: baseR * 0.52, tilt: -0.30 + curTiltY * 0.06, color: "rgba(232, 196, 122, 0.46)", dotColor: "rgba(250, 231, 182, 0.92)", speed: 1.35 },
-      { rx: baseR * 1.54, ry: baseR * 0.48, tilt: 0.28 - curTiltY * 0.06, color: "rgba(94, 234, 212, 0.36)", dotColor: "rgba(134, 239, 172, 0.88)", speed: -1.10 }
+      { rx: baseR * 1.56, ry: baseR * 0.46, tilt: -0.28 + curTiltY * 0.06, color: "rgba(246, 218, 138, 0.56)", dotColor: "rgba(255, 243, 196, 0.96)", speed: 1.15 },
+      { rx: baseR * 1.50, ry: baseR * 0.44, tilt: 0.26 - curTiltY * 0.06, color: "rgba(110, 231, 183, 0.44)", dotColor: "rgba(167, 243, 208, 0.92)", speed: -0.95 }
     ];
     for (const orb of orbits) {
       ctx.save();
@@ -193,38 +189,32 @@
       const dx = Math.cos(dotA) * orb.rx;
       const dy = Math.sin(dotA) * orb.ry;
       ctx.beginPath();
-      ctx.arc(dx, dy, 2.4, 0, Math.PI * 2);
+      ctx.arc(dx, dy, 2.7, 0, Math.PI * 2);
       ctx.fillStyle = orb.dotColor;
+      ctx.shadowColor = orb.dotColor;
+      ctx.shadowBlur = 10;
       ctx.fill();
       ctx.restore();
     }
 
-    // Subtle floating golden motes around the emblem stage
-    for (let i = 0; i < 14; i++) {
-      const angle = i * 0.72 + t * 0.14;
-      const dist = baseR * (1.25 + ((i * 37) % 100) / 70);
-      const px = cx + Math.cos(angle) * dist * 1.45;
-      const py = cy + Math.sin(angle * 1.3) * dist * 0.72;
-      const alpha = 0.22 + 0.28 * Math.abs(Math.sin(t * 1.4 + i));
+    // Soft floating gold & emerald dust sparkles
+    for (let i = 0; i < 26; i++) {
+      const angle = i * 0.85 + t * 0.12;
+      const band = (i % 5) / 4;
+      const px = ((i * 97.3) % w + Math.sin(angle) * 18 + w) % w;
+      const py = ((i * 61.7 + band * h * 0.25) % h + Math.cos(angle * 0.9) * 14 + h) % h;
+      const alpha = 0.18 + 0.34 * Math.abs(Math.sin(t * 1.25 + i * 0.9));
       ctx.beginPath();
-      ctx.arc(px, py, (i % 3 === 0 ? 1.8 : 1.15), 0, Math.PI * 2);
-      ctx.fillStyle = i % 2 === 0 ? `rgba(246, 229, 184, ${alpha.toFixed(2)})` : `rgba(134, 239, 172, ${alpha.toFixed(2)})`;
+      ctx.arc(px, py, (i % 4 === 0 ? 1.9 : 1.1), 0, Math.PI * 2);
+      ctx.fillStyle = i % 3 === 0 ? `rgba(134, 239, 172, ${alpha.toFixed(2)})` : `rgba(250, 224, 152, ${alpha.toFixed(2)})`;
       ctx.fill();
     }
   }
 
-  let lastShownSec = -1;
   function updateCountdownUI(elapsed) {
     if (progressBar) {
       const pct = Math.min(1, Math.max(0, elapsed / AUTO_MS));
       progressBar.style.transform = `scaleX(${pct.toFixed(4)})`;
-    }
-    if (skipBtn) {
-      const secsLeft = Math.max(1, Math.ceil((AUTO_MS - elapsed) / 1000));
-      if (secsLeft !== lastShownSec) {
-        lastShownSec = secsLeft;
-        skipBtn.textContent = `Skip · ${secsLeft}s`;
-      }
     }
   }
 
@@ -270,7 +260,6 @@
   function openIntro() {
     dismissed = false;
     writeCycleRemaining(SKIPS_BETWEEN_LOGOS);
-    lastShownSec = -1;
     startTime = performance.now();
     curtain.hidden = false;
     curtain.removeAttribute("aria-hidden");
@@ -297,6 +286,12 @@
   curtain.addEventListener("pointerleave", () => { targetTiltX = 0; targetTiltY = 0; }, { passive: true });
   enterBtn?.addEventListener("click", () => dismissIntro());
   skipBtn?.addEventListener("click", () => dismissIntro());
+  navCards.forEach(card => {
+    card.addEventListener("click", () => {
+      writeCycleRemaining(SKIPS_BETWEEN_LOGOS);
+      dismissIntro(true);
+    });
+  });
   document.addEventListener("keydown", e => {
     if (!dismissed && (e.key === "Escape" || (e.key === "Enter" && (document.activeElement === curtain || document.activeElement === document.body)))) {
       dismissIntro();

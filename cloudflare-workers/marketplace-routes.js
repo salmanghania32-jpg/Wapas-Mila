@@ -10,7 +10,6 @@ import {
   normalizeHeroRecord
 } from "../public/hero-wall-logic.js";
 import {
-  isValidOtpCode,
   shouldHoldPayoutOnWalletChange,
   evaluateReferralFraud
 } from "../public/partner-security-logic.js";
@@ -25,29 +24,6 @@ const RESELLERS_COLLECTION = "resellers";
 const RESELLER_LINKS_COLLECTION = "reseller_links";
 const RESELLER_WITHDRAWALS_COLLECTION = "reseller_withdrawals";
 const COMMISSIONS_COLLECTION = "referral_commissions";
-const PARTNER_OTPS_COLLECTION = "partner_phone_otps";
-const OTP_TTL_MS = 10 * 60 * 1000;
-const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
-const OTP_MAX_ATTEMPTS = 5;
-
-async function sha256TextHex(str) {
-  return sha256Hex(new TextEncoder().encode(String(str || "")));
-}
-
-function safeEqualStr(a, b) {
-  const sa = String(a || "");
-  const sb = String(b || "");
-  if (!sa || sa.length !== sb.length) return false;
-  let diff = 0;
-  for (let i = 0; i < sa.length; i++) diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
-  return diff === 0;
-}
-
-function randomSixDigitCode() {
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  return String(100000 + (buf[0] % 900000));
-}
 const DEALS_COLLECTION = "featured_deals";
 const PAYMENTS_COLLECTION = "payment_requests";
 const PAYMENT_SHOTS_COLLECTION = "payment_screenshots";
@@ -1462,7 +1438,7 @@ export function registerMarketplaceRoutes(helpers) {
       if (!name) return apiError("Please enter a valid Shop Name (2 to 80 characters).", 400);
       if (!city) return apiError("Please enter your City name (at least 2 characters).", 400);
       if (!whatsapp) {
-        return apiError("Please enter a valid Pakistani WhatsApp number (e.g. 03001234567 or +923001234567).", 400);
+        return apiError("Sahi Pakistani WhatsApp number likhein (e.g. 03001234567).", 400);
       }
       let coverMediaId = "";
       if (body?.coverImageDataUrl) {
@@ -1876,102 +1852,6 @@ export function registerMarketplaceRoutes(helpers) {
     return rDup || pDup;
   }
 
-  async function verifyPartnerOtpToken(db, uid, phone, token) {
-    if (!uid || !phone || !token) return { ok: false };
-    const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
-    const d = await readDocument(db, `${PARTNER_OTPS_COLLECTION}/${docId}`);
-    if (!d || !d.verified || !d.verifyTokenHash) return { ok: false };
-    if (d.expiresAt && tsMs(d.expiresAt) < Date.now() - OTP_TTL_MS) return { ok: false };
-    const hash = await sha256TextHex(token);
-    if (!safeEqualStr(d.verifyTokenHash, hash)) return { ok: false };
-    return { ok: true, mode: String(d.mode || "PREVIEW") };
-  }
-
-  register("POST", "/api/partners/otp/send", "auth", async ({ request, env, authUser, body, db }) => {
-    try {
-      const lim = await rateLimit(request, db, env, 8, 15 * 60 * 1000, "partner-otp-send");
-      if (lim) return lim;
-      const uid = authUser.uid;
-      const phone = normalizePkWhatsapp(body?.phone);
-      if (!phone) return apiError("Sahi WhatsApp number likhein (e.g. 03001234567).", 400);
-      const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
-      const path = `${PARTNER_OTPS_COLLECTION}/${docId}`;
-      const existing = await readDocument(db, path);
-      const nowMs = Date.now();
-      if (existing) {
-        const lastSent = tsMs(existing.lastSentAt);
-        const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (nowMs - lastSent)) / 1000);
-        if (lastSent && waitSec > 0) {
-          return json({ error: `${waitSec} second baad dobara code bhejein.`, retryAfterSec: waitSec }, 429);
-        }
-      }
-      const code = randomSixDigitCode();
-      const otpHash = await sha256TextHex(`${uid}|${phone}|${code}`);
-      const waApiUrl = String(env?.WHATSAPP_API_URL || "").trim();
-      const waApiToken = String(env?.WHATSAPP_API_TOKEN || "").trim();
-      let mode = "PREVIEW";
-      if (waApiUrl && waApiToken && /^https:\/\//i.test(waApiUrl)) {
-        try {
-          const gwRes = await fetch(waApiUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${waApiToken}` },
-            body: JSON.stringify({ to: phone, text: `Wapas Mila verification code: ${code}. Yeh code kisi ko na batayein.` })
-          });
-          if (gwRes.ok) mode = "WHATSAPP_GATEWAY";
-        } catch { /* fall back to preview link */ }
-      }
-      const nowTs = FirestoreTimestamp.fromMillis(nowMs);
-      const expiresAt = FirestoreTimestamp.fromMillis(nowMs + OTP_TTL_MS);
-      await db.setDocument(path, {
-        uid, phone, otpHash, attempts: 0, verified: false, verifyTokenHash: "", mode,
-        lastSentAt: nowTs, expiresAt, createdAt: existing?.createdAt || nowTs
-      });
-      const payload = { ok: true, phone, mode, expiresInSec: Math.round(OTP_TTL_MS / 1000) };
-      if (mode === "PREVIEW") {
-        payload.previewCode = code;
-        payload.whatsappHref = `https://wa.me/${phone}?text=${encodeURIComponent(`Wapas Mila verification code: ${code}`)}`;
-      }
-      return json(payload);
-    } catch (e) {
-      cleanError(e, "Partner OTP send");
-      return apiError("Code bhejne me masla aaya. Dobara koshish karein.");
-    }
-  });
-
-  register("POST", "/api/partners/otp/verify", "auth", async ({ request, env, authUser, body, db }) => {
-    try {
-      const lim = await rateLimit(request, db, env, 15, 15 * 60 * 1000, "partner-otp-verify");
-      if (lim) return lim;
-      const uid = authUser.uid;
-      const phone = normalizePkWhatsapp(body?.phone);
-      const code = String(body?.code || "").trim();
-      if (!phone) return apiError("Sahi WhatsApp number likhein.", 400);
-      if (!isValidOtpCode(code)) return apiError("6 hindson ka sahi code likhein.", 400);
-      const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
-      const path = `${PARTNER_OTPS_COLLECTION}/${docId}`;
-      const d = await readDocument(db, path);
-      if (!d) return apiError("Pehle Code Bhejo dabayein.", 400);
-      if (tsMs(d.expiresAt) < Date.now()) return apiError("Code ka waqt khatam ho gaya. Naya code mangwayein.", 400);
-      const attempts = Number(d.attempts) || 0;
-      if (attempts >= OTP_MAX_ATTEMPTS) return apiError("Zyada galat koshishein. Naya code mangwayein.", 429);
-      const actualHash = await sha256TextHex(`${uid}|${phone}|${code}`);
-      if (!safeEqualStr(String(d.otpHash || ""), actualHash)) {
-        await db.updateDocument(path, { attempts: attempts + 1 }).catch(() => {});
-        return apiError(`Code galat hai. Baqi koshish: ${Math.max(0, OTP_MAX_ATTEMPTS - attempts - 1)}`, 400);
-      }
-      const verifyToken = randomHex(24);
-      await db.updateDocument(path, {
-        verified: true,
-        verifyTokenHash: await sha256TextHex(verifyToken),
-        verifiedAt: FirestoreTimestamp.fromMillis(Date.now())
-      });
-      return json({ ok: true, verified: true, phone, verifyToken, mode: String(d.mode || "PREVIEW") });
-    } catch (e) {
-      cleanError(e, "Partner OTP verify");
-      return apiError("Code verify nahi ho saka.");
-    }
-  });
-
   register("POST", "/api/resellers/join", "auth", async ({ request, env, authUser, body, db }) => {
     try {
       const lim = await rateLimit(request, db, env, 10, 60 * 60 * 1000, "reseller-join");
@@ -1992,7 +1872,6 @@ export function registerMarketplaceRoutes(helpers) {
       const promotionChannel = text(body?.promotionChannel, 0, 80) || "";
       const note = text(body?.note, 0, 500) || "";
       const partnerCodeInput = normalizeReferralCode(body?.partnerCode || body?.referralCode || "");
-      const verifyToken = String(body?.whatsappVerifyToken || "").trim();
 
       if (!fullName || !city) return apiError("Apna poora naam aur shehar likhein.", 400);
       if (!phone) return apiError("Sahi WhatsApp number likhein (e.g. 03001234567).", 400);
@@ -2003,14 +1882,6 @@ export function registerMarketplaceRoutes(helpers) {
       }
 
       const existing = await readDocument(db, `${RESELLERS_COLLECTION}/${uid}`);
-      const alreadyVerifiedSamePhone = Boolean(existing && existing.whatsappVerified && existing.phone === phone);
-      let otpCheck = { ok: alreadyVerifiedSamePhone, mode: existing?.whatsappVerifiedVia || "PREVIEW" };
-      if (!alreadyVerifiedSamePhone) {
-        otpCheck = await verifyPartnerOtpToken(db, uid, phone, verifyToken);
-        if (!otpCheck.ok) {
-          return apiError("Pehle WhatsApp number par code bhej kar confirm karein.", 400);
-        }
-      }
 
       const nowTs = FirestoreTimestamp.fromMillis(Date.now());
       if (existing) {
@@ -2020,9 +1891,6 @@ export function registerMarketplaceRoutes(helpers) {
         const patch = {
           displayName: fullName,
           phone, city, area, payoutMethod, payoutTitle, payoutNumber, promotionChannel, note,
-          whatsappVerified: true,
-          whatsappVerifiedVia: otpCheck.mode,
-          ...(alreadyVerifiedSamePhone ? {} : { whatsappVerifiedAt: nowTs }),
           ...((!existing.referredByPartnerCode && partnerCodeInput) ? { referredByPartnerCode: partnerCodeInput } : {}),
           ...(walletChanged ? { payoutHold: true, payoutHoldReason: "WALLET_CHANGED", walletChangedAt: nowTs } : {}),
           status: nextStatus,
@@ -2046,9 +1914,6 @@ export function registerMarketplaceRoutes(helpers) {
         phone, city, area, payoutMethod, payoutTitle, payoutNumber, promotionChannel, note,
         code,
         referredByPartnerCode: partnerCodeInput,
-        whatsappVerified: true,
-        whatsappVerifiedVia: otpCheck.mode,
-        whatsappVerifiedAt: nowTs,
         payoutHold: false,
         payoutHoldReason: "",
         status: "PENDING_ADMIN",
@@ -2345,7 +2210,6 @@ export function registerMarketplaceRoutes(helpers) {
       const payoutTitle = text(body?.payoutTitle, 0, 80) || name;
       const payoutNumberRaw = text(body?.payoutNumber, 0, 60) || "";
       const payoutNumber = payoutNumberRaw ? normalizePkWhatsapp(payoutNumberRaw) : whatsapp;
-      const verifyToken = String(body?.whatsappVerifyToken || "").trim();
       if (!city || !whatsapp) {
         return apiError("Apna shehar aur sahi WhatsApp number likhein.", 400);
       }
@@ -2363,14 +2227,6 @@ export function registerMarketplaceRoutes(helpers) {
       if (existingData && existingData.status === "PENDING_ADMIN") {
         return apiError("Aapki Partner application pehle se Admin check ke liye bheji hui hai.", 409);
       }
-      const alreadyVerifiedSamePhone = Boolean(existingData && existingData.whatsappVerified && existingData.whatsapp === whatsapp);
-      let otpCheck = { ok: alreadyVerifiedSamePhone, mode: existingData?.whatsappVerifiedVia || "PREVIEW" };
-      if (!alreadyVerifiedSamePhone) {
-        otpCheck = await verifyPartnerOtpToken(db, uid, whatsapp, verifyToken);
-        if (!otpCheck.ok) {
-          return apiError("Pehle WhatsApp number par code bhej kar confirm karein.", 400);
-        }
-      }
       const partnerId = existing.length ? uidFromDocument(existing[0]) : `prt_${randomHex(8)}`;
       const partnerCode = existingData?.partnerCode
         ? existingData.partnerCode
@@ -2384,9 +2240,6 @@ export function registerMarketplaceRoutes(helpers) {
         payoutNumber,
         partnerCode,
         email: String(authUser.email || "").slice(0, 254),
-        whatsappVerified: true,
-        whatsappVerifiedVia: otpCheck.mode,
-        whatsappVerifiedAt: alreadyVerifiedSamePhone ? (existingData.whatsappVerifiedAt || nowTs) : nowTs,
         payoutHold: walletChanged,
         payoutHoldReason: walletChanged ? "WALLET_CHANGED" : "",
         ...(walletChanged ? { walletChangedAt: nowTs } : {}),

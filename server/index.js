@@ -8,14 +8,14 @@ import express from "express";
 import cors from "cors";
 import nodemailer from "nodemailer";
 import { GoogleGenAI, Type } from "@google/genai";
-import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import path from "path";
 import { fileURLToPath } from "url";
 import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, FieldValue, Timestamp, FIREBASE_PROJECT_ID } from "./firebaseAdmin.js";
 import { verifyCode } from "./codeHash.js";
 import { currentMonthKey, sanitizeFirstName, sanitizeCity, escapeCnicAndPhone, normalizeHeroRecord } from "../public/hero-wall-logic.js";
-import { isValidOtpCode, shouldHoldPayoutOnWalletChange, evaluateReferralFraud } from "../public/partner-security-logic.js";
+import { shouldHoldPayoutOnWalletChange, evaluateReferralFraud } from "../public/partner-security-logic.js";
 import {
   cityId,
   PROVINCES,
@@ -5698,25 +5698,6 @@ const SHOP_MEDIA_COLLECTION = "shop_media";
 const PARTNERS_COLLECTION = "partners";
 const RESELLERS_COLLECTION = "resellers";
 const COMMISSIONS_COLLECTION = "referral_commissions";
-const PARTNER_OTPS_COLLECTION = "partner_phone_otps";
-const OTP_TTL_MS = 10 * 60 * 1000;
-const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
-const OTP_MAX_ATTEMPTS = 5;
-
-function sha256Hex(value) {
-  return createHash("sha256").update(String(value || "")).digest("hex");
-}
-
-function safeEqualHex(a, b) {
-  const sa = String(a || "");
-  const sb = String(b || "");
-  if (!sa || sa.length !== sb.length) return false;
-  try {
-    return timingSafeEqual(Buffer.from(sa, "utf8"), Buffer.from(sb, "utf8"));
-  } catch {
-    return false;
-  }
-}
 
 async function notifyAdminSecurityAlert({ type, title, message }) {
   try {
@@ -5743,18 +5724,6 @@ async function isPayoutWalletTaken(uid, payoutNumber) {
   const rDup = rSnap.docs.some(d => d.id !== uid);
   const pDup = pSnap.docs.some(d => (d.data()?.uid || d.id) !== uid);
   return rDup || pDup;
-}
-
-async function verifyPartnerOtpToken(uid, phone, token) {
-  if (!uid || !phone || !token) return { ok: false };
-  const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
-  const snap = await adminDb.doc(`${PARTNER_OTPS_COLLECTION}/${docId}`).get();
-  if (!snap.exists) return { ok: false };
-  const d = snap.data() || {};
-  if (!d.verified || !d.verifyTokenHash) return { ok: false };
-  if (d.expiresAt && toMs(d.expiresAt) < Date.now() - OTP_TTL_MS) return { ok: false };
-  if (!safeEqualHex(d.verifyTokenHash, sha256Hex(token))) return { ok: false };
-  return { ok: true, mode: String(d.mode || "PREVIEW") };
 }
 
 const SHOP_REVIEWS_COLLECTION = "shop_reviews";
@@ -6221,7 +6190,7 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
     if (!name) return res.status(400).json({ error: "Please enter a valid Shop Name (2 to 80 characters)." });
     if (!city) return res.status(400).json({ error: "Please enter your City name (at least 2 characters)." });
     if (!whatsapp) {
-      return res.status(400).json({ error: "Please enter a valid Pakistani WhatsApp number (e.g. 03001234567 or +923001234567)." });
+      return res.status(400).json({ error: "Sahi Pakistani WhatsApp number likhein (e.g. 03001234567)." });
     }
     let coverMediaId = "";
     if (req.body?.coverImageDataUrl) {
@@ -6985,110 +6954,6 @@ app.get("/api/my/partner-status", requireSignedIn, async (req, res) => {
   }
 });
 
-const partnerOtpSendLimiter = rateLimit(8, 15 * 60 * 1000, "partner-otp-send");
-app.post("/api/partners/otp/send", partnerOtpSendLimiter, requireSignedIn, async (req, res) => {
-  try {
-    const uid = req.authUser.uid;
-    const phone = normalizePkWhatsapp(req.body?.phone);
-    if (!phone) {
-      return res.status(400).json({ error: "Sahi WhatsApp number likhein (e.g. 03001234567)." });
-    }
-    const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
-    const ref = adminDb.doc(`${PARTNER_OTPS_COLLECTION}/${docId}`);
-    const existing = await ref.get();
-    const nowMs = Date.now();
-    if (existing.exists) {
-      const lastSent = toMs(existing.data()?.lastSentAt);
-      const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (nowMs - lastSent)) / 1000);
-      if (lastSent && waitSec > 0) {
-        return res.status(429).json({ error: `${waitSec} second baad dobara code bhejein.`, retryAfterSec: waitSec });
-      }
-    }
-    const code = String(randomInt(100000, 1000000));
-    const otpHash = sha256Hex(`${uid}|${phone}|${code}`);
-    const waApiUrl = String(process.env.WHATSAPP_API_URL || "").trim();
-    const waApiToken = String(process.env.WHATSAPP_API_TOKEN || "").trim();
-    let mode = "PREVIEW";
-    if (waApiUrl && waApiToken && /^https:\/\//i.test(waApiUrl)) {
-      try {
-        const gwRes = await fetch(waApiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${waApiToken}` },
-          body: JSON.stringify({ to: phone, text: `Wapas Mila verification code: ${code}. Yeh code kisi ko na batayein.` })
-        });
-        if (gwRes.ok) mode = "WHATSAPP_GATEWAY";
-      } catch { /* fall back to preview link */ }
-    }
-    const now = Timestamp.fromMillis(nowMs);
-    const expiresAt = Timestamp.fromMillis(nowMs + OTP_TTL_MS);
-    await ref.set({
-      uid,
-      phone,
-      otpHash,
-      attempts: 0,
-      verified: false,
-      verifyTokenHash: "",
-      mode,
-      lastSentAt: now,
-      expiresAt,
-      createdAt: existing.exists ? (existing.data()?.createdAt || now) : now
-    });
-    const payload = {
-      ok: true,
-      phone,
-      mode,
-      expiresInSec: Math.round(OTP_TTL_MS / 1000)
-    };
-    if (mode === "PREVIEW") {
-      payload.previewCode = code;
-      payload.whatsappHref = `https://wa.me/${phone}?text=${encodeURIComponent(`Wapas Mila verification code: ${code}`)}`;
-    }
-    res.json(payload);
-  } catch (e) {
-    console.error("partner otp send error:", e);
-    res.status(500).json({ error: "Code bhejne me masla aaya. Dobara koshish karein." });
-  }
-});
-
-const partnerOtpVerifyLimiter = rateLimit(15, 15 * 60 * 1000, "partner-otp-verify");
-app.post("/api/partners/otp/verify", partnerOtpVerifyLimiter, requireSignedIn, async (req, res) => {
-  try {
-    const uid = req.authUser.uid;
-    const phone = normalizePkWhatsapp(req.body?.phone);
-    const code = String(req.body?.code || "").trim();
-    if (!phone) return res.status(400).json({ error: "Sahi WhatsApp number likhein." });
-    if (!isValidOtpCode(code)) return res.status(400).json({ error: "6 hindson ka sahi code likhein." });
-    const docId = `${uid}_${phone}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
-    const ref = adminDb.doc(`${PARTNER_OTPS_COLLECTION}/${docId}`);
-    const snap = await ref.get();
-    if (!snap.exists) return res.status(400).json({ error: "Pehle Code Bhejo dabayein." });
-    const d = snap.data() || {};
-    if (toMs(d.expiresAt) < Date.now()) {
-      return res.status(400).json({ error: "Code ka waqt khatam ho gaya. Naya code mangwayein." });
-    }
-    const attempts = Number(d.attempts) || 0;
-    if (attempts >= OTP_MAX_ATTEMPTS) {
-      return res.status(429).json({ error: "Zyada galat koshishein. Naya code mangwayein." });
-    }
-    const expectedHash = String(d.otpHash || "");
-    const actualHash = sha256Hex(`${uid}|${phone}|${code}`);
-    if (!safeEqualHex(expectedHash, actualHash)) {
-      await ref.update({ attempts: attempts + 1 }).catch(() => {});
-      return res.status(400).json({ error: `Code galat hai. Baqi koshish: ${Math.max(0, OTP_MAX_ATTEMPTS - attempts - 1)}` });
-    }
-    const verifyToken = randomBytes(24).toString("hex");
-    await ref.update({
-      verified: true,
-      verifyTokenHash: sha256Hex(verifyToken),
-      verifiedAt: Timestamp.now()
-    });
-    res.json({ ok: true, verified: true, phone, verifyToken, mode: String(d.mode || "PREVIEW") });
-  } catch (e) {
-    console.error("partner otp verify error:", e);
-    res.status(500).json({ error: "Code verify nahi ho saka." });
-  }
-});
-
 const resellerJoinLimiter = rateLimit(10, 60 * 60 * 1000, "reseller-join");
 app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req, res) => {
   try {
@@ -7108,7 +6973,6 @@ app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req
     const promotionChannel = cleanText(req.body?.promotionChannel, 0, 80) || "";
     const note = cleanText(req.body?.note, 0, 500) || "";
     const partnerCodeInput = normalizeReferralCode(req.body?.partnerCode || req.body?.referralCode || "");
-    const verifyToken = String(req.body?.whatsappVerifyToken || "").trim();
 
     if (!fullName || !city) {
       return res.status(400).json({ error: "Apna poora naam aur shehar likhein." });
@@ -7128,14 +6992,6 @@ app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req
     const ref = adminDb.doc(`${RESELLERS_COLLECTION}/${uid}`);
     const existing = await ref.get();
     const curr = existing.exists ? existing.data() : null;
-    const alreadyVerifiedSamePhone = Boolean(curr && curr.whatsappVerified && curr.phone === phone);
-    let otpCheck = { ok: alreadyVerifiedSamePhone, mode: curr?.whatsappVerifiedVia || "PREVIEW" };
-    if (!alreadyVerifiedSamePhone) {
-      otpCheck = await verifyPartnerOtpToken(uid, phone, verifyToken);
-      if (!otpCheck.ok) {
-        return res.status(400).json({ error: "Pehle WhatsApp number par code bhej kar confirm karein." });
-      }
-    }
 
     const now = Timestamp.now();
     if (existing.exists) {
@@ -7152,9 +7008,6 @@ app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req
         payoutNumber,
         promotionChannel,
         note,
-        whatsappVerified: true,
-        whatsappVerifiedVia: otpCheck.mode,
-        ...(alreadyVerifiedSamePhone ? {} : { whatsappVerifiedAt: now }),
         ...((!curr.referredByPartnerCode && partnerCodeInput) ? { referredByPartnerCode: partnerCodeInput } : {}),
         ...(walletChanged ? { payoutHold: true, payoutHoldReason: "WALLET_CHANGED", walletChangedAt: now } : {}),
         status: nextStatus,
@@ -7185,9 +7038,6 @@ app.post("/api/resellers/join", resellerJoinLimiter, requireSignedIn, async (req
       note,
       code,
       referredByPartnerCode: partnerCodeInput,
-      whatsappVerified: true,
-      whatsappVerifiedVia: otpCheck.mode,
-      whatsappVerifiedAt: now,
       payoutHold: false,
       payoutHoldReason: "",
       status: "PENDING_ADMIN",
@@ -7484,7 +7334,6 @@ app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req
     const payoutTitle = cleanText(req.body?.payoutTitle, 0, 80) || name;
     const payoutNumberRaw = cleanText(req.body?.payoutNumber, 0, 60) || "";
     const payoutNumber = payoutNumberRaw ? normalizePkWhatsapp(payoutNumberRaw) : whatsapp;
-    const verifyToken = String(req.body?.whatsappVerifyToken || "").trim();
     if (!city || !whatsapp) {
       return res.status(400).json({ error: "Apna shehar aur sahi WhatsApp number likhein." });
     }
@@ -7499,14 +7348,6 @@ app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req
     if (currData && currData.status === "PENDING_ADMIN") {
       return res.status(409).json({ error: "Aapki Partner application pehle se Admin check ke liye bheji hui hai." });
     }
-    const alreadyVerifiedSamePhone = Boolean(currData && currData.whatsappVerified && currData.whatsapp === whatsapp);
-    let otpCheck = { ok: alreadyVerifiedSamePhone, mode: currData?.whatsappVerifiedVia || "PREVIEW" };
-    if (!alreadyVerifiedSamePhone) {
-      otpCheck = await verifyPartnerOtpToken(uid, whatsapp, verifyToken);
-      if (!otpCheck.ok) {
-        return res.status(400).json({ error: "Pehle WhatsApp number par code bhej kar confirm karein." });
-      }
-    }
     const partnerId = existing.empty ? `prt_${randomBytes(8).toString("hex")}` : existing.docs[0].id;
     const partnerCode = currData?.partnerCode
       ? currData.partnerCode
@@ -7520,9 +7361,6 @@ app.post("/api/partners/apply", partnerApplyLimiter, requireSignedIn, async (req
       payoutNumber,
       partnerCode,
       email: String(req.authUser.email || "").slice(0, 254),
-      whatsappVerified: true,
-      whatsappVerifiedVia: otpCheck.mode,
-      whatsappVerifiedAt: alreadyVerifiedSamePhone ? (currData.whatsappVerifiedAt || now) : now,
       payoutHold: walletChanged,
       payoutHoldReason: walletChanged ? "WALLET_CHANGED" : "",
       ...(walletChanged ? { walletChangedAt: now } : {}),
