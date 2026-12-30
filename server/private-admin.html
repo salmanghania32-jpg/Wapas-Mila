@@ -17,13 +17,15 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=30">
+<link rel="modulepreload" href="/admin.js?v=31">
+<link rel="modulepreload" href="/admin-overview.js?v=1">
+<link rel="modulepreload" href="/admin-dashboard-logic.js">
 <link rel="modulepreload" href="/firebase-config.js">
 <link rel="modulepreload" href="/admin-extras.js?v=14">
-<link rel="stylesheet" href="/style.css?v=76">
+<link rel="stylesheet" href="/style.css?v=111">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
-<body class="admin">
+<body class="admin wmad-modern">
 
 <section id="viewBoot" class="admin-auth">
   <div class="card admin-gate-card" style="text-align:center">
@@ -148,80 +150,106 @@
 
 <!-- 3) Dashboard -->
 <div id="viewDash" class="admin-shell" hidden>
-  <aside class="sidebar" id="adminSidebar" aria-label="Admin navigation">
-    <div class="brand"><span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" alt="" width="34" height="34"></span><span>Wapas Mila</span><small class="admin-brand-role">Ops</small></div>
-
-    <div class="admin-mode-side-switch" role="group" aria-label="Switch Admin Dashboard">
-      <button type="button" class="admin-mode-pill is-active" data-set-admin-mode="lf">Lost &amp; Found</button>
-      <button type="button" class="admin-mode-pill" data-set-admin-mode="shops">Shops &amp; All</button>
+  <aside class="sidebar wmad-sidebar" id="adminSidebar" aria-label="Admin navigation">
+    <div class="wmad-side-brand">
+      <span class="wm-logo-ring wm-logo-ring-dark"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila" width="38" height="38"></span>
+      <div class="wmad-side-brand-copy">
+        <strong>Wapas Mila</strong>
+        <span>OPS &bull; PAKISTAN</span>
+      </div>
     </div>
-    <button class="tab" id="adminSwitchHubBtn" type="button" style="margin-bottom:4px">
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="18" rx="1.5"/><rect x="14" y="3" width="7" height="18" rx="1.5"/></svg>
-      <span class="admin-tab-label">Switch Dashboard</span>
-    </button>
 
-    <div class="admin-nav-group">Main</div>
-    <button class="tab active" data-tab="overview" data-admin-mode="lf" type="button">
+    <div class="admin-nav-group">Main Menu</div>
+    <button class="tab active" data-tab="overview" type="button">
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-      <span class="admin-tab-label">Overview</span>
+      <span class="admin-tab-label">Dashboard</span>
     </button>
-    <button class="tab" data-tab="users" data-admin-mode="lf" type="button">
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      <span class="admin-tab-label">Members</span>
+    <button class="tab" data-tab="shops" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+      <span class="admin-tab-label">Orders &amp; Shops</span>
+      <span class="admin-tab-count" id="ordersNavBadge" hidden>0</span>
     </button>
-    <button class="tab" data-tab="approvals" data-admin-mode="lf" type="button">
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
-      <span class="admin-tab-label">Approvals</span>
-      <span class="admin-tab-count" id="approvalsTabBadge" hidden>0</span>
+    <button class="tab" data-tab="payments" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+      <span class="admin-tab-label">Aaj Ki Deals</span>
+      <span class="admin-tab-count" id="dealsNavBadge" hidden>0</span>
     </button>
-    <button class="tab" data-tab="lost" data-admin-mode="lf" type="button">
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
-      <span class="admin-tab-label">Lost Items</span>
+    <button class="tab" type="button" data-jump-tab="overview" onclick="setTimeout(()=>document.getElementById('wmadQueueCard')?.scrollIntoView({behavior:'smooth'}),80)">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <span class="admin-tab-label">Approval Queue</span>
+      <span class="admin-tab-count" id="queueNavBadge" hidden>0</span>
     </button>
-    <button class="tab" data-tab="found" data-admin-mode="lf" type="button">
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
-      <span class="admin-tab-label">Found Items</span>
-    </button>
-    <button class="tab" data-tab="returned" data-admin-mode="lf" type="button">
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
-      <span class="admin-tab-label">Returned Items</span>
-      <span class="admin-tab-count" id="returnedTabBadge" hidden>0</span>
-    </button>
-    <button class="tab" data-tab="reports" data-admin-mode="lf" type="button">
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
-      <span class="admin-tab-label">Reports</span>
-      <span class="admin-tab-count" id="reportsTabBadge" hidden>0</span>
-    </button>
-    <button class="tab" data-tab="payments" data-admin-mode="shops" type="button" hidden>
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-      <span class="admin-tab-label">SadaPay &amp; Deals</span>
-      <span class="admin-tab-count" id="paymentsTabBadge" hidden>0</span>
-    </button>
-    <button class="tab" data-tab="shops" data-admin-mode="shops" type="button" hidden>
-      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-      <span class="admin-tab-label">Online Shops</span>
-      <span class="admin-tab-count" id="shopsTabBadge" hidden>0</span>
-    </button>
-    <button class="tab" data-tab="partners" data-admin-mode="shops" type="button" hidden>
+    <button class="tab" data-tab="partners" type="button">
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       <span class="admin-tab-label">Resellers &amp; Partners</span>
       <span class="admin-tab-count" id="partnersTabBadge" hidden>0</span>
     </button>
+    <button class="tab" data-tab="shops" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span class="admin-tab-label">Online Shops</span>
+      <span class="admin-tab-count" id="shopsTabBadge" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="payments" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+      <span class="admin-tab-label">Payments &amp; Payouts</span>
+      <span class="admin-tab-count" id="paymentsTabBadge" hidden>0</span>
+    </button>
+
+    <div class="admin-nav-group">Lost &amp; Found</div>
+    <button class="tab" data-tab="lost" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+      <span class="admin-tab-label">Lost &amp; Found</span>
+      <span class="admin-tab-count" id="lostNavBadge" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="found" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+      <span class="admin-tab-label">Found Items</span>
+    </button>
+    <button class="tab" data-tab="returned" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+      <span class="admin-tab-label">Returned Items</span>
+      <span class="admin-tab-count" id="returnedTabBadge" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="users" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+      <span class="admin-tab-label">Members</span>
+    </button>
+    <button class="tab" data-tab="approvals" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
+      <span class="admin-tab-label">Member Approvals</span>
+      <span class="admin-tab-count" id="approvalsTabBadge" hidden>0</span>
+    </button>
+    <button class="tab" data-tab="reports" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+      <span class="admin-tab-label">Safety Reports</span>
+      <span class="admin-tab-count" id="reportsTabBadge" hidden>0</span>
+    </button>
+
+    <div class="admin-nav-group">System</div>
     <a class="tab" href="/admin-report.html" style="text-decoration:none">
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6"/><rect x="12" y="8" width="3" height="10"/><rect x="17" y="5" width="3" height="13"/></svg>
       <span class="admin-tab-label">Admin Report</span>
     </a>
-
-    <div class="admin-nav-group">More</div>
     <button class="tab" data-tab="settings-hub" type="button">
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
       <span class="admin-tab-label">Settings</span>
       <span class="admin-tab-count" id="settingsTabBadge" hidden>0</span>
     </button>
+    <button class="tab" id="adminSwitchHubBtn" type="button">
+      <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="18" rx="1.5"/><rect x="14" y="3" width="7" height="18" rx="1.5"/></svg>
+      <span class="admin-tab-label">Workspace Hub</span>
+    </button>
     <button class="tab tab-logout" id="lockBtn" type="button">
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
       <span class="admin-tab-label">Logout</span>
     </button>
+
+    <div class="wmad-side-help">
+      <span class="wmad-side-help-ico" aria-hidden="true">?</span>
+      <strong>Admin Report</strong>
+      <small>Best dukaan, reseller, partner aur 7-din order report kholein.</small>
+      <a class="wmad-side-help-btn" href="/admin-report.html" style="text-align:center;text-decoration:none">Report Kholein &rarr;</a>
+    </div>
 
     <div class="who admin-side-profile" data-i18n-ignore>
       <div class="admin-avatar admin-avatar-sm" id="adminSideAvatar" aria-hidden="true">SG</div>
@@ -233,27 +261,38 @@
   </aside>
   <div class="admin-scrim" id="adminScrim" hidden></div>
 
-  <main class="admin-main">
-    <header class="admin-topbar">
-      <div class="admin-topbar-left">
-        <button class="btn btn-outline btn-sm admin-mobile-trigger" id="adminMenuBtn" type="button">&#9776; Menu</button>
-        <div>
-          <span class="admin-topbar-kicker" id="adminTodayLabel" data-i18n-ignore>Daily Operations</span>
-          <strong class="admin-topbar-title" id="adminMobileTitle">Overview</strong>
+  <main class="admin-main wmad-main">
+    <header class="admin-topbar wmad-topbar">
+      <div class="wmad-topbar-left">
+        <button class="wmad-burger" id="adminMenuBtn" type="button" aria-label="Open menu">
+          <span></span><span></span><span></span>
+        </button>
+        <div class="wmad-greet">
+          <h1 id="adminGreetingTitle">Assalam-o-Alaikum 👋</h1>
+          <span class="wmad-greet-sub">Yeh raha aaj ka live overview — <span id="adminMobileTitle">Dashboard</span></span>
         </div>
       </div>
-      <div class="admin-topbar-right">
-        <div class="admin-mode-top-switch" id="adminModeTopSwitch" role="group" aria-label="Switch Admin Dashboard">
-          <button type="button" class="admin-mode-pill is-active" data-set-admin-mode="lf">Lost &amp; Found</button>
-          <button type="button" class="admin-mode-pill" data-set-admin-mode="shops">Shops &amp; All</button>
-        </div>
-        <a class="btn btn-primary btn-sm" href="/admin-report.html" style="text-decoration:none">📊 Admin Report</a>
-        <button class="btn btn-outline btn-sm" id="overviewReload" type="button">Refresh Data</button>
-        <div class="admin-profile-pill" data-i18n-ignore>
+
+      <label class="wmad-search" aria-label="Search orders, shops, deals, resellers">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+        <input id="adminGlobalSearch" type="search" placeholder="Search orders, shops, deals, resellers...">
+      </label>
+
+      <div class="wmad-topbar-right">
+        <span class="wmad-date-pill" id="adminTodayLabel" data-i18n-ignore>Today</span>
+        <span class="wmad-live-pill" aria-label="Live data"><i aria-hidden="true"></i>Live</span>
+        <button class="wmad-bell-btn" id="adminBellBtn" type="button" aria-label="Pending notifications">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <b id="adminBellBadge" hidden>0</b>
+        </button>
+        <button class="wmad-refresh-btn" id="overviewReload" type="button" aria-label="Refresh data" title="Refresh data">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+        </button>
+        <div class="admin-profile-pill wmad-profile-pill" data-i18n-ignore>
           <div class="admin-avatar" id="adminTopAvatar" aria-hidden="true">SG</div>
           <div class="admin-profile-meta">
-            <strong id="adminTopName">Salman Ghani</strong>
-            <small id="adminTopEmail">salmanghania32@gmail.com</small>
+            <strong id="adminTopName">Admin</strong>
+            <small id="adminTopEmail">Wapas Mila Ops</small>
           </div>
         </div>
       </div>
@@ -269,7 +308,7 @@
       <div class="admin-chooser-head">
         <span class="section-kicker">Admin Operations Hub</span>
         <h2>Choose Management Dashboard</h2>
-        <p>Select which workspace you want to open. You can switch between both dashboards anytime from the top bar or sidebar.</p>
+        <p>Select which workspace you want to open. You can switch between both dashboards anytime from the sidebar.</p>
       </div>
       <div class="admin-chooser-grid">
         <button type="button" class="admin-chooser-card is-lf" data-set-admin-mode="lf">
@@ -291,27 +330,123 @@
       </div>
     </section>
 
-    <!-- 1. Overview -->
-    <section id="tab-overview" hidden>
-      <div class="admin-hero-banner">
-        <div class="admin-hero-copy">
-          <span class="section-kicker">Operations Overview</span>
-          <h2>Administrator Dashboard</h2>
-          <p>Manage members, Lost &amp; Found posts, verified returns, and safety reports from one clean control center.</p>
-          <div class="acts admin-hero-actions">
-            <button class="btn btn-sm admin-hero-btn-primary" type="button" data-jump-tab="approvals">Review Pending</button>
-            <button class="btn btn-sm admin-hero-btn-glass" type="button" data-jump-tab="lost">Lost Items</button>
-            <button class="btn btn-sm admin-hero-btn-glass" type="button" data-jump-tab="found">Found Items</button>
-            <button class="btn btn-sm admin-hero-btn-glass" type="button" data-jump-tab="settings-hub">Settings</button>
-            <button class="btn btn-sm admin-hero-btn-glass" id="exportOverview" type="button">Export CSV</button>
+    <!-- 1. Overview (Shopify-style Emerald & Gold Dashboard) -->
+    <section id="tab-overview" class="wmad-overview" hidden>
+      <!-- Top 4 Real-Data KPI Cards -->
+      <div class="wmad-kpi-grid" id="wmadKpiGrid"></div>
+
+      <!-- Middle Row: 7-Day Sales Analytics + Order Status Donut -->
+      <div class="wmad-charts-row">
+        <div class="wmad-card">
+          <div class="wmad-card-head">
+            <div>
+              <h2>Sales Analytics</h2>
+              <small>Pichle 7 din — real order aur sale data (Rs.)</small>
+            </div>
+            <div class="wmad-legend">
+              <span><i class="is-green"></i>Total Sale (Rs.)</span>
+              <span><i class="is-gold"></i>Orders</span>
+            </div>
           </div>
+          <div id="wmadSalesChart"></div>
         </div>
-        <div class="admin-hero-media">
-          <img src="/assets/photos/community-help-640.webp" alt="Wapas Mila community item return support" loading="lazy">
+
+        <div class="wmad-card">
+          <div class="wmad-card-head">
+            <div>
+              <h2>Order Status</h2>
+              <small>Delivered, Pending aur Cancelled</small>
+            </div>
+          </div>
+          <div id="wmadOrderDonut"></div>
         </div>
       </div>
 
-      <div class="admin-auto-approve-box admin-overview-auto-box" id="overviewAutoApprovePanel">
+      <!-- Approval Queue + Live Activity -->
+      <div class="wmad-ops-row">
+        <div class="wmad-card" id="wmadQueueCard">
+          <div class="wmad-card-head">
+            <div class="wmad-title-row">
+              <h2>Approval Queue</h2>
+              <span class="wmad-pending-pill" id="wmadQueuePendingPill">0 pending</span>
+            </div>
+            <div class="wmad-title-row">
+              <button class="wmad-card-link-btn" type="button" data-jump-tab="payments">Deals &rarr;</button>
+              <button class="wmad-card-link-btn" type="button" data-jump-tab="shops">Shops &rarr;</button>
+            </div>
+          </div>
+          <div class="wmad-qtabs" id="wmadQueueTabs" role="tablist" aria-label="Approval queue categories">
+            <button type="button" class="wmad-qtab is-active" data-qtab="all" role="tab">Sab <span class="wmad-qtab-cnt" hidden>0</span></button>
+            <button type="button" class="wmad-qtab" data-qtab="deals" role="tab">Deals <span class="wmad-qtab-cnt" hidden>0</span></button>
+            <button type="button" class="wmad-qtab" data-qtab="shops" role="tab">Shops <span class="wmad-qtab-cnt" hidden>0</span></button>
+            <button type="button" class="wmad-qtab" data-qtab="resellers" role="tab">Resellers <span class="wmad-qtab-cnt" hidden>0</span></button>
+            <button type="button" class="wmad-qtab" data-qtab="withdrawals" role="tab">Withdrawals <span class="wmad-qtab-cnt" hidden>0</span></button>
+            <button type="button" class="wmad-qtab" data-qtab="lost" role="tab">Lost Post <span class="wmad-qtab-cnt" hidden>0</span></button>
+          </div>
+          <div class="wmad-queue-list" id="wmadQueueList"></div>
+        </div>
+
+        <div class="wmad-card">
+          <div class="wmad-card-head">
+            <div>
+              <h2>Live Activity</h2>
+              <small class="wmad-live-sub">Naye orders, lost posts, resellers aur withdrawals</small>
+            </div>
+            <span class="wmad-rt-tag">Real-time</span>
+          </div>
+          <div class="wmad-activity-list" id="wmadActivityList"></div>
+        </div>
+      </div>
+
+      <!-- Top Shops & Top Products -->
+      <div class="wmad-top-grid">
+        <div class="wmad-card">
+          <div class="wmad-card-head">
+            <div>
+              <h2>Top Shops</h2>
+              <small>Delivered sale ke hisaab se (Rs.)</small>
+            </div>
+            <button class="wmad-card-link-btn" type="button" data-jump-tab="shops">Sab Dekho &rarr;</button>
+          </div>
+          <div class="wmad-top-list" id="wmadTopShops"></div>
+        </div>
+
+        <div class="wmad-card">
+          <div class="wmad-card-head">
+            <div>
+              <h2>Top Products</h2>
+              <small>Sab se zyada bikne wali items</small>
+            </div>
+            <a class="wmad-card-link" href="/admin-report.html">Full Report &rarr;</a>
+          </div>
+          <div class="wmad-top-list" id="wmadTopProducts"></div>
+        </div>
+      </div>
+
+      <!-- Aaj Ki Approved Deals Strip -->
+      <div class="wmad-card">
+        <div class="wmad-card-head">
+          <div class="wmad-title-row">
+            <h2>Aaj Ki Approved Deals</h2>
+            <span class="wmad-approved-count" id="wmadApprovedDealsCount">0 approved</span>
+          </div>
+          <button class="wmad-card-link-btn" type="button" data-jump-tab="payments">Sab Deals &rarr;</button>
+        </div>
+        <div class="wmad-deals-strip" id="wmadApprovedDeals"></div>
+      </div>
+
+      <!-- Collapsible Classic Controls & Lost/Found Analytics -->
+      <details class="wmad-classic-wrap">
+        <summary>Auto-Approve Controls, Export CSV &amp; Lost &amp; Found Classic Stats</summary>
+        <div class="wmad-classic-body">
+          <div class="acts" style="margin-bottom:12px">
+            <button class="btn btn-sm" type="button" data-jump-tab="approvals">Review Pending Members</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="lost">Lost Items</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="found">Found Items</button>
+            <button class="btn btn-outline btn-sm" type="button" data-jump-tab="settings-hub">Settings</button>
+            <button class="btn btn-outline btn-sm" id="exportOverview" type="button">Export CSV</button>
+          </div>
+          <div class="admin-auto-approve-box admin-overview-auto-box" id="overviewAutoApprovePanel">
         <div class="admin-auto-approve-head admin-overview-auto-head">
           <div>
             <h3>Quick Auto-Approve Controls</h3>
@@ -394,6 +529,8 @@
         <span class="hint">Quick queue</span>
       </div>
       <div class="table-wrap"><table><thead><tr><th>Member &amp; Photo</th><th>Email</th><th>City</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="pendingBody"></tbody></table></div>
+        </div>
+      </details>
     </section>
 
     <!-- 2. Members -->
@@ -1098,6 +1235,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=30"></script>
+<script type="module" src="/admin.js?v=31"></script>
 </body>
 </html>

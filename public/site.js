@@ -40,7 +40,7 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
 // ---------- header back button (homepage + inner pages) ----------
 (() => {
   const header = document.querySelector("header.nav");
-  if (!header) return;
+  if (!header || header.classList.contains("bz-pro-nav")) return;
   const isHome = document.body?.dataset?.page === "home";
   const isCrawler = /Googlebot|Google-InspectionTool|Storebot-Google|AdsBot-Google|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot/i.test(navigator.userAgent || "");
 
@@ -93,7 +93,7 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
 (() => {
   const header = document.querySelector("header.nav");
   const navLinks = document.getElementById("navLinks");
-  if (!header || !navLinks) return;
+  if (!header || !navLinks || header.classList.contains("bz-pro-nav")) return;
 
   const actions = document.createElement("div");
   actions.className = "nav-actions";
@@ -469,8 +469,8 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
         "<span>My Shop</span>" +
       "</a>" +
       `<a class="wm-bnav-item${isPartners ? " is-active" : ""}" href="partners.html"${isPartners ? ' aria-current="page"' : ""}>` +
-        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>' +
-        "<span>Partner</span>" +
+        '<span class="wm-bnav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>' +
+        "<span>Earning</span>" +
       "</a>" +
       `<button type="button" class="wm-bnav-item wm-bnav-settings${isBazaarGuide ? " is-active" : ""}" id="wmAppSettingsBtn" aria-controls="wmMobileSheet" aria-expanded="false">` +
         `<span class="wm-bnav-ico" aria-hidden="true">${settingsBtnIcon}</span>` +
@@ -806,6 +806,9 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
     backdrop.hidden = !open;
     document.body.classList.toggle("wm-sheet-open", open);
     settingsBtn?.setAttribute("aria-expanded", String(open));
+    document.querySelectorAll("[data-wm-open-settings]").forEach(btn => {
+      btn.setAttribute("aria-expanded", String(open));
+    });
     if (open) {
       syncSheetAccount();
       requestAnimationFrame(() => {
@@ -819,6 +822,12 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   }
 
   settingsBtn?.addEventListener("click", () => {
+    setSheetOpen(sheet.hidden);
+  });
+  document.addEventListener("click", e => {
+    const trigger = e.target.closest("[data-wm-open-settings]");
+    if (!trigger) return;
+    e.preventDefault();
     setSheetOpen(sheet.hidden);
   });
   closeBtn?.addEventListener("click", () => setSheetOpen(false));

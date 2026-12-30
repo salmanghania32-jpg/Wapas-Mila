@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=107">
+<link rel="stylesheet" href="style.css?v=108">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0D7A43">
 <meta name="application-name" content="Wapas Mila">
@@ -68,20 +68,32 @@
 <div id="configBanner" class="config-banner" hidden></div>
 
 <!-- Desktop Top Navigation (hidden on compact mobile where .bz-top-header takes over cleanly) -->
-<header class="nav wm-portal-nav bz-desktop-nav">
-  <a class="brand" href="shops.html"><span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="42" height="42"></span><span class="wm-brand-lockup">Wapas Mila</span><span class="wm-portal-sub-brand" id="portalSubBrand">Bazaar</span></a>
-  <button class="nav-toggle" id="navToggle" aria-label="Menu kholo" aria-expanded="false" aria-controls="navLinks" type="button"><span></span><span></span><span></span></button>
-  <nav id="navLinks" class="nav-links" aria-label="Bazaar navigation">
+<header class="nav wm-portal-nav bz-desktop-nav bz-pro-nav">
+  <a class="brand bz-pro-brand" href="shops.html">
+    <span class="wm-logo-ring"><img src="/assets/icon-96.png?v=2028" alt="Wapas Mila WM logo" width="44" height="44"></span>
+    <span class="bz-pro-brand-stack">
+      <span class="wm-brand-lockup">Wapas Mila</span>
+      <span class="bz-pro-pill" id="portalSubBrand">Bazaar</span>
+    </span>
+  </a>
+  <nav id="navLinks" class="nav-links bz-pro-links" aria-label="Bazaar navigation">
     <a href="shops.html" aria-current="page">Bazaar</a>
     <button type="button" class="wm-nav-link-btn" id="openMyOrdersBtn">Mere Order</button>
-    <a href="partners.html">Partners</a>
+    <a href="partners.html">Earning</a>
     <a href="bazaar-guide.html">Kamao Guide</a>
     <a href="about.html">About</a>
     <a href="contact.html">Contact</a>
-    <a href="index.html?welcome=1">Portal Badlo</a>
-    <a class="btn btn-sm bz-nav-shop-btn" href="shop-manager.html">My Shop</a>
-    <a class="btn btn-outline btn-sm" id="shopsLoginLink" href="login.html?next=shops.html">Login</a>
   </nav>
+  <div class="nav-actions bz-pro-actions">
+    <button type="button" class="bz-pro-setting-btn" data-wm-open-settings aria-controls="wmMobileSheet" aria-expanded="false" aria-label="Settings kholo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      <span>Setting</span>
+    </button>
+    <a class="bz-pro-portal-btn" href="index.html?welcome=1">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
+      <span>Portal Badlo</span>
+    </a>
+  </div>
 </header>
 
 <!-- Compact Photo-Matched Emerald Green Bazaar Header -->
@@ -520,7 +532,7 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila Bazaar</span><span>Shorkot ka Apna Online Bazaar</span></div>
 </footer>
 
-<script src="site.js?v=24" defer></script>
+<script src="site.js?v=25" defer></script>
 <script type="module" src="shops.js?v=14"></script>
 <script type="module" src="pwa.js?v=2"></script>
 <script type="module" src="feedback-widget.js?v=1"></script>

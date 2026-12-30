@@ -3,6 +3,7 @@
 // All changes go through the server; Firestore rules only allow admin READS here.
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
 import { createAdminExtras } from "./admin-extras.js?v=14";
+import { createAdminOverview } from "./admin-overview.js?v=1";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
   GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut
@@ -80,9 +81,11 @@ async function refreshAdminAvatars(overrideUrl = "") {
   let adminDoc = null;
   try { adminDoc = (await getDoc(doc(db, "users", currentUser.uid))).data() || null; } catch { /* ignore */ }
   const displayName = adminDoc?.fullName || currentUser.displayName || "Salman Ghani";
+  const firstName = String(displayName).trim().split(/\s+/)[0] || "Admin";
   const path = adminDoc?.profilePhotoPath || adminDoc?.photoPath || `profile-photos/${currentUser.uid}/avatar.jpg`;
   if ($("#adminTopName")) $("#adminTopName").textContent = displayName;
   if ($("#adminSideName")) $("#adminSideName").textContent = displayName;
+  if ($("#adminGreetingTitle")) $("#adminGreetingTitle").textContent = `Assalam-o-Alaikum, ${firstName} 👋`;
   if ($("#adminTopEmail")) $("#adminTopEmail").textContent = currentUser.email || ADMIN_OWNER_EMAIL;
   if (overrideUrl) {
     const imgCache = Promise.resolve(overrideUrl);
@@ -174,7 +177,22 @@ const extras = createAdminExtras({
   onUserDecision: (u, action, btn) => userAction(u, action, btn),
   confirmAction: opts => adminConfirm(opts),
   askReason: opts => askReason(opts),
-  onReturnedChange: () => scheduleBackgroundRefresh([() => loadStats(), () => loadPosts(), () => loadAdminHeroes(), () => loadLogs()])
+  onReturnedChange: () => scheduleBackgroundRefresh([() => loadStats(), () => loadPosts(), () => loadAdminHeroes(), () => loadLogs(), () => adminOverview.load()])
+});
+
+const adminOverview = createAdminOverview({
+  api,
+  h,
+  toast,
+  openTab: name => openAdminTab(name),
+  confirmAction: opts => adminConfirm(opts),
+  askReason: opts => askReason(opts),
+  getLostData: () => ({
+    posts: typeof adminPosts !== "undefined" ? adminPosts : [],
+    pendingMembersCount: typeof pendingUsers !== "undefined" ? pendingUsers.length : 0,
+    returnedItems: []
+  }),
+  onAfterAction: () => scheduleBackgroundRefresh([() => loadPending(), () => loadPosts(), () => loadStats(), () => extras.loadShops?.(), () => extras.loadPartners?.(), () => extras.loadPayments?.()])
 });
 
 function adminError(e) {
@@ -647,13 +665,13 @@ function enterDashboard(unlockUntil) {
   $("#adminAccUid").textContent = currentUser.uid || "-";
   $("#adminAccExpiry").textContent = unlockUntil ? new Date(unlockUntil).toLocaleString() : "-";
   if ($("#adminTodayLabel")) {
-    $("#adminTodayLabel").textContent = `${new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" })} · Daily Operations`;
+    $("#adminTodayLabel").textContent = new Date().toLocaleDateString("en-PK", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   }
   refreshAdminAvatars();
   clearTimeout(lockTimer);
   lockTimer = setTimeout(() => { toast("Admin session expired. Please unlock again.", true); signOut(auth); }, Math.max(1000, unlockUntil - Date.now()));
   setAdminMode("lf", false);
-  showAdminModeChooser();
+  openAdminTab("overview");
   refreshAll();
 }
 
@@ -690,7 +708,8 @@ async function refreshAll() {
     extras.loadWarnings ? safe(extras.loadWarnings()) : Promise.resolve(),
     extras.loadPayments ? safe(extras.loadPayments()) : Promise.resolve(),
     extras.loadShops ? safe(extras.loadShops()) : Promise.resolve(),
-    extras.loadPartners ? safe(extras.loadPartners()) : Promise.resolve()
+    extras.loadPartners ? safe(extras.loadPartners()) : Promise.resolve(),
+    safe(adminOverview.load())
   ]);
 }
 
@@ -1145,6 +1164,7 @@ async function loadPending() {
     const docList = await safeWhereOrderedDocs(collection(db, "users"), "status", "PENDING", "createdAt", 100);
     pendingUsers = docList.map(d => ({ uid: d.id, ...d.data() }));
     renderPendingTables();
+    adminOverview.refreshWithLostData();
   } catch (err) {
     [$("#pendingBody"), $("#approvalsBody")].forEach(body => {
       if (body) body.replaceChildren(h("tr", {}, h("td", { colspan: "5", class: "empty" }, `Could not load pending users: ${err.message}`)));
@@ -1332,6 +1352,7 @@ async function loadPosts() {
     adminPosts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderTypedPosts("LOST", $("#lostBody"), $("#lostFilter"), $("#lostSearch"));
     renderTypedPosts("FOUND", $("#foundBody"), $("#foundFilter"), $("#foundSearch"));
+    adminOverview.refreshWithLostData();
   } catch (err) {
     [$("#lostBody"), $("#foundBody")].forEach(body => {
       if (body) body.replaceChildren(h("tr", {}, h("td", { colspan: "7", class: "empty" }, `Could not load posts: ${err.message}`)));
