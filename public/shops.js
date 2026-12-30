@@ -6,6 +6,13 @@ import {
   computeActiveFilterCount,
   getDiscountPct
 } from "./bazaar-filter.js";
+import {
+  normalizeDeliveryLocation,
+  mapsPinUrl,
+  formatLocationAccuracy,
+  formatLocationCoords,
+  requestBrowserLocation
+} from "./order-location-logic.js";
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -13,6 +20,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 let myResellerCode = "";
 let currentUser = null;
 let checkoutProduct = null;
+let checkoutDeliveryLocation = null;
 let allProductsCache = [];
 let allShopsCache = [];
 let allDealsCache = [];
@@ -826,9 +834,57 @@ function openCheckout(prod) {
   $("#chkUnitPrice").textContent = `${fmtRs(prod.price)} each`;
   $("#chkQty").value = "1";
   if (currentUser && !$("#chkName").value.trim() && currentUser.displayName) $("#chkName").value = currentUser.displayName;
+  syncCheckoutLocationUI(checkoutDeliveryLocation ? "ready" : "idle");
   updateCheckoutTotals();
   syncPaymentMethodUI();
   dlg.showModal();
+}
+
+function syncCheckoutLocationUI(mode = "idle", message = "") {
+  const picker = $("#chkLocPicker");
+  const btn = $("#chkUseLocationBtn");
+  const btnTxt = $("#chkUseLocationText");
+  const mapLink = $("#chkLocationMapLink");
+  const clearBtn = $("#chkClearLocationBtn");
+  const status = $("#chkLocationStatus");
+  if (!picker || !btn || !status) return;
+
+  picker.classList.remove("is-ready", "is-loading", "is-error");
+  if (mode === "loading") {
+    picker.classList.add("is-loading");
+    btn.disabled = true;
+    if (btnTxt) btnTxt.textContent = "Location mil rahi hai...";
+    if (mapLink) mapLink.hidden = true;
+    if (clearBtn) clearBtn.hidden = true;
+    status.textContent = message || "Mobile GPS ya laptop location li ja rahi hai...";
+    return;
+  }
+
+  btn.disabled = false;
+  const loc = normalizeDeliveryLocation(checkoutDeliveryLocation);
+  if (mode === "ready" && loc) {
+    picker.classList.add("is-ready");
+    if (btnTxt) btnTxt.textContent = "Dobara Pin Lo";
+    const pinHref = mapsPinUrl(loc);
+    if (mapLink) {
+      mapLink.href = pinHref;
+      mapLink.hidden = false;
+    }
+    if (clearBtn) clearBtn.hidden = false;
+    const accText = formatLocationAccuracy(loc);
+    status.textContent = `Location pin lag gaya: ${formatLocationCoords(loc)}${accText ? ` · ${accText}` : ""}`;
+    return;
+  }
+
+  if (btnTxt) btnTxt.textContent = "Use My Location";
+  if (mapLink) mapLink.hidden = true;
+  if (clearBtn) clearBtn.hidden = true;
+  if (mode === "error") {
+    picker.classList.add("is-error");
+    status.textContent = message || "Abhi location nahi mil saki. Mukammal pata likh kar order kar dein.";
+  } else {
+    status.textContent = message || "Optional: exact map pin bhejein taake dukaan wala seedha aap ke ghar pohonch sake.";
+  }
 }
 
 async function openMyOrders() {
@@ -864,11 +920,15 @@ async function openMyOrders() {
       return;
     }
     body.replaceChildren(h("div", { class: "wm-orders-list" }, ...orders.map(o => {
+      const pinUrl = mapsPinUrl(o.deliveryLocation);
       const waHref = waOrderHref(o.shopWhatsapp, `Assalam-o-Alaikum ${o.shopName}, mera Order ${o.orderCode} (${o.productTitle} x${o.quantity}) ki update chahiye.`);
       return h("article", { class: "wm-order-card" },
         h("div", { class: "wm-order-head" }, h("strong", { text: `${o.orderCode} • ${o.productTitle} × ${o.quantity}` }), h("span", { class: "wm-shop-meta-quiet", text: o.status })),
         h("p", { class: "wm-shop-sub", text: `${o.shopName} • ${payLabel(o.paymentMethod)} • ${fmtRs(o.totalAmount)}` }),
-        waHref ? h("a", { class: "btn btn-whatsapp btn-sm", href: waHref, target: "_blank", rel: "noopener noreferrer" }, "Dukaan Se Rabta") : null
+        h("div", { class: "wm-order-actions" },
+          waHref ? h("a", { class: "btn btn-whatsapp btn-sm", href: waHref, target: "_blank", rel: "noopener noreferrer" }, "Dukaan Se Rabta") : null,
+          pinUrl ? h("a", { class: "btn btn-outline btn-sm", href: pinUrl, target: "_blank", rel: "noopener noreferrer" }, "Open on Map") : null
+        )
       );
     })));
   } catch (err) {
@@ -993,6 +1053,22 @@ $("#chkQtyPlus")?.addEventListener("click", () => { $("#chkQty").value = String(
 $("#chkQty")?.addEventListener("input", updateCheckoutTotals);
 $$('input[name="chkPayment"]').forEach(r => r.addEventListener("change", syncPaymentMethodUI));
 
+$("#chkUseLocationBtn")?.addEventListener("click", async () => {
+  syncCheckoutLocationUI("loading");
+  try {
+    checkoutDeliveryLocation = await requestBrowserLocation(navigator);
+    syncCheckoutLocationUI("ready");
+  } catch (err) {
+    checkoutDeliveryLocation = null;
+    syncCheckoutLocationUI("error", err?.message || "Abhi exact location nahi mil saki.");
+  }
+});
+
+$("#chkClearLocationBtn")?.addEventListener("click", () => {
+  checkoutDeliveryLocation = null;
+  syncCheckoutLocationUI("idle");
+});
+
 $("#chkForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (!checkoutProduct) return;
@@ -1021,14 +1097,18 @@ $("#chkForm")?.addEventListener("submit", async e => {
         orderNote: $("#chkNote").value.trim(),
         paymentMethod: document.querySelector('input[name="chkPayment"]:checked')?.value || "COD",
         paymentRef: $("#chkPayRef").value.trim(),
+        deliveryLocation: normalizeDeliveryLocation(checkoutDeliveryLocation),
         referralCode: activeRefCode()
       })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Order nahi lag saka.");
     const ord = data.order;
-    const waText = `Assalam-o-Alaikum ${ord.shopName}!\nNaya Order — Wapas Mila Bazaar\nOrder ID: ${ord.orderCode}\nCheez: ${ord.productTitle} x${ord.quantity}\nTotal: ${fmtRs(ord.totalAmount)} (${payLabel(ord.paymentMethod)})\nNaam: ${ord.buyerName}\nPhone: ${ord.buyerPhone}\nPata: ${ord.address}, ${ord.city}`;
+    const ordPinUrl = mapsPinUrl(ord.deliveryLocation);
+    const waText = `Assalam-o-Alaikum ${ord.shopName}!\nNaya Order — Wapas Mila Bazaar\nOrder ID: ${ord.orderCode}\nCheez: ${ord.productTitle} x${ord.quantity}\nTotal: ${fmtRs(ord.totalAmount)} (${payLabel(ord.paymentMethod)})\nNaam: ${ord.buyerName}\nPhone: ${ord.buyerPhone}\nPata: ${ord.address}, ${ord.city}${ordPinUrl ? `\nLocation Pin: ${ordPinUrl}` : ""}`;
     const waHref = waOrderHref(ord.shopWhatsapp, waText);
+    checkoutDeliveryLocation = null;
+    syncCheckoutLocationUI("idle");
     $("#chkKicker").textContent = "Order Ho Gaya ✓";
     $("#chkTitle").textContent = `Order ${ord.orderCode}`;
     $("#chkForm").hidden = true;
@@ -1042,10 +1122,12 @@ $("#chkForm")?.addEventListener("submit", async e => {
         h("div", {}, h("span", { text: "Order ID" }), h("strong", { text: ord.orderCode })),
         h("div", {}, h("span", { text: "Cheez" }), h("strong", { text: `${ord.productTitle} × ${ord.quantity}` })),
         h("div", {}, h("span", { text: "Payment" }), h("strong", { text: payLabel(ord.paymentMethod) })),
+        ordPinUrl ? h("div", {}, h("span", { text: "Map Pin" }), h("a", { class: "wm-chk-pin-link", href: ordPinUrl, target: "_blank", rel: "noopener noreferrer" }, "Open on Map ↗")) : null,
         h("div", { class: "is-grand" }, h("span", { text: "Kul Raqam" }), h("strong", { text: fmtRs(ord.totalAmount) }))
       ),
       h("div", { class: "wm-chk-success-actions" },
         waHref ? h("a", { class: "btn btn-whatsapp btn-sm", href: waHref, target: "_blank", rel: "noopener noreferrer" }, "WhatsApp Par Bhejo") : null,
+        ordPinUrl ? h("a", { class: "btn btn-outline btn-sm", href: ordPinUrl, target: "_blank", rel: "noopener noreferrer" }, "Map Dekho") : null,
         h("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => { $("#checkoutDialog").close(); openMyOrders(); } }, "Mere Order Dekho"),
         h("button", { type: "button", class: "btn btn-sm", onclick: () => $("#checkoutDialog").close() }, "Aur Khareedo")
       )

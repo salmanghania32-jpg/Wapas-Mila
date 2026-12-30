@@ -26237,3 +26237,164 @@ header.admin-topbar.wmad-topbar {
   }
 }
 
+/* ================================================================
+   Optional Delivery GPS Location Picker (Checkout + Orders)
+   Fast, touch-friendly on mobile & desktop, matches emerald tokens.
+   ================================================================ */
+.wm-loc-picker {
+  margin: 2px 0 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px dashed #B5D4BF;
+  background: #F4FBF6;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.wm-loc-picker.is-ready {
+  border-style: solid;
+  border-color: #15803D;
+  background: #ECFDF3;
+}
+.wm-loc-picker.is-error {
+  border-style: solid;
+  border-color: #E5B4A8;
+  background: #FEF5F3;
+}
+.wm-loc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wm-loc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #0D7A43;
+  background: #0D7A43;
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.wm-loc-btn:hover:not(:disabled) {
+  background: #095C32;
+}
+.wm-loc-btn:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+.wm-loc-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.wm-loc-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid #A7D4B6;
+  background: #FFFFFF;
+  color: #0D7A43;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.wm-loc-link:hover {
+  background: #F0FAF3;
+}
+.wm-loc-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid #D4DDD7;
+  background: #FFFFFF;
+  color: #4A5A50;
+  font: inherit;
+  font-size: 0.83rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wm-loc-clear:hover {
+  color: #B42318;
+  border-color: #E7B9B4;
+}
+.wm-loc-status {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #3B5545;
+  overflow-wrap: anywhere;
+}
+.wm-loc-picker.is-ready .wm-loc-status {
+  color: #0D5C31;
+  font-weight: 600;
+}
+.wm-loc-picker.is-error .wm-loc-status {
+  color: #9A3412;
+}
+.wm-chk-pin-link {
+  color: #0D7A43;
+  font-weight: 700;
+  text-decoration: none;
+}
+.wm-chk-pin-link:hover {
+  text-decoration: underline;
+}
+.wm-order-loc-row {
+  margin: 2px 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid #BEE3CA;
+  background: #ECFDF3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: #0D5C31;
+}
+.wm-order-loc-badge {
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.wm-order-loc-meta {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+  color: #166534;
+  overflow-wrap: anywhere;
+}
+.wm-order-map-btn {
+  border-color: #0D7A43;
+  color: #0D7A43;
+}
+.wm-order-map-btn:hover {
+  background: #ECFDF3;
+}
+@media (max-width: 560px) {
+  .wm-loc-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .wm-loc-link,
+  .wm-loc-clear {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+}
+
+

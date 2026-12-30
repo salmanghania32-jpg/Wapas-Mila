@@ -13,6 +13,7 @@ import {
   shouldHoldPayoutOnWalletChange,
   evaluateReferralFraud
 } from "../public/partner-security-logic.js";
+import { normalizeDeliveryLocation } from "../public/order-location-logic.js";
 import {
   normalizePeriod,
   getMonthKey,
@@ -746,6 +747,7 @@ export function registerMarketplaceRoutes(helpers) {
       address: String(data.address || ""),
       landmark: String(data.landmark || ""),
       orderNote: String(data.orderNote || ""),
+      deliveryLocation: normalizeDeliveryLocation(data.deliveryLocation),
       referralCode: String(data.referralCode || ""),
       createdAt: tsMs(data.createdAt),
       updatedAt: tsMs(data.updatedAt)
@@ -2647,6 +2649,7 @@ export function registerMarketplaceRoutes(helpers) {
       const address = text(body?.address, 6, 260);
       const landmark = text(body?.landmark, 0, 140) || "";
       const orderNote = text(body?.orderNote, 0, 300) || "";
+      const deliveryLocation = normalizeDeliveryLocation(body?.deliveryLocation);
       const paymentMethod = PAYMENT_METHODS.has(body?.paymentMethod) ? body.paymentMethod : "COD";
       const paymentRef = text(body?.paymentRef, 0, 60) || "";
       const paymentRefNorm = normalizeTid(paymentRef);
@@ -2729,6 +2732,7 @@ export function registerMarketplaceRoutes(helpers) {
         address,
         landmark,
         orderNote,
+        ...(deliveryLocation ? { deliveryLocation } : {}),
         referralCode,
         createdAt: nowTs,
         updatedAt: nowTs

@@ -13,6 +13,13 @@ import {
   isShopApproved,
   SHOP_LOCKED_ERROR
 } from "./shop-form-logic.js";
+import {
+  normalizeDeliveryLocation,
+  mapsPinUrl,
+  mapsDirectionsUrl,
+  formatLocationAccuracy,
+  formatLocationCoords
+} from "./order-location-logic.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null;
@@ -1791,6 +1798,11 @@ function renderOrders() {
     const waUrl = waBuyerHref(order.buyerPhone, waText);
     const callUrl = telHref(order.buyerPhone);
     const fullAddr = [order.address, order.area, order.city].filter(Boolean).join(", ");
+    const loc = normalizeDeliveryLocation(order.deliveryLocation);
+    const mapPinHref = loc ? mapsPinUrl(loc) : "";
+    const directionsHref = loc ? mapsDirectionsUrl(loc) : "";
+    const accText = loc ? formatLocationAccuracy(loc) : "";
+    const coordsText = loc ? formatLocationCoords(loc) : "";
     return h("article", { class: "wm-order-card" },
       h("div", { class: "wm-order-head" },
         h("strong", { text: `${order.orderCode} · ${order.productTitle} × ${order.quantity}` }),
@@ -1799,10 +1811,16 @@ function renderOrders() {
       h("p", { class: "wm-shop-sub", text: `Payment: ${payLabel(order.paymentMethod)}${order.paymentRef ? ` · TID/Ref: ${order.paymentRef}` : ""}${order.paymentStatus ? ` (${order.paymentStatus})` : ""}` }),
       h("p", { class: "wm-shop-desc", text: `Buyer: ${order.buyerName} (${order.buyerPhone})` }),
       h("p", { class: "wm-shop-desc", text: `Address: ${fullAddr}${order.landmark ? ` · Near: ${order.landmark}` : ""}` }),
+      loc ? h("p", { class: "wm-order-loc-row" },
+        h("span", { class: "wm-order-loc-badge", text: "Map Pin" }),
+        h("span", { class: "wm-order-loc-meta", text: `${coordsText}${accText ? ` · ${accText}` : ""}` })
+      ) : null,
       order.orderNote ? h("p", { class: "wm-shop-meta-quiet", text: `Note: ${order.orderNote}` }) : null,
       h("div", { class: "wm-order-actions" },
         selectEl,
         saveBtn,
+        mapPinHref ? h("a", { class: "btn btn-outline btn-sm wm-order-map-btn", href: mapPinHref, target: "_blank", rel: "noopener noreferrer" }, "Open on Map") : null,
+        directionsHref ? h("a", { class: "btn btn-outline btn-sm wm-order-map-btn", href: directionsHref, target: "_blank", rel: "noopener noreferrer" }, "Directions") : null,
         waUrl ? h("a", { class: "btn btn-whatsapp btn-sm", href: waUrl, target: "_blank", rel: "noopener noreferrer" }, "WhatsApp Buyer") : null,
         callUrl ? h("a", { class: "btn btn-outline btn-sm", href: callUrl }, "Call") : null
       )

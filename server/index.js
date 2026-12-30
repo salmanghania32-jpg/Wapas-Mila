@@ -16,6 +16,7 @@ import { adminConfigured, adminAuth, adminDb, adminMessaging, adminStorage, Fiel
 import { verifyCode } from "./codeHash.js";
 import { currentMonthKey, sanitizeFirstName, sanitizeCity, escapeCnicAndPhone, normalizeHeroRecord } from "../public/hero-wall-logic.js";
 import { shouldHoldPayoutOnWalletChange, evaluateReferralFraud } from "../public/partner-security-logic.js";
+import { normalizeDeliveryLocation } from "../public/order-location-logic.js";
 import {
   normalizePeriod,
   getMonthKey,
@@ -7982,6 +7983,7 @@ function serializeOrder(id, data) {
     address: String(data.address || ""),
     landmark: String(data.landmark || ""),
     orderNote: String(data.orderNote || ""),
+    deliveryLocation: normalizeDeliveryLocation(data.deliveryLocation),
     referralCode: String(data.referralCode || ""),
     createdAt: toMs(data.createdAt) || 0,
     updatedAt: toMs(data.updatedAt) || 0
@@ -8398,6 +8400,7 @@ app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) =>
     const address = cleanText(req.body?.address, 6, 260);
     const landmark = cleanText(req.body?.landmark, 0, 140) || "";
     const orderNote = cleanText(req.body?.orderNote, 0, 300) || "";
+    const deliveryLocation = normalizeDeliveryLocation(req.body?.deliveryLocation);
     const paymentMethod = PAYMENT_METHODS.has(req.body?.paymentMethod) ? req.body.paymentMethod : "COD";
     const paymentRef = cleanText(req.body?.paymentRef, 0, 60) || "";
     const paymentRefNorm = normalizeTid(paymentRef);
@@ -8485,6 +8488,7 @@ app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) =>
       address,
       landmark,
       orderNote,
+      ...(deliveryLocation ? { deliveryLocation } : {}),
       referralCode,
       createdAt: now,
       updatedAt: now

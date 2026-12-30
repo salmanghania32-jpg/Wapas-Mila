@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=108">
+<link rel="stylesheet" href="style.css?v=109">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0D7A43">
 <meta name="application-name" content="Wapas Mila">
@@ -436,6 +436,17 @@
             <div class="field"><label for="chkArea">Area / Colony</label><input id="chkArea" maxlength="100" placeholder="e.g. Main Bazaar"></div>
           </div>
           <div class="field"><label for="chkAddress">Mukammal Pata / Ghar # *</label><input id="chkAddress" required minlength="6" maxlength="260" placeholder="Ghar #, Gali #, Mohallah..." autocomplete="street-address"></div>
+          <div class="wm-loc-picker" id="chkLocPicker">
+            <div class="wm-loc-actions">
+              <button type="button" class="wm-loc-btn" id="chkUseLocationBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                <span id="chkUseLocationText">Use My Location</span>
+              </button>
+              <a class="wm-loc-link" id="chkLocationMapLink" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" hidden>Map Dekho ↗</a>
+              <button type="button" class="wm-loc-clear" id="chkClearLocationBtn" hidden>Hatao</button>
+            </div>
+            <p class="wm-loc-status" id="chkLocationStatus" role="status" aria-live="polite">Optional: exact map pin bhejein taake dukaan wala seedha aap ke ghar pohonch sake.</p>
+          </div>
           <div class="wm-form-2col">
             <div class="field"><label for="chkLandmark">Qareeb Ki Nishani (optional)</label><input id="chkLandmark" maxlength="140" placeholder="e.g. Allied Bank ke paas"></div>
             <div class="field"><label for="chkNote">Order Note (optional)</label><input id="chkNote" maxlength="300" placeholder="Size, rang ya delivery time..."></div>
@@ -533,7 +544,7 @@
 </footer>
 
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shops.js?v=14"></script>
+<script type="module" src="shops.js?v=15"></script>
 <script type="module" src="pwa.js?v=2"></script>
 <script type="module" src="feedback-widget.js?v=1"></script>
 </body>
