@@ -46,6 +46,7 @@ test("getMemberWorkspaceState enforces approval and email verification before wo
   assert.equal(getMemberWorkspaceState({ uid: "u1", emailVerified: true }, { status: "REJECTED" }), "rejected");
   assert.equal(getMemberWorkspaceState({ uid: "u1", emailVerified: false }, { status: "APPROVED" }), "unverified");
   assert.equal(getMemberWorkspaceState({ uid: "u1", emailVerified: true }, { status: "APPROVED" }), "approved");
+  assert.equal(getMemberWorkspaceState({ uid: "u1", emailVerified: true }, null, { loadError: true }), "error");
 });
 
 test("getFirstPhotoUrl builds safe photo URLs only when photos exist", () => {

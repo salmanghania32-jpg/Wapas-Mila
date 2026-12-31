@@ -916,17 +916,24 @@ function previewApiResponse(path, method, body) {
   return { ok: true };
 }
 
-async function api(path, method = "GET", body) {
+async function api(path, method = "GET", body, _retried = false) {
   if (isPreview) {
     const payload = previewApiResponse(path, method, body);
     return { ok: true, json: async () => payload, blob: async () => new Blob() };
   }
-  const token = await user.getIdToken();
-  const response = await fetch(`${API_BASE}/api${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined
-  });
+  const token = await user.getIdToken(_retried);
+  const response = await A.withTimeout(
+    fetch(`${API_BASE}/api${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined
+    }),
+    15000,
+    "Server took too long to respond. Please try again."
+  );
+  if (response.status === 403 && !_retried && typeof user.getIdToken === "function") {
+    return api(path, method, body, true);
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw Object.assign(new Error(data.error || "Request failed"), { status: response.status, data });
@@ -1335,14 +1342,23 @@ function renderCommunitySection() {
 
 // ---------- dashboard ----------
 async function loadDashboard() {
-  dash = await apiJson("/me/dashboard");
-  setPill("pill-messages", dash.stats.unreadMessages);
+  const payload = await apiJson("/me/dashboard");
+  dash = {
+    ...(payload || {}),
+    profile: payload?.profile || {},
+    stats: payload?.stats || {},
+    activity: Array.isArray(payload?.activity) ? payload.activity : [],
+    conversations: Array.isArray(payload?.conversations) ? payload.conversations : [],
+    gallery: Array.isArray(payload?.gallery) ? payload.gallery : []
+  };
+  setPill("pill-messages", Number(dash.stats.unreadMessages || 0));
   conversations = dash.conversations;
 }
 
 function renderDashboard() {
-  const name = dash.profile.fullName.split(" ")[0] || "member";
-  setSafeStored(localStorage, "wm_user_first_name", dash.profile.fullName || "");
+  const fullName = String(dash?.profile?.fullName || user?.displayName || "Member");
+  const name = fullName.split(" ")[0] || "member";
+  setSafeStored(localStorage, "wm_user_first_name", fullName);
   const showFirstGuide = !isPreview && (isNewWelcome || getSafeStored(localStorage, "wm_first_welcome_pending") === "1");
   $("#welcome").textContent = showFirstGuide
     ? `Dil Se Khush Amdeed, ${name}!`
@@ -1378,7 +1394,7 @@ function renderDashboard() {
     }
   }
   if ($("#dashAvatar")) {
-    avatar($("#dashAvatar"), dash.profile.fullName, getEffectivePhotoPath(dash.profile.photoPath), !isPreview ? (user?.photoURL || "") : "");
+    avatar($("#dashAvatar"), fullName, getEffectivePhotoPath(dash.profile.photoPath), !isPreview ? (user?.photoURL || "") : "");
   }
 
   const stars = Number(dash.stats.stars ?? dash.stats.rewardsEarned ?? 0);
@@ -1408,15 +1424,18 @@ function renderDashboard() {
   );
   syncMyCityButtons();
   const activity = $("#activity");
-  activity.replaceChildren(...(dash.activity.length ? dash.activity.map(entry =>
+  const actList = Array.isArray(dash.activity) ? dash.activity : [];
+  activity.replaceChildren(...(actList.length ? actList.map(entry =>
     el("li", {}, el("div", {}, entry.href ? el("a", { href: entry.href, text: entry.title }) : el("b", { text: entry.title }),
       el("small", { text: `${entry.detail ? entry.detail + " · " : ""}${dateText(entry.at)}` })))) : [el("li", {}, empty("No activity yet."))]));
   const gallery = $("#gallery");
+  const galList = Array.isArray(dash.gallery) ? dash.gallery : [];
   if (gallery) {
-    gallery.replaceChildren(...(dash.gallery.length ? dash.gallery.map(item => buildMemberPostCard(item)) : [empty("No approved items right now.")]));
+    gallery.replaceChildren(...(galList.length ? galList.map(item => buildMemberPostCard(item)) : [empty("No approved items right now.")]));
   }
   const preview = $("#chatPreview");
-  preview.replaceChildren(...(dash.conversations.length ? dash.conversations.map(chat => {
+  const convList = Array.isArray(dash.conversations) ? dash.conversations : [];
+  preview.replaceChildren(...(convList.length ? convList.map(chat => {
     const face = el("span", { class: "ws-avatar" });
     avatar(face, chat.displayName, chat.photoPath || (chat.otherUid && !isPreview ? `profile-photos/${chat.otherUid}/avatar.jpg` : ""));
     return el("li", { style: "cursor:pointer", onclick: () => { pendingChatToOpen = chat; location.hash = "#messages"; } },
@@ -3507,6 +3526,14 @@ window.addEventListener("wm:support-sent", () => {
 
 async function start() {
   setOpeningStep(1, "Verifying your approved profile...");
+  if (!isPreview && user && !user.emailVerified && typeof user.reload === "function") {
+    try {
+      await A.withTimeout(user.reload(), 6000, "");
+      if (user.emailVerified && typeof user.getIdToken === "function") {
+        await A.withTimeout(user.getIdToken(true), 6000, "").catch(() => {});
+      }
+    } catch { /* keep current auth state if reload fails */ }
+  }
   const canPrefetchDash = isPreview || Boolean(user?.emailVerified);
   let prefetchError = null;
   const dashPrefetch = canPrefetchDash
@@ -3514,7 +3541,12 @@ async function start() {
     : null;
   let stored = isPreview
     ? { status: "APPROVED", ...previewData.profile }
-    : (A.peekProfileHint(user.uid) || await A.getProfile(user.uid).catch(() => null));
+    : A.peekProfileHint(user.uid);
+  // Never trust a stale non-APPROVED cache hint without checking the live server first.
+  if (!isPreview && (!stored || stored.status !== "APPROVED")) {
+    const fresh = await A.getProfile(user.uid, { force: true }).catch(() => null);
+    if (fresh) stored = fresh;
+  }
   if (!stored && dashPrefetch) {
     await dashPrefetch;
     if (dash?.profile) {
@@ -3543,7 +3575,7 @@ async function start() {
     throw new Error("Could not verify your account profile right now. Please refresh the page.");
   }
   if (stored.status === "PENDING" || stored.status === "BLOCKED") { location.replace("pending.html"); return; }
-  if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html"; return; }
+  if (stored.status !== "APPROVED") { await A.logout(); location.href = "login.html?next=" + encodeURIComponent("workspace.html" + location.search + location.hash); return; }
   if (!user.emailVerified) { location.replace("verify-email.html"); return; }
   profile = stored;
   setSafeStored(localStorage, "wm_user_first_name", stored.fullName || "");
@@ -3552,7 +3584,21 @@ async function start() {
   if (dashPrefetch) {
     await dashPrefetch;
     if (!dash) {
-      if (prefetchError) throw prefetchError;
+      if (prefetchError) {
+        if (!isPreview && prefetchError.status === 403) {
+          const liveProfile = await A.getProfile(user.uid, { force: true }).catch(() => null);
+          if (liveProfile?.status === "PENDING" || liveProfile?.status === "BLOCKED") {
+            location.replace("pending.html");
+            return;
+          }
+          if (liveProfile && liveProfile.status !== "APPROVED") {
+            await A.logout();
+            location.href = "login.html";
+            return;
+          }
+        }
+        throw prefetchError;
+      }
       await loadDashboard();
     }
   } else {
@@ -3581,7 +3627,9 @@ async function start() {
       }
     }).catch(() => {});
   }
-  startNotifications();
+  try {
+    startNotifications();
+  } catch { /* non-critical live listener */ }
   if (typeof requestAnimationFrame === "function") {
     requestAnimationFrame(() => initWorkspaceAiAssistant());
   } else {
@@ -3666,13 +3714,24 @@ if (isPreview) {
   start().catch(() => { showOpeningError("Could not load workspace preview."); });
 } else {
   onAuthStateChanged(auth, async signedIn => {
-    if (!signedIn) { location.href = "login.html"; return; }
+    const returnTarget = "workspace.html" + location.search + location.hash;
+    if (!signedIn) {
+      location.href = `login.html?next=${encodeURIComponent(returnTarget)}`;
+      return;
+    }
     user = signedIn;
     try { await start(); }
     catch (error) {
-      showOpeningError(error.status === 403
-        ? "Your account is not approved for the member workspace yet."
-        : "Could not open your workspace. Please refresh the page.");
+      if (error?.status === 401) {
+        location.href = `login.html?next=${encodeURIComponent(returnTarget)}`;
+        return;
+      }
+      const msg = error?.status === 403
+        ? "Your account is not approved for the member workspace yet. Please check your approval status or verify your email."
+        : (error?.message && !/request failed/i.test(error.message)
+          ? `Could not open your workspace: ${error.message}`
+          : "Could not open your workspace right now. Please tap Refresh Page.");
+      showOpeningError(msg);
     }
   });
 }

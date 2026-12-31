@@ -3593,25 +3593,42 @@ register("GET", "/api/me/dashboard", "member", async ({ member, db }) => {
   try {
     const uid = member.uid;
     const now = FirestoreTimestamp.now();
-    const [posts, notifications, returns, conversations, gallery] = await Promise.all([
+    const galleryPromise = db.queryCollection("lost_found_posts", {
+      filters: [fieldFilter("status", "APPROVED"), fieldFilter("expiryDate", now, "GREATER_THAN")],
+      orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
+      limit: 12
+    }).catch(async error => {
+      cleanError(error, "Member dashboard gallery primary");
+      return db.queryCollection("lost_found_posts", {
+        filters: [fieldFilter("status", "APPROVED")],
+        limit: 24
+      });
+    });
+    const [postsRes, notifRes, returnsRes, chatsRes, galleryRes] = await Promise.allSettled([
       db.queryCollection("lost_found_posts", { filters: [fieldFilter("ownerId", uid)], limit: 100 }),
       db.queryCollection("notifications", {
         filters: [fieldFilter("uid", uid)], orderBy: [{ field: "createdAt", direction: "desc" }], limit: 10
       }),
       verifiedReturnsFor(db, uid),
       buildChatSummaries(db, uid),
-      db.queryCollection("lost_found_posts", {
-        filters: [fieldFilter("status", "APPROVED"), fieldFilter("expiryDate", now, "GREATER_THAN")],
-        orderBy: [{ field: "expiryDate", direction: "desc" }, { field: "createdAt", direction: "desc" }],
-        limit: 12
-      })
+      galleryPromise
     ]);
+    if (postsRes.status === "rejected") cleanError(postsRes.reason, "Member dashboard ownPosts");
+    if (notifRes.status === "rejected") cleanError(notifRes.reason, "Member dashboard notifications");
+    if (returnsRes.status === "rejected") cleanError(returnsRes.reason, "Member dashboard returns");
+    if (chatsRes.status === "rejected") cleanError(chatsRes.reason, "Member dashboard chats");
+    if (galleryRes.status === "rejected") cleanError(galleryRes.reason, "Member dashboard gallery fallback");
+    const posts = postsRes.status === "fulfilled" && Array.isArray(postsRes.value) ? postsRes.value : [];
+    const notifications = notifRes.status === "fulfilled" && Array.isArray(notifRes.value) ? notifRes.value : [];
+    const returns = returnsRes.status === "fulfilled" && Array.isArray(returnsRes.value) ? returnsRes.value : [];
+    const conversations = chatsRes.status === "fulfilled" && Array.isArray(chatsRes.value) ? chatsRes.value : [];
+    const gallery = galleryRes.status === "fulfilled" && Array.isArray(galleryRes.value) ? galleryRes.value : [];
     const ownPosts = posts.map(document => ({ id: uidFromDocument(document), ...document.fields }));
     const activePosts = ownPosts.filter(post => post.status === "PENDING" || isPublicPost(post)).length;
     const totalLostPosts = ownPosts.filter(post => (post.postType === "LOST" || post.postType === "STOLEN") && post.status !== "REMOVED").length;
     const totalFoundPosts = ownPosts.filter(post => post.postType === "FOUND" && post.status !== "REMOVED").length;
     const pendingPosts = ownPosts.filter(post => post.status === "PENDING").length;
-    const profile = member.profile;
+    const profile = member.profile || {};
     const activity = [
       ...notifications.map(document => ({
         type: "NOTIFICATION", title: document.fields.title || "Update", detail: document.fields.message || "",

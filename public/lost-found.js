@@ -19,7 +19,7 @@ import {
 } from "./lost-found-logic.js";
 
 const $ = s => document.querySelector(s);
-let currentUser = null, profile = null, posts = [], nearbyPosition = null, photoResults = null;
+let currentUser = null, profile = null, profileLoadError = false, posts = [], nearbyPosition = null, photoResults = null;
 let postCoordinates = null;
 let previewObjectUrls = [];
 let uploadedPhotoFiles = [];
@@ -111,9 +111,9 @@ function featureNotice(message, type = "info") {
   el.className = "alert alert-" + type;
   el.textContent = message;
 }
-async function api(path, method = "GET", body) {
+async function api(path, method = "GET", body, _retried = false) {
   const headers = { "Content-Type": "application/json" };
-  if (currentUser) headers.Authorization = "Bearer " + await currentUser.getIdToken();
+  if (currentUser) headers.Authorization = "Bearer " + await currentUser.getIdToken(_retried);
   const r = await withTimeout(
     fetch(API_BASE + "/api" + path, {
       method, headers,
@@ -122,6 +122,9 @@ async function api(path, method = "GET", body) {
     15000,
     "Request timed out. Check your connection and try again."
   );
+  if (r.status === 403 && currentUser && !_retried && typeof currentUser.getIdToken === "function") {
+    return api(path, method, body, true);
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || "Request failed");
   return data;
@@ -301,6 +304,8 @@ function buildDesktopNav(user, state) {
       buildNavLink("workspace.html", "User Workspace"),
       buildNavLink("chat.html", "Chat")
     );
+  } else if (state === "error") {
+    nav.append(buildNavLink("workspace.html", "User Workspace"));
   } else {
     const statusHref = state === "unverified" ? "verify-email.html" : "pending.html";
     const statusLabel = state === "unverified" ? "Verify Email" : "Pending Status";
@@ -347,6 +352,18 @@ function updateMemberChrome(user, state) {
       mkLink("chat.html", "Live Chat", "is-outline"),
       mkLink("workspace.html", "User Workspace →", "is-solid")
     );
+  } else if (state === "error") {
+    titleEl.textContent = "Account Verify Nahi Ho Saka";
+    subEl.textContent = "Network ya server error ki wajah se status check nahi hua. Dobara koshish karein ya seedha User Workspace kholein.";
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "lf-m-btn is-outline";
+    retryBtn.textContent = "Retry";
+    retryBtn.addEventListener("click", () => location.reload());
+    actsEl.replaceChildren(
+      retryBtn,
+      mkLink("workspace.html", "Open Workspace →", "is-solid")
+    );
   } else if (state === "pending" || state === "blocked" || state === "rejected" || state === "incomplete") {
     titleEl.textContent = state === "blocked"
       ? "Account Blocked Hai"
@@ -374,7 +391,7 @@ function updateMemberChrome(user, state) {
 }
 
 function handleCreateAction(targetType) {
-  const state = getMemberWorkspaceState(currentUser, profile);
+  const state = getMemberWorkspaceState(currentUser, profile, { loadError: profileLoadError });
   if (state === "approved") {
     const card = $("#submitPostCard");
     if (card) {
@@ -383,6 +400,10 @@ function handleCreateAction(targetType) {
       card.scrollIntoView({ behavior: "smooth", block: "start" });
       setTimeout(() => $("#postTitle")?.focus(), 250);
     }
+    return;
+  }
+  if (state === "error") {
+    notice("Account verify nahi ho saka. Please refresh karke dobara koshish karein.", "error");
     return;
   }
   if (state === "unverified") {
@@ -447,6 +468,7 @@ onAuthStateChanged(auth, async user => {
   currentUser = user;
   if (!user) {
     profile = null;
+    profileLoadError = false;
     buildDesktopNav(null, "guest");
     updateMemberChrome(null, "guest");
     $("#submitPostCard").hidden = true;
@@ -460,14 +482,24 @@ onAuthStateChanged(auth, async user => {
     await loadPosts();
     return;
   }
+  profileLoadError = false;
+  if (!user.emailVerified && typeof user.reload === "function") {
+    try {
+      await withTimeout(user.reload(), 6000, "");
+      if (user.emailVerified && typeof user.getIdToken === "function") {
+        await withTimeout(user.getIdToken(true), 6000, "").catch(() => {});
+      }
+    } catch { /* keep current verification state */ }
+  }
   try {
     profile = await getProfile(user.uid);
   } catch {
     profile = null;
+    profileLoadError = true;
     notice("Could not verify your account. Refresh and try again.", "error");
   }
   initLocationVpnGuard({ requireLocation: false, allowDismiss: true }).catch(() => {});
-  const state = getMemberWorkspaceState(user, profile);
+  const state = getMemberWorkspaceState(user, profile, { loadError: profileLoadError });
   const allowed = canAccess(user, profile) && state === "approved";
   buildDesktopNav(user, state);
   updateMemberChrome(user, state);

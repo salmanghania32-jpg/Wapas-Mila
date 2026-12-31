@@ -4098,25 +4098,46 @@ app.get("/api/me/dashboard", requireApproved, async (req, res) => {
   try {
     const uid = req.member.uid;
     const now = Timestamp.now();
-    const [postsSnap, notifSnap, returns, conversations, gallerySnap] = await Promise.all([
+    const galleryPromise = adminDb.collection("lost_found_posts")
+      .where("status", "==", "APPROVED")
+      .where("expiryDate", ">", now)
+      .orderBy("expiryDate", "desc")
+      .orderBy("createdAt", "desc")
+      .limit(12)
+      .get()
+      .catch(async err => {
+        console.error("Dashboard gallery primary query failed:", err?.message || err);
+        return adminDb.collection("lost_found_posts").where("status", "==", "APPROVED").limit(24).get();
+      });
+    const [postsRes, notifRes, returnsRes, chatsRes, galleryRes] = await Promise.allSettled([
       adminDb.collection("lost_found_posts").where("ownerId", "==", uid).limit(100).get(),
       adminDb.collection("notifications").where("uid", "==", uid).orderBy("createdAt", "desc").limit(10).get(),
       verifiedReturnsForExpress(uid),
       buildChatSummariesExpress(uid),
-      adminDb.collection("lost_found_posts").where("status", "==", "APPROVED").where("expiryDate", ">", now).orderBy("expiryDate", "desc").orderBy("createdAt", "desc").limit(12).get()
+      galleryPromise
     ]);
-    const ownPosts = postsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (postsRes.status === "rejected") console.error("Dashboard ownPosts query failed:", postsRes.reason?.message || postsRes.reason);
+    if (notifRes.status === "rejected") console.error("Dashboard notifications query failed:", notifRes.reason?.message || notifRes.reason);
+    if (returnsRes.status === "rejected") console.error("Dashboard returns query failed:", returnsRes.reason?.message || returnsRes.reason);
+    if (chatsRes.status === "rejected") console.error("Dashboard chats query failed:", chatsRes.reason?.message || chatsRes.reason);
+    if (galleryRes.status === "rejected") console.error("Dashboard gallery fallback failed:", galleryRes.reason?.message || galleryRes.reason);
+    const postsDocs = postsRes.status === "fulfilled" ? postsRes.value.docs : [];
+    const notifDocs = notifRes.status === "fulfilled" ? notifRes.value.docs : [];
+    const returns = returnsRes.status === "fulfilled" && Array.isArray(returnsRes.value) ? returnsRes.value : [];
+    const conversations = chatsRes.status === "fulfilled" && Array.isArray(chatsRes.value) ? chatsRes.value : [];
+    const galleryDocs = galleryRes.status === "fulfilled" ? galleryRes.value.docs : [];
+    const ownPosts = postsDocs.map(d => ({ id: d.id, ...d.data() }));
     const activePosts = ownPosts.filter(p => p.status === "PENDING" || isPubliclyVisiblePost(p, null)).length;
     const totalLostPosts = ownPosts.filter(p => (p.postType === "LOST" || p.postType === "STOLEN") && p.status !== "REMOVED").length;
     const totalFoundPosts = ownPosts.filter(p => p.postType === "FOUND" && p.status !== "REMOVED").length;
     const pendingPosts = ownPosts.filter(p => p.status === "PENDING").length;
-    const profile = req.member.profile;
+    const profile = req.member.profile || {};
     const activity = [
-      ...notifSnap.docs.map(d => ({ type: "NOTIFICATION", title: d.data().title || "Update", detail: d.data().message || "", at: toMs(d.data().createdAt) })),
+      ...notifDocs.map(d => ({ type: "NOTIFICATION", title: d.data().title || "Update", detail: d.data().message || "", at: toMs(d.data().createdAt) })),
       ...ownPosts.map(p => ({ type: "POST", title: `${p.postType === "FOUND" ? "Found" : p.postType === "STOLEN" ? "Stolen" : "Lost"} report: ${p.title || "Untitled"}`, detail: `Status ${p.status}`, at: toMs(p.updatedAt) || toMs(p.createdAt), href: p.status === "APPROVED" ? `post.html?id=${encodeURIComponent(p.id)}` : "" })),
       ...returns.map(d => ({ type: "RETURN", title: `Return verified: ${d.data().itemSnapshot?.title || "item"}`, detail: "Recorded in your return history", at: toMs(d.data().verifiedAt) }))
     ].sort((a, b) => b.at - a.at).slice(0, 10);
-    const visibleGallery = await filterPublicPosts(gallerySnap.docs);
+    const visibleGallery = galleryDocs.length ? await filterPublicPosts(galleryDocs).catch(() => []) : [];
     res.json({
       ok: true,
       profile: {

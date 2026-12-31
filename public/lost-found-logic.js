@@ -50,8 +50,9 @@ export function formatRelativeTimeUr(value, nowMs = Date.now()) {
   return `${months} mahine pehle`;
 }
 
-export function getMemberWorkspaceState(user, profile) {
+export function getMemberWorkspaceState(user, profile, { loadError = false } = {}) {
   if (!user) return "guest";
+  if (loadError) return "error";
   if (!profile) return "incomplete";
   const status = String(profile.status || "").trim().toUpperCase();
   if (status === "BLOCKED") return "blocked";
