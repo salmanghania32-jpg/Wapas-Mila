@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v141";
+const CACHE = "wapas-mila-v144";
 const CORE = [
   "/",
   "/index.html",
@@ -39,6 +39,10 @@ const CORE = [
   "/bazaar-guide-logic.js",
   "/shop-form-logic.js",
   "/order-location-logic.js",
+  "/commission-settlement-logic.js",
+  "/manual-payout-ledger-logic.js",
+  "/manual-payout-portal.js",
+  "/admin-payout-queue.js",
   "/welcome-init.js",
   "/welcome-apply.js",
   "/welcome-feed.js",

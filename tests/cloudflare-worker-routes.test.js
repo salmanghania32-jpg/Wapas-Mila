@@ -202,6 +202,79 @@ class MemoryAdapter {
         status: "PENDING_ADMIN"
       });
     }
+    if (path === "shop_commission_settlements/set-1") {
+      return document(path, {
+        shopId: "shop-1",
+        shopName: "Test Shop",
+        ownerUid: "member-1",
+        amount: 250,
+        paymentMethod: "SADAPAY",
+        tid: "SP1234567",
+        tidNormalized: "SP1234567",
+        status: "PENDING_ADMIN"
+      });
+    }
+    if (path === "partner_onboarding_claims/clm-1") {
+      return document(path, {
+        shop_id: "shop-1",
+        shop_name: "Test Shop",
+        partner_id: "member-1",
+        partner_name: "Ali Partner",
+        partner_payout_number: "03001234567",
+        fee_paid_pkr: 500,
+        partner_commission_pkr: 150,
+        platform_share_pkr: 350,
+        payment_tid: "JC11223344",
+        payment_tid_norm: "JC11223344",
+        payment_method: "JazzCash",
+        status: "pending_approval",
+        payout_tid: null,
+        created_at: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "shop_wallet_topups/top-1") {
+      return document(path, {
+        shop_id: "shop-1",
+        shop_name: "Test Shop",
+        owner_uid: "member-1",
+        amount_pkr: 500,
+        payment_tid: "EP99887766",
+        payment_tid_norm: "EP99887766",
+        payment_method: "Easypaisa",
+        status: "pending",
+        created_at: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "reseller_orders/rord-1") {
+      return document(path, {
+        order_id: "RO-TEST1",
+        shop_id: "shop-1",
+        shop_name: "Test Shop",
+        reseller_id: "other-1",
+        reseller_name: "Bilal Reseller",
+        product_id: "prod-1",
+        product_title: "USB-C Fast Charger",
+        base_price_pkr: 1200,
+        resell_price_pkr: 1500,
+        margin_pkr: 300,
+        delivery_type: "shop_self_delivery_cod",
+        status: "pending_delivery",
+        created_at: FirestoreTimestamp.now()
+      });
+    }
+    if (path === "payout_requests/po-1") {
+      return document(path, {
+        user_id: "member-1",
+        user_name: "Ali Partner",
+        role: "partner",
+        amount_pkr: 150,
+        payout_method: "JazzCash",
+        payout_number: "03001234567",
+        status: "requested",
+        paid_tid: null,
+        requested_at: FirestoreTimestamp.now()
+      });
+    }
     if (path === "partners/prt-1") {
       return document(path, {
         uid: "member-1",
@@ -546,6 +619,34 @@ const routeBodies = {
     city: "Lahore",
     postId: "published-post",
     screenshotDataUrl: `data:image/jpeg;base64,${SAMPLE_JPEG_BASE64}`
+  },
+  "/api/ledger/onboarding-claims": {
+    shop_id: "shop-1",
+    fee_paid_pkr: 500,
+    payment_method: "JazzCash",
+    payment_tid: "JC55443322"
+  },
+  "/api/my/shops/:shopId/wallet-topups": {
+    amount_pkr: 500,
+    payment_method: "Easypaisa",
+    payment_tid: "EP55443322"
+  },
+  "/api/ledger/reseller-orders": {
+    shop_id: "shop-1",
+    product_id: "prod-1",
+    resell_price_pkr: 1500,
+    buyer_name: "Test Buyer",
+    buyer_phone: "03007654321",
+    buyer_address: "Model Town Lahore"
+  },
+  "/api/ledger/payout-requests": {
+    role: "partner",
+    amount_pkr: 150,
+    payout_method: "JazzCash",
+    payout_number: "03001234567"
+  },
+  "/api/admin/payout-requests/:id/:action": {
+    paid_tid: "OUTJC123456"
   }
 };
 
@@ -565,6 +666,8 @@ function samplePath(route) {
     if (name === "action") {
       if (route.path.includes("/admin/posts/")) return "remove";
       if (route.path.includes("/admin/reports/")) return "resolve";
+      if (route.path.includes("/admin/reseller-orders/")) return "settle";
+      if (route.path.includes("/admin/payout-requests/")) return "mark-paid";
       return "approve";
     }
     if (name === "id") {
@@ -582,6 +685,11 @@ function samplePath(route) {
       if (route.path.startsWith("/api/community/messages") || route.path.startsWith("/api/admin/community-messages")) return "comm-1";
       if (route.path.startsWith("/api/admin/email-deliveries")) return "approval_user-2";
       if (route.path.startsWith("/api/admin/withdrawals")) return "wdr-1";
+      if (route.path.startsWith("/api/admin/commission-settlements")) return "set-1";
+      if (route.path.startsWith("/api/admin/onboarding-claims")) return "clm-1";
+      if (route.path.startsWith("/api/admin/wallet-topups")) return "top-1";
+      if (route.path.startsWith("/api/admin/reseller-orders")) return "rord-1";
+      if (route.path.startsWith("/api/admin/payout-requests")) return "po-1";
       if (route.path.startsWith("/api/admin/partners")) return "prt-1";
       if (route.path.startsWith("/api/admin/commissions")) return "com-1";
       if (route.path.startsWith("/api/admin/payment-requests")) return "pay-1";
@@ -606,7 +714,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 161);
+  assert.equal(apiRouteInventory.length, 175);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -1939,5 +2047,280 @@ test("Worker locks all mutating shop dashboard actions with 403 until shop is AP
     assert.match(String(data.error || ""), /Admin approval/i);
   }
 });
+
+test("Worker tracks COD shop commission dues, blocks duplicate TIDs, and lets Admin approve settlements", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const store = new Map();
+  const adapter = new MemoryAdapter(env);
+  const origGet = adapter.getDocument.bind(adapter);
+  const origSet = adapter.setDocument.bind(adapter);
+  const origUpdate = adapter.updateDocument.bind(adapter);
+  const origQuery = adapter.queryCollection.bind(adapter);
+  adapter.getDocument = async path => store.has(path) ? document(path, store.get(path)) : origGet(path);
+  adapter.setDocument = async (path, fields) => { store.set(path, { ...fields }); return origSet(path, fields); };
+  adapter.updateDocument = async (path, fields) => {
+    if (store.has(path)) store.set(path, { ...store.get(path), ...fields });
+    return origUpdate(path, fields);
+  };
+  adapter.queryCollection = async (collection, options = {}) => {
+    const prefix = `${collection}/`;
+    const matched = [];
+    for (const [k, v] of store.entries()) {
+      if (!k.startsWith(prefix)) continue;
+      const ok = (options.filters || []).every(f => {
+        const ff = f.fieldFilter || f;
+        const field = ff.field?.fieldPath || ff.field;
+        const expected = ff.value?.stringValue ?? ff.value?.integerValue ?? ff.value;
+        return String(v[field] ?? "") === String(expected ?? "");
+      });
+      if (ok) matched.push(document(k, v));
+    }
+    if (matched.length) return matched;
+    return origQuery(collection, options);
+  };
+  store.set("shops/shop-comm-1", {
+    ownerUid: "member-1",
+    name: "Shorkot Traders",
+    city: "Shorkot",
+    status: "APPROVED",
+    createdAt: FirestoreTimestamp.now()
+  });
+  store.set("referral_commissions/com_ord_1", {
+    kind: "ORDER_REFERRAL",
+    shopId: "shop-comm-1",
+    shopName: "Shorkot Traders",
+    orderId: "ord_1",
+    orderCode: "WM-COMM1",
+    productTitle: "Shoes",
+    resellerUid: "res-1",
+    resellerName: "Bilal",
+    resellerCode: "WM-BILAL",
+    amount: 250,
+    status: "APPROVED",
+    createdAt: FirestoreTimestamp.now()
+  });
+
+  const dueRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-comm-1/commission-due", {
+    method: "GET",
+    headers: { authorization: "Bearer member-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(dueRes.status, 200);
+  const dueData = await dueRes.json();
+  assert.equal(dueData.summary.totalCommissionDue, 250);
+  assert.equal(dueData.summary.remainingDue, 250);
+  assert.equal(dueData.paymentDetails.number, "03017088369");
+
+  const subRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-comm-1/commission-settlements", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ amount: 250, paymentMethod: "SADAPAY", tid: "SP-99887766", note: "Cash order settle" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(subRes.status, 201);
+  const subData = await subRes.json();
+  assert.equal(subData.summary.remainingDue, 0);
+  assert.equal(subData.summary.pendingVerificationAmount, 250);
+
+  // Duplicate TID check (even on another request)
+  store.set("referral_commissions/com_ord_2", {
+    kind: "ORDER_REFERRAL",
+    shopId: "shop-comm-1",
+    shopName: "Shorkot Traders",
+    orderId: "ord_2",
+    orderCode: "WM-COMM2",
+    amount: 100,
+    status: "APPROVED",
+    createdAt: FirestoreTimestamp.now()
+  });
+  const dupRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-comm-1/commission-settlements", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ amount: 100, paymentMethod: "SADAPAY", tid: "sp99887766" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(dupRes.status, 409);
+
+  // Admin approves settlement
+  const approveRes = await handleRequest(new Request(`https://worker.test/api/admin/commission-settlements/${subData.settlement.id}/approve`, {
+    method: "POST",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({ note: "Received on SadaPay" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(approveRes.status, 200);
+
+  const afterRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-comm-1/commission-due", {
+    method: "GET",
+    headers: { authorization: "Bearer member-token" }
+  }), env, { adapter, rateLimit: false });
+  const afterData = await afterRes.json();
+  assert.equal(afterData.summary.settledAmount, 250);
+  assert.equal(afterData.summary.remainingDue, 100);
+});
+
+test("Worker manual payout ledger handles Rs.500 onboarding, prepaid reseller wallet, cancel/settle, and mark-paid idempotently", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const store = new Map();
+  const adapter = new MemoryAdapter(env);
+  const origVerify = adapter.verifyIdToken.bind(adapter);
+  const origGet = adapter.getDocument.bind(adapter);
+  const origSet = adapter.setDocument.bind(adapter);
+  const origUpdate = adapter.updateDocument.bind(adapter);
+  const origQuery = adapter.queryCollection.bind(adapter);
+
+  adapter.verifyIdToken = async token => {
+    if (token === "reseller-token") return { uid: "reseller-1", email: "reseller@example.test", name: "Bilal Reseller", email_verified: true };
+    return origVerify(token);
+  };
+  adapter.getDocument = async path => store.has(path) ? document(path, store.get(path)) : origGet(path);
+  adapter.setDocument = async (path, fields) => { store.set(path, { ...fields }); return origSet(path, fields); };
+  adapter.updateDocument = async (path, fields) => {
+    if (store.has(path)) store.set(path, { ...store.get(path), ...fields });
+    return origUpdate(path, fields);
+  };
+  adapter.queryCollection = async (collection, options = {}) => {
+    const prefix = `${collection}/`;
+    const matched = [];
+    for (const [k, v] of store.entries()) {
+      if (!k.startsWith(prefix)) continue;
+      const ok = (options.filters || []).every(f => {
+        const ff = f.fieldFilter || f;
+        const field = ff.field?.fieldPath || ff.field;
+        const expected = ff.value?.stringValue ?? ff.value?.integerValue ?? ff.value;
+        return String(v[field] ?? "") === String(expected ?? "");
+      });
+      if (ok) matched.push(document(k, v));
+    }
+    if (matched.length) return matched;
+    return origQuery(collection, options);
+  };
+
+  store.set("shops/shop-l1", {
+    ownerUid: "member-1",
+    name: "Ledger Shop",
+    city: "Lahore",
+    status: "APPROVED",
+    createdAt: FirestoreTimestamp.now()
+  });
+  store.set("shop_products/prod-l1", {
+    shopId: "shop-l1",
+    title: "Wireless Earbuds",
+    price: 1000,
+    stockStatus: "IN_STOCK"
+  });
+  store.set("partners/prt-l1", {
+    uid: "member-1",
+    partnerCode: "WM-PRT9",
+    name: "Ali Partner",
+    payoutNumber: "03001234567",
+    status: "APPROVED"
+  });
+  store.set("users/reseller-1", {
+    uid: "reseller-1",
+    email: "reseller@example.test",
+    fullName: "Bilal Reseller",
+    status: "APPROVED",
+    emailVerified: true
+  });
+
+  // 1. Partner onboarding claim (Rs. 500 -> +150 partner, 350 platform)
+  const claimRes = await handleRequest(new Request("https://worker.test/api/ledger/onboarding-claims", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ shop_id: "shop-l1", fee_paid_pkr: 500, payment_method: "JazzCash", payment_tid: "JCLDG1001", partner_code: "WM-PRT9" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(claimRes.status, 201);
+  const claimId = (await claimRes.json()).claim.id;
+
+  // Duplicate TID rejected
+  const dupClaimRes = await handleRequest(new Request("https://worker.test/api/ledger/onboarding-claims", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ shop_id: "shop-l1", fee_paid_pkr: 500, payment_method: "JazzCash", payment_tid: "jc-ldg-1001" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(dupClaimRes.status, 409);
+
+  // Admin approves twice (must only credit +150 once)
+  const app1 = await handleRequest(new Request(`https://worker.test/api/admin/onboarding-claims/${claimId}/approve`, {
+    method: "POST", headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(app1.status, 200);
+  const app2 = await handleRequest(new Request(`https://worker.test/api/admin/onboarding-claims/${claimId}/approve`, {
+    method: "POST", headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal((await app2.json()).alreadyProcessed, true);
+  assert.equal(store.get("user_wallets/partner_member-1").available_pkr, 150);
+
+  // 2. Shop prepaid wallet top-up (Rs. 500)
+  const topRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-l1/wallet-topups", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ amount_pkr: 500, payment_method: "Easypaisa", payment_tid: "EPLDG2002" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(topRes.status, 201);
+  const topId = (await topRes.json()).topup.id;
+
+  const topAppRes = await handleRequest(new Request(`https://worker.test/api/admin/wallet-topups/${topId}/approve`, {
+    method: "POST", headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(topAppRes.status, 200);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").prepaid_balance_pkr, 500);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_orders_enabled, true);
+
+  // 3. Reseller COD order reserves Rs. 350 margin -> spendable Rs. 150 -> pauses shop
+  const roRes = await handleRequest(new Request("https://worker.test/api/ledger/reseller-orders", {
+    method: "POST",
+    headers: { authorization: "Bearer reseller-token", "content-type": "application/json" },
+    body: JSON.stringify({ shop_id: "shop-l1", product_id: "prod-l1", resell_price_pkr: 1350, buyer_name: "Hamza", buyer_phone: "03009998877", buyer_address: "Johar Town" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(roRes.status, 201);
+  const roId = (await roRes.json()).resellerOrder.id;
+  assert.equal(store.get("shop_commission_wallets/shop-l1").reserved_pkr, 350);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_orders_enabled, false);
+  assert.equal(store.get("user_wallets/reseller_reseller-1").pending_pkr, 350);
+
+  // Blocked while paused
+  const blockedRes = await handleRequest(new Request("https://worker.test/api/ledger/reseller-orders", {
+    method: "POST",
+    headers: { authorization: "Bearer reseller-token", "content-type": "application/json" },
+    body: JSON.stringify({ shop_id: "shop-l1", product_id: "prod-l1", resell_price_pkr: 1100 })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(blockedRes.status, 400);
+
+  // 4. Settle order -> prepaid drops to 150, reseller moves 350 to available
+  const settleRes = await handleRequest(new Request(`https://worker.test/api/admin/reseller-orders/${roId}/settle`, {
+    method: "POST", headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(settleRes.status, 200);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").prepaid_balance_pkr, 150);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").reserved_pkr, 0);
+  assert.equal(store.get("user_wallets/reseller_reseller-1").pending_pkr, 0);
+  assert.equal(store.get("user_wallets/reseller_reseller-1").available_pkr, 350);
+
+  // Reseller payout below Rs. 1,000 rejected
+  const lowPo = await handleRequest(new Request("https://worker.test/api/ledger/payout-requests", {
+    method: "POST",
+    headers: { authorization: "Bearer reseller-token", "content-type": "application/json" },
+    body: JSON.stringify({ role: "reseller", amount_pkr: 350, payout_method: "JazzCash", payout_number: "03001112233" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(lowPo.status, 400);
+
+  // 5. Partner payout Rs. 150 allowed & admin marks paid
+  const poRes = await handleRequest(new Request("https://worker.test/api/ledger/payout-requests", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ role: "partner", amount_pkr: 150, payout_method: "JazzCash", payout_number: "03001234567" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(poRes.status, 201);
+  const poId = (await poRes.json()).payoutRequest.id;
+
+  const paidRes = await handleRequest(new Request(`https://worker.test/api/admin/payout-requests/${poId}/mark-paid`, {
+    method: "POST",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({ paid_tid: "OUTJC778899" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(paidRes.status, 200);
+  assert.equal(store.get("user_wallets/partner_member-1").available_pkr, 0);
+  assert.equal(store.get("user_wallets/partner_member-1").total_paid_pkr, 150);
+});
+
+
 
 

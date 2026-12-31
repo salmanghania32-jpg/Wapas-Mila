@@ -17,6 +17,26 @@ import { verifyCode } from "./codeHash.js";
 import { currentMonthKey, sanitizeFirstName, sanitizeCity, escapeCnicAndPhone, normalizeHeroRecord } from "../public/hero-wall-logic.js";
 import { shouldHoldPayoutOnWalletChange, evaluateReferralFraud } from "../public/partner-security-logic.js";
 import { normalizeDeliveryLocation } from "../public/order-location-logic.js";
+import { computeShopCommissionSummary, groupCommissionDuesByShop, validateSettlementInput } from "../public/commission-settlement-logic.js";
+import {
+  MANUAL_PAYOUT_ACCOUNT,
+  ledgerWalletDocId,
+  normalizeLedgerTid,
+  emptyShopWallet,
+  emptyUserWallet,
+  computeSpendableShopBalance,
+  validateOnboardingClaimInput,
+  validateWalletTopupInput,
+  validateResellerCodOrderInput,
+  validatePayoutRequestInput,
+  applyClaimApproval,
+  applyTopupApproval,
+  applyResellerOrderReserve,
+  applyResellerOrderCancel,
+  applyResellerOrderHold,
+  applyResellerOrderSettle,
+  applyPayoutMarkPaid
+} from "../public/manual-payout-ledger-logic.js";
 import {
   normalizePeriod,
   getMonthKey,
@@ -7754,11 +7774,12 @@ app.post("/api/admin/shops/:shopId/:action", requireAdmin, async (req, res) => {
 
 app.get("/api/admin/partners", requireAdmin, async (_req, res) => {
   try {
-    const [partSnap, resSnap, commSnap, wSnap] = await Promise.all([
+    const [partSnap, resSnap, commSnap, wSnap, setSnap] = await Promise.all([
       adminDb.collection(PARTNERS_COLLECTION).limit(150).get(),
       adminDb.collection(RESELLERS_COLLECTION).limit(150).get(),
-      adminDb.collection(COMMISSIONS_COLLECTION).limit(250).get(),
-      adminDb.collection(RESELLER_WITHDRAWALS_COLLECTION).limit(150).get()
+      adminDb.collection(COMMISSIONS_COLLECTION).limit(350).get(),
+      adminDb.collection(RESELLER_WITHDRAWALS_COLLECTION).limit(150).get(),
+      adminDb.collection(SHOP_SETTLEMENTS_COLLECTION).limit(200).get().catch(() => ({ docs: [] }))
     ]);
     const partners = partSnap.docs
       .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) }))
@@ -7775,7 +7796,11 @@ app.get("/api/admin/partners", requireAdmin, async (_req, res) => {
     const withdrawals = wSnap.docs
       .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt), paidAt: toMs(d.data().paidAt) }))
       .sort((a, b) => b.createdAt - a.createdAt);
-    res.json({ ok: true, partners, resellers, commissions, withdrawals });
+    const shopSettlements = setSnap.docs
+      .map(d => serializeSettlement(d.id, d.data()))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const shopCommissionDues = groupCommissionDuesByShop(commissions, shopSettlements);
+    res.json({ ok: true, partners, resellers, commissions, withdrawals, shopSettlements, shopCommissionDues });
   } catch (e) {
     console.error("admin partners error:", e);
     res.status(500).json({ error: "Could not load partners." });
@@ -8009,15 +8034,37 @@ function isDealCurrentlyActive(deal, nowMs = Date.now()) {
   return start <= nowMs && end > nowMs;
 }
 
-async function isDuplicateTid(tidNorm, excludeDealId = "") {
+const SHOP_SETTLEMENTS_COLLECTION = "shop_commission_settlements";
+const settlementLimiter = rateLimit(12, 15 * 60 * 1000, "commission-settlement");
+
+function serializeSettlement(id, d = {}) {
+  return {
+    id,
+    shopId: String(d.shopId || ""),
+    shopName: String(d.shopName || ""),
+    amount: Math.max(0, Math.round(Number(d.amount) || 0)),
+    paymentMethod: String(d.paymentMethod || "SADAPAY"),
+    tid: String(d.tid || ""),
+    note: String(d.note || ""),
+    status: String(d.status || "PENDING_ADMIN"),
+    adminNote: String(d.adminNote || ""),
+    createdAt: toMs(d.createdAt) || 0,
+    updatedAt: toMs(d.updatedAt) || 0,
+    reviewedAt: toMs(d.reviewedAt) || 0
+  };
+}
+
+async function isDuplicateTid(tidNorm, excludeId = "") {
   if (!tidNorm || tidNorm.length < 5) return false;
   try {
-    const [dealSnap, paySnap] = await Promise.all([
+    const [dealSnap, paySnap, setSnap] = await Promise.all([
       adminDb.collection(DEALS_COLLECTION).where("tidNormalized", "==", tidNorm).limit(5).get(),
-      adminDb.collection(PAYMENTS_COLLECTION).limit(200).get()
+      adminDb.collection(PAYMENTS_COLLECTION).limit(200).get(),
+      adminDb.collection(SHOP_SETTLEMENTS_COLLECTION).where("tidNormalized", "==", tidNorm).limit(5).get().catch(() => ({ docs: [] }))
     ]);
-    if (dealSnap.docs.some(d => d.id !== excludeDealId && d.data()?.status !== "REJECTED")) return true;
+    if (dealSnap.docs.some(d => d.id !== excludeId && d.data()?.status !== "REJECTED")) return true;
     if (paySnap.docs.some(d => normalizeTid(d.data()?.tid) === tidNorm && d.data()?.status !== "REJECTED")) return true;
+    if (setSnap.docs.some(d => d.id !== excludeId && d.data()?.status !== "REJECTED")) return true;
   } catch { /* fail soft only if query unavailable */ }
   return false;
 }
@@ -8657,6 +8704,882 @@ app.get("/api/my/shops/:shopId/orders", requireSignedIn, async (req, res) => {
   } catch (e) {
     console.error("shop orders error:", e);
     res.status(500).json({ error: "Could not load shop orders." });
+  }
+});
+
+// ---------- Shopkeeper Reseller-Commission Due & SadaPay TID Settlement ----------
+app.get("/api/my/shops/:shopId/commission-due", requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop id." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const isAdmin = req.authUser.emailVerified && String(req.authUser.email || "").toLowerCase() === ADMIN_EMAIL;
+    if (shopSnap.data().ownerUid !== req.authUser.uid && !isAdmin) {
+      return res.status(403).json({ error: "Not authorized to view commission dues for this shop." });
+    }
+    const [commSnap, setSnap] = await Promise.all([
+      adminDb.collection(COMMISSIONS_COLLECTION).where("shopId", "==", shopId).limit(250).get(),
+      adminDb.collection(SHOP_SETTLEMENTS_COLLECTION).where("shopId", "==", shopId).limit(100).get().catch(() => ({ docs: [] }))
+    ]);
+    const commissions = commSnap.docs.map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) || 0 }));
+    const settlements = setSnap.docs
+      .map(d => serializeSettlement(d.id, d.data()))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const summary = computeShopCommissionSummary(commissions, settlements);
+    res.json({ ok: true, summary, settlements, paymentDetails: SADAPAY_DETAILS });
+  } catch (e) {
+    console.error("shop commission due error:", e);
+    res.status(500).json({ error: "Could not load commission dues." });
+  }
+});
+
+app.post("/api/my/shops/:shopId/commission-settlements", settlementLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop id." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shop = shopSnap.data();
+    if (shop.ownerUid !== req.authUser.uid) {
+      return res.status(403).json({ error: "Only the shop owner can submit commission payment TID." });
+    }
+    if (String(shop.status || "").toUpperCase() !== "APPROVED") {
+      return res.status(403).json({ error: "Aap ki dukaan abhi Admin approval ke intezar mein hai." });
+    }
+
+    const [commSnap, setSnap] = await Promise.all([
+      adminDb.collection(COMMISSIONS_COLLECTION).where("shopId", "==", shopId).limit(250).get(),
+      adminDb.collection(SHOP_SETTLEMENTS_COLLECTION).where("shopId", "==", shopId).limit(100).get().catch(() => ({ docs: [] }))
+    ]);
+    const commissions = commSnap.docs.map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) || 0 }));
+    const existingSettlements = setSnap.docs.map(d => serializeSettlement(d.id, d.data()));
+    const currentSummary = computeShopCommissionSummary(commissions, existingSettlements);
+
+    const validated = validateSettlementInput({
+      amount: req.body?.amount,
+      tid: req.body?.tid,
+      paymentMethod: req.body?.paymentMethod,
+      remainingDue: currentSummary.remainingDue
+    });
+    if (!validated.ok) return res.status(400).json({ error: validated.error });
+
+    const dup = await isDuplicateTid(validated.value.tidNormalized);
+    if (dup) {
+      return res.status(409).json({ error: "Yeh Transaction ID (TID) pehle hi use ho chuka hai. Sahi payment receipt check karein." });
+    }
+
+    const note = cleanText(req.body?.note, 0, 200) || "";
+    const settlementId = `set_${randomBytes(8).toString("hex")}`;
+    const now = Timestamp.now();
+    const record = {
+      shopId,
+      shopName: String(shop.name || "").slice(0, 100),
+      ownerUid: req.authUser.uid,
+      amount: validated.value.amount,
+      paymentMethod: validated.value.paymentMethod,
+      tid: validated.value.tid,
+      tidNormalized: validated.value.tidNormalized,
+      note,
+      status: "PENDING_ADMIN",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now
+    };
+    await adminDb.doc(`${SHOP_SETTLEMENTS_COLLECTION}/${settlementId}`).set(record);
+
+    await notifyAdminSecurityAlert({
+      type: "ADMIN_COMMISSION_SETTLEMENT",
+      title: `Commission Payment TID: Rs. ${record.amount.toLocaleString()}`,
+      message: `${record.shopName} ne ${record.paymentMethod} TID (${record.tid}) submit kiya hai. Admin → Partners mein check kar ke approve karein.`
+    }).catch(() => {});
+
+    const serialized = serializeSettlement(settlementId, record);
+    const nextSettlements = [serialized, ...existingSettlements];
+    res.status(201).json({
+      ok: true,
+      settlement: serialized,
+      summary: computeShopCommissionSummary(commissions, nextSettlements)
+    });
+  } catch (e) {
+    console.error("submit commission settlement error:", e);
+    res.status(500).json({ error: "Could not submit payment TID right now." });
+  }
+});
+
+app.post("/api/admin/commission-settlements/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid settlement id." });
+    if (action !== "approve" && action !== "reject") return res.status(400).json({ error: "Invalid action." });
+    const ref = adminDb.doc(`${SHOP_SETTLEMENTS_COLLECTION}/${id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Settlement record not found." });
+    const data = snap.data();
+    const adminNote = cleanText(req.body?.note, 0, 250) || "";
+    const now = Timestamp.now();
+
+    if (action === "approve") {
+      const dup = await isDuplicateTid(String(data.tidNormalized || normalizeTid(data.tid)), id);
+      if (dup) {
+        return res.status(409).json({ error: "Duplicate TID detected — cannot approve." });
+      }
+      await ref.update({ status: "APPROVED", adminNote, reviewedAt: now, reviewedBy: req.admin.uid, updatedAt: now });
+      if (data.ownerUid) {
+        await adminDb.collection("notifications").add({
+          uid: data.ownerUid,
+          type: "COMMISSION_SETTLEMENT_APPROVED",
+          title: `Commission Payment Confirmed: Rs. ${Number(data.amount || 0).toLocaleString()}`,
+          message: `Aap ka ${data.paymentMethod} TID (${data.tid}) ${data.shopName} ke liye verify ho gaya hai.`,
+          read: false,
+          createdAt: now
+        }).catch(() => {});
+      }
+      await writeLog(req.admin, "COMMISSION_SETTLEMENT_APPROVE", "settlement", id, `${data.shopName} Rs.${data.amount}`);
+      return res.json({ ok: true, status: "APPROVED" });
+    }
+
+    await ref.update({ status: "REJECTED", adminNote, reviewedAt: now, reviewedBy: req.admin.uid, updatedAt: now });
+    if (data.ownerUid) {
+      await adminDb.collection("notifications").add({
+        uid: data.ownerUid,
+        type: "COMMISSION_SETTLEMENT_REJECTED",
+        title: `Commission TID Rejected: Rs. ${Number(data.amount || 0).toLocaleString()}`,
+        message: `Aap ka ${data.paymentMethod} TID (${data.tid}) verify nahi ho saka.${adminNote ? ` Reason: ${adminNote}` : ""} Dobara sahi TID bhejein.`,
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    }
+    await writeLog(req.admin, "COMMISSION_SETTLEMENT_REJECT", "settlement", id, `${data.shopName} Rs.${data.amount}`);
+    return res.json({ ok: true, status: "REJECTED" });
+  } catch (e) {
+    console.error("admin commission settlement action error:", e);
+    res.status(500).json({ error: "Could not update settlement." });
+  }
+});
+
+// ---------- Manual-Payout Ledger System (Zero Automatic Bank/API Transfers) ----------
+const LEDGER_CLAIMS_COLLECTION = "partner_onboarding_claims";
+const SHOP_WALLETS_COLLECTION = "shop_commission_wallets";
+const SHOP_TOPUPS_COLLECTION = "shop_wallet_topups";
+const RESELLER_ORDERS_COLLECTION = "reseller_orders";
+const USER_WALLETS_COLLECTION = "user_wallets";
+const PAYOUT_REQUESTS_COLLECTION = "payout_requests";
+
+const ledgerSubmitLimiter = rateLimit(20, 15 * 60 * 1000, "manual-ledger-submit");
+
+function serializeLedgerClaim(id, d = {}) {
+  return {
+    id,
+    shop_id: String(d.shop_id || ""),
+    shop_name: String(d.shop_name || ""),
+    partner_id: String(d.partner_id || ""),
+    partner_name: String(d.partner_name || ""),
+    partner_payout_number: String(d.partner_payout_number || ""),
+    fee_paid_pkr: Math.max(0, Math.round(Number(d.fee_paid_pkr) || 0)),
+    partner_commission_pkr: Math.max(0, Math.round(Number(d.partner_commission_pkr) || 0)),
+    platform_share_pkr: Math.max(0, Math.round(Number(d.platform_share_pkr) || 0)),
+    payment_tid: String(d.payment_tid || ""),
+    payment_method: String(d.payment_method || "JazzCash"),
+    status: String(d.status || "pending_approval"),
+    payout_tid: d.payout_tid || null,
+    created_at: toMs(d.created_at) || 0,
+    approved_at: toMs(d.approved_at) || 0,
+    paid_at: toMs(d.paid_at) || 0
+  };
+}
+
+function serializeShopWallet(shopId, d = {}) {
+  const base = { ...emptyShopWallet(shopId), ...d, shop_id: shopId };
+  return {
+    shop_id: shopId,
+    prepaid_balance_pkr: Math.max(0, Math.round(Number(base.prepaid_balance_pkr) || 0)),
+    reserved_pkr: Math.max(0, Math.round(Number(base.reserved_pkr) || 0)),
+    spendable_pkr: computeSpendableShopBalance(base),
+    reseller_orders_enabled: Boolean(base.reseller_orders_enabled),
+    shop_name: String(d.shop_name || "")
+  };
+}
+
+function serializeTopup(id, d = {}) {
+  return {
+    id,
+    shop_id: String(d.shop_id || ""),
+    shop_name: String(d.shop_name || ""),
+    amount_pkr: Math.max(0, Math.round(Number(d.amount_pkr) || 0)),
+    payment_tid: String(d.payment_tid || ""),
+    payment_method: String(d.payment_method || "JazzCash"),
+    status: String(d.status || "pending"),
+    created_at: toMs(d.created_at) || 0,
+    approved_at: toMs(d.approved_at) || 0
+  };
+}
+
+function serializeResellerOrder(id, d = {}) {
+  return {
+    id,
+    order_id: String(d.order_id || id),
+    shop_id: String(d.shop_id || ""),
+    shop_name: String(d.shop_name || ""),
+    reseller_id: String(d.reseller_id || ""),
+    reseller_name: String(d.reseller_name || ""),
+    product_id: String(d.product_id || ""),
+    product_title: String(d.product_title || ""),
+    base_price_pkr: Math.max(0, Math.round(Number(d.base_price_pkr) || 0)),
+    resell_price_pkr: Math.max(0, Math.round(Number(d.resell_price_pkr) || 0)),
+    margin_pkr: Math.max(0, Math.round(Number(d.margin_pkr) || 0)),
+    delivery_type: "shop_self_delivery_cod",
+    buyer_name: String(d.buyer_name || ""),
+    buyer_phone: String(d.buyer_phone || ""),
+    buyer_address: String(d.buyer_address || ""),
+    status: String(d.status || "pending_delivery"),
+    created_at: toMs(d.created_at) || 0,
+    delivered_at: toMs(d.delivered_at) || 0,
+    settle_after: toMs(d.settle_after) || 0,
+    settled_at: toMs(d.settled_at) || 0
+  };
+}
+
+function serializeUserWallet(id, d = {}) {
+  return {
+    id,
+    user_id: String(d.user_id || ""),
+    role: String(d.role || "reseller"),
+    display_name: String(d.display_name || ""),
+    payout_method: String(d.payout_method || "JazzCash"),
+    payout_number: String(d.payout_number || ""),
+    pending_pkr: Math.max(0, Math.round(Number(d.pending_pkr) || 0)),
+    available_pkr: Math.max(0, Math.round(Number(d.available_pkr) || 0)),
+    total_paid_pkr: Math.max(0, Math.round(Number(d.total_paid_pkr) || 0))
+  };
+}
+
+function serializePayoutRequest(id, d = {}) {
+  return {
+    id,
+    user_id: String(d.user_id || ""),
+    user_name: String(d.user_name || ""),
+    role: String(d.role || "reseller"),
+    amount_pkr: Math.max(0, Math.round(Number(d.amount_pkr) || 0)),
+    payout_method: String(d.payout_method || "JazzCash"),
+    payout_number: String(d.payout_number || ""),
+    status: String(d.status || "requested"),
+    paid_tid: d.paid_tid || null,
+    admin_note: String(d.admin_note || ""),
+    requested_at: toMs(d.requested_at) || 0,
+    paid_at: toMs(d.paid_at) || 0
+  };
+}
+
+async function isLedgerTidUsed(tidNorm, excludeId = "") {
+  if (!tidNorm || tidNorm.length < 5) return false;
+  try {
+    const [claimSnap, topupSnap, legacyDup] = await Promise.all([
+      adminDb.collection(LEDGER_CLAIMS_COLLECTION).where("payment_tid_norm", "==", tidNorm).limit(5).get().catch(() => ({ docs: [] })),
+      adminDb.collection(SHOP_TOPUPS_COLLECTION).where("payment_tid_norm", "==", tidNorm).limit(5).get().catch(() => ({ docs: [] })),
+      isDuplicateTid(tidNorm, excludeId)
+    ]);
+    if (legacyDup) return true;
+    if (claimSnap.docs.some(d => d.id !== excludeId && d.data()?.status !== "rejected")) return true;
+    if (topupSnap.docs.some(d => d.id !== excludeId && d.data()?.status !== "rejected")) return true;
+  } catch { /* fail soft only if query unavailable */ }
+  return false;
+}
+
+app.get("/api/ledger/my-summary", requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const pWalletId = ledgerWalletDocId("partner", uid);
+    const rWalletId = ledgerWalletDocId("reseller", uid);
+    const [pwSnap, rwSnap, reqSnap, claimSnap, roSnap] = await Promise.all([
+      adminDb.doc(`${USER_WALLETS_COLLECTION}/${pWalletId}`).get(),
+      adminDb.doc(`${USER_WALLETS_COLLECTION}/${rWalletId}`).get(),
+      adminDb.collection(PAYOUT_REQUESTS_COLLECTION).where("user_id", "==", uid).limit(60).get().catch(() => ({ docs: [] })),
+      adminDb.collection(LEDGER_CLAIMS_COLLECTION).where("partner_id", "==", uid).limit(60).get().catch(() => ({ docs: [] })),
+      adminDb.collection(RESELLER_ORDERS_COLLECTION).where("reseller_id", "==", uid).limit(80).get().catch(() => ({ docs: [] }))
+    ]);
+    res.json({
+      ok: true,
+      manualAccount: MANUAL_PAYOUT_ACCOUNT,
+      partnerWallet: serializeUserWallet(pWalletId, pwSnap.exists ? pwSnap.data() : emptyUserWallet(uid, "partner")),
+      resellerWallet: serializeUserWallet(rWalletId, rwSnap.exists ? rwSnap.data() : emptyUserWallet(uid, "reseller")),
+      payoutRequests: reqSnap.docs.map(d => serializePayoutRequest(d.id, d.data())).sort((a, b) => b.requested_at - a.requested_at),
+      onboardingClaims: claimSnap.docs.map(d => serializeLedgerClaim(d.id, d.data())).sort((a, b) => b.created_at - a.created_at),
+      resellerOrders: roSnap.docs.map(d => serializeResellerOrder(d.id, d.data())).sort((a, b) => b.created_at - a.created_at)
+    });
+  } catch (e) {
+    console.error("ledger my summary error:", e);
+    res.status(500).json({ error: "Could not load payout ledger summary." });
+  }
+});
+
+app.post("/api/ledger/onboarding-claims", ledgerSubmitLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const validated = validateOnboardingClaimInput({
+      shopId: req.body?.shop_id ?? req.body?.shopId,
+      paymentTid: req.body?.payment_tid ?? req.body?.paymentTid,
+      paymentMethod: req.body?.payment_method ?? req.body?.paymentMethod,
+      feePaidPkr: req.body?.fee_paid_pkr ?? req.body?.feePaidPkr
+    });
+    if (!validated.ok) return res.status(400).json({ error: validated.error });
+    const shopId = validated.value.shop_id;
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop ID." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shop = shopSnap.data();
+
+    const dup = await isLedgerTidUsed(validated.value.payment_tid_norm);
+    if (dup) {
+      return res.status(409).json({ error: "This payment TID has already been submitted. Duplicate TIDs are not allowed." });
+    }
+
+    // Resolve optional partner from referral code or caller's partner profile
+    let partnerId = "";
+    let partnerName = "";
+    let partnerPayoutNumber = "";
+    const partnerCode = String(req.body?.partner_code || req.body?.partnerCode || "").trim().toUpperCase();
+    if (partnerCode) {
+      const pSnap = await adminDb.collection(PARTNERS_COLLECTION).where("partnerCode", "==", partnerCode).limit(1).get().catch(() => ({ empty: true, docs: [] }));
+      if (!pSnap.empty) {
+        const pd = pSnap.docs[0].data();
+        partnerId = String(pd.uid || pSnap.docs[0].id || "");
+        partnerName = String(pd.name || pd.shopName || "");
+        partnerPayoutNumber = String(pd.payoutNumber || pd.whatsapp || "");
+      }
+    }
+    if (!partnerId && req.authUser.uid !== shop.ownerUid) {
+      const myPartnerSnap = await adminDb.collection(PARTNERS_COLLECTION).where("uid", "==", req.authUser.uid).limit(1).get().catch(() => ({ empty: true, docs: [] }));
+      if (!myPartnerSnap.empty) {
+        const pd = myPartnerSnap.docs[0].data();
+        partnerId = req.authUser.uid;
+        partnerName = String(pd.name || req.authUser.displayName || "");
+        partnerPayoutNumber = String(pd.payoutNumber || pd.whatsapp || "");
+      }
+    }
+    if (req.body?.partner_payout_number && !partnerPayoutNumber) {
+      partnerPayoutNumber = normalizePkWhatsapp(req.body.partner_payout_number) || "";
+    }
+    if (!partnerId && shop.ownerUid !== req.authUser.uid) {
+      return res.status(403).json({ error: "Only the shop owner or a registered partner can submit this onboarding claim." });
+    }
+
+    const claimId = `clm_${randomBytes(8).toString("hex")}`;
+    const nowMs = Date.now();
+    const hasPartner = Boolean(partnerId);
+    const record = {
+      shop_id: shopId,
+      shop_name: String(shop.name || "").slice(0, 100),
+      submitted_by_uid: req.authUser.uid,
+      partner_id: partnerId,
+      partner_name: partnerName.slice(0, 100),
+      partner_payout_number: partnerPayoutNumber.slice(0, 20),
+      fee_paid_pkr: validated.value.fee_paid_pkr,
+      partner_commission_pkr: hasPartner ? validated.value.partner_commission_pkr : 0,
+      platform_share_pkr: hasPartner ? validated.value.platform_share_pkr : validated.value.fee_paid_pkr,
+      payment_tid: validated.value.payment_tid,
+      payment_tid_norm: validated.value.payment_tid_norm,
+      payment_method: validated.value.payment_method,
+      status: "pending_approval",
+      payout_tid: null,
+      created_at: Timestamp.fromMillis(nowMs),
+      approved_at: null,
+      paid_at: null
+    };
+    await adminDb.doc(`${LEDGER_CLAIMS_COLLECTION}/${claimId}`).set(record);
+    await notifyAdminSecurityAlert({
+      type: "ADMIN_ONBOARDING_CLAIM",
+      title: `Onboarding Claim: Rs. ${record.fee_paid_pkr} (${record.shop_name})`,
+      message: `${record.payment_method} TID ${record.payment_tid}${partnerName ? ` · Partner: ${partnerName}` : ""}. Review in Payout Queue.`
+    }).catch(() => {});
+    res.status(201).json({ ok: true, claim: serializeLedgerClaim(claimId, record) });
+  } catch (e) {
+    console.error("create onboarding claim error:", e);
+    res.status(500).json({ error: "Could not submit onboarding claim." });
+  }
+});
+
+app.get("/api/my/shops/:shopId/commission-wallet", requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop ID." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const isAdmin = req.authUser.emailVerified && String(req.authUser.email || "").toLowerCase() === ADMIN_EMAIL;
+    if (shopSnap.data().ownerUid !== req.authUser.uid && !isAdmin) {
+      return res.status(403).json({ error: "Not authorized to view this shop commission wallet." });
+    }
+    const [walletSnap, topupSnap, roSnap, claimSnap] = await Promise.all([
+      adminDb.doc(`${SHOP_WALLETS_COLLECTION}/${shopId}`).get(),
+      adminDb.collection(SHOP_TOPUPS_COLLECTION).where("shop_id", "==", shopId).limit(50).get().catch(() => ({ docs: [] })),
+      adminDb.collection(RESELLER_ORDERS_COLLECTION).where("shop_id", "==", shopId).limit(80).get().catch(() => ({ docs: [] })),
+      adminDb.collection(LEDGER_CLAIMS_COLLECTION).where("shop_id", "==", shopId).limit(20).get().catch(() => ({ docs: [] }))
+    ]);
+    res.json({
+      ok: true,
+      manualAccount: MANUAL_PAYOUT_ACCOUNT,
+      wallet: serializeShopWallet(shopId, walletSnap.exists ? walletSnap.data() : { shop_name: shopSnap.data().name }),
+      topups: topupSnap.docs.map(d => serializeTopup(d.id, d.data())).sort((a, b) => b.created_at - a.created_at),
+      resellerOrders: roSnap.docs.map(d => serializeResellerOrder(d.id, d.data())).sort((a, b) => b.created_at - a.created_at),
+      onboardingClaims: claimSnap.docs.map(d => serializeLedgerClaim(d.id, d.data())).sort((a, b) => b.created_at - a.created_at)
+    });
+  } catch (e) {
+    console.error("shop commission wallet error:", e);
+    res.status(500).json({ error: "Could not load shop commission wallet." });
+  }
+});
+
+app.post("/api/my/shops/:shopId/wallet-topups", ledgerSubmitLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop ID." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shop = shopSnap.data();
+    if (shop.ownerUid !== req.authUser.uid) {
+      return res.status(403).json({ error: "Only the shop owner can submit a wallet top-up." });
+    }
+    const validated = validateWalletTopupInput({
+      amountPkr: req.body?.amount_pkr ?? req.body?.amountPkr,
+      paymentTid: req.body?.payment_tid ?? req.body?.paymentTid,
+      paymentMethod: req.body?.payment_method ?? req.body?.paymentMethod
+    });
+    if (!validated.ok) return res.status(400).json({ error: validated.error });
+    const dup = await isLedgerTidUsed(validated.value.payment_tid_norm);
+    if (dup) {
+      return res.status(409).json({ error: "This payment TID has already been used. Please double-check your receipt." });
+    }
+    const topupId = `top_${randomBytes(8).toString("hex")}`;
+    const record = {
+      shop_id: shopId,
+      shop_name: String(shop.name || "").slice(0, 100),
+      owner_uid: req.authUser.uid,
+      amount_pkr: validated.value.amount_pkr,
+      payment_tid: validated.value.payment_tid,
+      payment_tid_norm: validated.value.payment_tid_norm,
+      payment_method: validated.value.payment_method,
+      status: "pending",
+      created_at: Timestamp.now(),
+      approved_at: null
+    };
+    await adminDb.doc(`${SHOP_TOPUPS_COLLECTION}/${topupId}`).set(record);
+    await notifyAdminSecurityAlert({
+      type: "ADMIN_WALLET_TOPUP",
+      title: `Shop Wallet Top-up: Rs. ${record.amount_pkr} (${record.shop_name})`,
+      message: `${record.payment_method} TID ${record.payment_tid} sent to ${MANUAL_PAYOUT_ACCOUNT.displayNumber}. Review in Payout Queue.`
+    }).catch(() => {});
+    res.status(201).json({ ok: true, topup: serializeTopup(topupId, record) });
+  } catch (e) {
+    console.error("wallet topup error:", e);
+    res.status(500).json({ error: "Could not submit wallet top-up." });
+  }
+});
+
+app.post("/api/ledger/reseller-orders", ledgerSubmitLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.body?.shop_id || req.body?.shopId || "").trim();
+    const productId = String(req.body?.product_id || req.body?.productId || "").trim();
+    const resellPricePkr = req.body?.resell_price_pkr ?? req.body?.resellPricePkr;
+    if (!postIdPattern.test(shopId) || !postIdPattern.test(productId)) {
+      return res.status(400).json({ error: "Invalid shop or product ID." });
+    }
+    const [shopSnap, prodSnap] = await Promise.all([
+      adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get(),
+      adminDb.doc(`${SHOP_PRODUCTS_COLLECTION}/${productId}`).get()
+    ]);
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    if (!prodSnap.exists) return res.status(404).json({ error: "Product not found." });
+    const shop = shopSnap.data();
+    const prod = prodSnap.data();
+    if (prod.shopId !== shopId) return res.status(400).json({ error: "Product does not belong to this shop." });
+    if (shop.ownerUid === req.authUser.uid) {
+      return res.status(400).json({ error: "Shop owners cannot place reseller COD orders on their own shop." });
+    }
+    const basePricePkr = Math.max(0, Math.round(Number(prod.price) || 0));
+    const orderId = String(req.body?.order_id || `RO-${randomBytes(4).toString("hex").toUpperCase()}`).slice(0, 60);
+    const resellerOrderId = `rord_${randomBytes(8).toString("hex")}`;
+    const swRef = adminDb.doc(`${SHOP_WALLETS_COLLECTION}/${shopId}`);
+    const rwId = ledgerWalletDocId("reseller", req.authUser.uid);
+    const rwRef = adminDb.doc(`${USER_WALLETS_COLLECTION}/${rwId}`);
+    const roRef = adminDb.doc(`${RESELLER_ORDERS_COLLECTION}/${resellerOrderId}`);
+
+    const txResult = await adminDb.runTransaction(async tx => {
+      const [swSnap, rwSnap] = await Promise.all([tx.get(swRef), tx.get(rwRef)]);
+      const currentShopWallet = swSnap.exists ? { ...emptyShopWallet(shopId), ...swSnap.data() } : emptyShopWallet(shopId);
+      const check = validateResellerCodOrderInput({
+        basePricePkr,
+        resellPricePkr,
+        shopWallet: currentShopWallet
+      });
+      if (!check.ok) return check;
+      const currentResellerWallet = rwSnap.exists
+        ? { ...emptyUserWallet(req.authUser.uid, "reseller"), ...rwSnap.data() }
+        : emptyUserWallet(req.authUser.uid, "reseller");
+      const updated = applyResellerOrderReserve(currentShopWallet, currentResellerWallet, check.value.margin_pkr);
+      const record = {
+        order_id: orderId,
+        shop_id: shopId,
+        shop_name: String(shop.name || "").slice(0, 100),
+        reseller_id: req.authUser.uid,
+        reseller_name: String(req.authUser.displayName || req.authUser.email || "Reseller").slice(0, 100),
+        product_id: productId,
+        product_title: String(prod.title || "").slice(0, 120),
+        base_price_pkr: check.value.base_price_pkr,
+        resell_price_pkr: check.value.resell_price_pkr,
+        margin_pkr: check.value.margin_pkr,
+        delivery_type: "shop_self_delivery_cod",
+        buyer_name: cleanText(req.body?.buyer_name || req.body?.buyerName, 0, 80) || "",
+        buyer_phone: normalizePkWhatsapp(req.body?.buyer_phone || req.body?.buyerPhone) || "",
+        buyer_address: cleanText(req.body?.buyer_address || req.body?.buyerAddress, 0, 260) || "",
+        status: "pending_delivery",
+        created_at: Timestamp.now(),
+        delivered_at: null,
+        settle_after: null,
+        settled_at: null
+      };
+      tx.set(swRef, { ...updated.shopWallet, shop_name: String(shop.name || "").slice(0, 100) }, { merge: true });
+      tx.set(rwRef, { ...updated.resellerWallet, display_name: record.reseller_name }, { merge: true });
+      tx.set(roRef, record);
+      return { ok: true, record, shopWallet: updated.shopWallet };
+    });
+
+    if (!txResult.ok) return res.status(400).json({ error: txResult.error });
+    res.status(201).json({
+      ok: true,
+      resellerOrder: serializeResellerOrder(resellerOrderId, txResult.record),
+      shopWallet: serializeShopWallet(shopId, txResult.shopWallet)
+    });
+  } catch (e) {
+    console.error("create reseller cod order error:", e);
+    res.status(500).json({ error: "Could not create reseller COD order." });
+  }
+});
+
+app.post("/api/ledger/payout-requests", ledgerSubmitLimiter, requireSignedIn, async (req, res) => {
+  try {
+    const uid = req.authUser.uid;
+    const role = String(req.body?.role || "reseller").toLowerCase() === "partner" ? "partner" : "reseller";
+    const walletId = ledgerWalletDocId(role, uid);
+    const walletRef = adminDb.doc(`${USER_WALLETS_COLLECTION}/${walletId}`);
+    const reqId = `po_${randomBytes(8).toString("hex")}`;
+    const reqRef = adminDb.doc(`${PAYOUT_REQUESTS_COLLECTION}/${reqId}`);
+
+    const txResult = await adminDb.runTransaction(async tx => {
+      const [wSnap, pendingSnap] = await Promise.all([
+        tx.get(walletRef),
+        adminDb.collection(PAYOUT_REQUESTS_COLLECTION)
+          .where("user_id", "==", uid)
+          .limit(30)
+          .get()
+          .catch(() => ({ docs: [] }))
+      ]);
+      const wallet = wSnap.exists ? { ...emptyUserWallet(uid, role), ...wSnap.data() } : emptyUserWallet(uid, role);
+      const alreadyRequested = pendingSnap.docs
+        .map(d => d.data())
+        .filter(d => d.role === role && d.status === "requested")
+        .reduce((sum, d) => sum + Math.max(0, Math.round(Number(d.amount_pkr) || 0)), 0);
+      const unreservedAvailable = Math.max(0, (Number(wallet.available_pkr) || 0) - alreadyRequested);
+      const check = validatePayoutRequestInput({
+        role,
+        amountPkr: req.body?.amount_pkr ?? req.body?.amountPkr,
+        availablePkr: unreservedAvailable,
+        payoutMethod: req.body?.payout_method ?? req.body?.payoutMethod ?? wallet.payout_method,
+        payoutNumber: req.body?.payout_number ?? req.body?.payoutNumber ?? wallet.payout_number
+      });
+      if (!check.ok) return check;
+      const record = {
+        user_id: uid,
+        user_name: String(req.authUser.displayName || req.authUser.email || role).slice(0, 100),
+        role: check.value.role,
+        amount_pkr: check.value.amount_pkr,
+        payout_method: check.value.payout_method,
+        payout_number: check.value.payout_number,
+        status: "requested",
+        paid_tid: null,
+        admin_note: "",
+        requested_at: Timestamp.now(),
+        paid_at: null
+      };
+      tx.set(walletRef, {
+        ...wallet,
+        payout_method: check.value.payout_method,
+        payout_number: check.value.payout_number,
+        display_name: record.user_name
+      }, { merge: true });
+      tx.set(reqRef, record);
+      return { ok: true, record };
+    });
+
+    if (!txResult.ok) return res.status(400).json({ error: txResult.error });
+    await notifyAdminSecurityAlert({
+      type: "ADMIN_PAYOUT_REQUEST",
+      title: `Payout Request: Rs. ${txResult.record.amount_pkr} (${txResult.record.role})`,
+      message: `${txResult.record.user_name} requested Rs. ${txResult.record.amount_pkr} via ${txResult.record.payout_method} (${txResult.record.payout_number}).`
+    }).catch(() => {});
+    res.status(201).json({ ok: true, payoutRequest: serializePayoutRequest(reqId, txResult.record) });
+  } catch (e) {
+    console.error("create payout request error:", e);
+    res.status(500).json({ error: "Could not submit payout request." });
+  }
+});
+
+app.get("/api/admin/payout-ledger", requireAdmin, async (_req, res) => {
+  try {
+    const [claimsSnap, walletsSnap, topupsSnap, roSnap, uwSnap, prSnap] = await Promise.all([
+      adminDb.collection(LEDGER_CLAIMS_COLLECTION).limit(200).get().catch(() => ({ docs: [] })),
+      adminDb.collection(SHOP_WALLETS_COLLECTION).limit(200).get().catch(() => ({ docs: [] })),
+      adminDb.collection(SHOP_TOPUPS_COLLECTION).limit(200).get().catch(() => ({ docs: [] })),
+      adminDb.collection(RESELLER_ORDERS_COLLECTION).limit(250).get().catch(() => ({ docs: [] })),
+      adminDb.collection(USER_WALLETS_COLLECTION).limit(250).get().catch(() => ({ docs: [] })),
+      adminDb.collection(PAYOUT_REQUESTS_COLLECTION).limit(250).get().catch(() => ({ docs: [] }))
+    ]);
+    const claims = claimsSnap.docs.map(d => serializeLedgerClaim(d.id, d.data())).sort((a, b) => b.created_at - a.created_at);
+    const shopWallets = walletsSnap.docs.map(d => serializeShopWallet(d.id, d.data()));
+    const topups = topupsSnap.docs.map(d => serializeTopup(d.id, d.data())).sort((a, b) => b.created_at - a.created_at);
+    const resellerOrders = roSnap.docs.map(d => serializeResellerOrder(d.id, d.data())).sort((a, b) => b.created_at - a.created_at);
+    const userWallets = uwSnap.docs.map(d => serializeUserWallet(d.id, d.data()));
+    const payoutRequests = prSnap.docs.map(d => serializePayoutRequest(d.id, d.data())).sort((a, b) => b.requested_at - a.requested_at);
+
+    const platformSharePkr = claims
+      .filter(c => c.status === "approved_unpaid" || c.status === "paid")
+      .reduce((s, c) => s + c.platform_share_pkr, 0);
+    const totalPaidPkr = payoutRequests
+      .filter(p => p.status === "paid")
+      .reduce((s, p) => s + p.amount_pkr, 0);
+
+    res.json({
+      ok: true,
+      manualAccount: MANUAL_PAYOUT_ACCOUNT,
+      claims,
+      shopWallets,
+      topups,
+      resellerOrders,
+      userWallets,
+      payoutRequests,
+      summary: {
+        pendingClaims: claims.filter(c => c.status === "pending_approval").length,
+        pendingTopups: topups.filter(t => t.status === "pending").length,
+        pendingOrders: resellerOrders.filter(o => o.status === "pending_delivery" || o.status === "delivered_hold").length,
+        pendingPayouts: payoutRequests.filter(p => p.status === "requested").length,
+        platformSharePkr,
+        totalPaidPkr
+      }
+    });
+  } catch (e) {
+    console.error("admin payout ledger error:", e);
+    res.status(500).json({ error: "Could not load payout ledger." });
+  }
+});
+
+app.post("/api/admin/onboarding-claims/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid claim ID." });
+    if (action !== "approve" && action !== "reject") return res.status(400).json({ error: "Invalid action." });
+    const claimRef = adminDb.doc(`${LEDGER_CLAIMS_COLLECTION}/${id}`);
+    const nowMs = Date.now();
+
+    if (action === "reject") {
+      const snap = await claimRef.get();
+      if (!snap.exists) return res.status(404).json({ error: "Onboarding claim not found." });
+      await claimRef.update({ status: "rejected", approved_at: null });
+      await writeLog(req.admin, "ONBOARDING_CLAIM_REJECT", "claim", id, snap.data().shop_name || "");
+      return res.json({ ok: true, status: "rejected" });
+    }
+
+    const txResult = await adminDb.runTransaction(async tx => {
+      const claimSnap = await tx.get(claimRef);
+      if (!claimSnap.exists) return { notFound: true };
+      const claim = claimSnap.data();
+      const walletRef = claim.partner_id
+        ? adminDb.doc(`${USER_WALLETS_COLLECTION}/${ledgerWalletDocId("partner", claim.partner_id)}`)
+        : null;
+      const walletSnap = walletRef ? await tx.get(walletRef) : null;
+      const resApp = applyClaimApproval(claim, walletSnap?.exists ? walletSnap.data() : null, nowMs);
+      if (resApp.alreadyProcessed) return resApp;
+      if (!resApp.ok) return resApp;
+      tx.update(claimRef, {
+        fee_paid_pkr: resApp.claim.fee_paid_pkr,
+        partner_commission_pkr: resApp.claim.partner_commission_pkr,
+        platform_share_pkr: resApp.claim.platform_share_pkr,
+        status: "approved_unpaid",
+        approved_at: Timestamp.fromMillis(nowMs)
+      });
+      if (walletRef && resApp.wallet) {
+        tx.set(walletRef, { ...resApp.wallet, display_name: claim.partner_name || "Partner" }, { merge: true });
+      }
+      return resApp;
+    });
+
+    if (txResult.notFound) return res.status(404).json({ error: "Onboarding claim not found." });
+    if (txResult.ok === false) return res.status(400).json({ error: txResult.error });
+    if (!txResult.alreadyProcessed) {
+      await writeLog(req.admin, "ONBOARDING_CLAIM_APPROVE", "claim", id, `${txResult.claim.shop_name} +Rs.${txResult.claim.partner_commission_pkr}`);
+    }
+    res.json({ ok: true, alreadyProcessed: Boolean(txResult.alreadyProcessed), claim: serializeLedgerClaim(id, txResult.claim) });
+  } catch (e) {
+    console.error("admin onboarding claim action error:", e);
+    res.status(500).json({ error: "Could not update onboarding claim." });
+  }
+});
+
+app.post("/api/admin/wallet-topups/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid top-up ID." });
+    if (action !== "approve" && action !== "reject") return res.status(400).json({ error: "Invalid action." });
+    const topupRef = adminDb.doc(`${SHOP_TOPUPS_COLLECTION}/${id}`);
+    const nowMs = Date.now();
+
+    if (action === "reject") {
+      const snap = await topupRef.get();
+      if (!snap.exists) return res.status(404).json({ error: "Top-up not found." });
+      await topupRef.update({ status: "rejected" });
+      await writeLog(req.admin, "SHOP_TOPUP_REJECT", "topup", id, snap.data().shop_name || "");
+      return res.json({ ok: true, status: "rejected" });
+    }
+
+    const txResult = await adminDb.runTransaction(async tx => {
+      const topSnap = await tx.get(topupRef);
+      if (!topSnap.exists) return { notFound: true };
+      const topup = topSnap.data();
+      const swRef = adminDb.doc(`${SHOP_WALLETS_COLLECTION}/${topup.shop_id}`);
+      const swSnap = await tx.get(swRef);
+      const resApp = applyTopupApproval(topup, swSnap.exists ? swSnap.data() : emptyShopWallet(topup.shop_id), nowMs);
+      if (resApp.alreadyProcessed) return resApp;
+      if (!resApp.ok) return resApp;
+      tx.update(topupRef, { status: "approved", approved_at: Timestamp.fromMillis(nowMs) });
+      tx.set(swRef, { ...resApp.shopWallet, shop_name: topup.shop_name || "" }, { merge: true });
+      return resApp;
+    });
+
+    if (txResult.notFound) return res.status(404).json({ error: "Top-up not found." });
+    if (txResult.ok === false) return res.status(400).json({ error: txResult.error });
+    if (!txResult.alreadyProcessed) {
+      await writeLog(req.admin, "SHOP_TOPUP_APPROVE", "topup", id, `${txResult.topup.shop_name} +Rs.${txResult.topup.amount_pkr}`);
+    }
+    res.json({ ok: true, alreadyProcessed: Boolean(txResult.alreadyProcessed), topup: serializeTopup(id, txResult.topup), shopWallet: serializeShopWallet(txResult.topup.shop_id, txResult.shopWallet) });
+  } catch (e) {
+    console.error("admin wallet topup action error:", e);
+    res.status(500).json({ error: "Could not update wallet top-up." });
+  }
+});
+
+app.post("/api/admin/reseller-orders/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid reseller order ID." });
+    if (!["mark-delivered-hold", "settle", "cancel"].includes(action)) {
+      return res.status(400).json({ error: "Invalid action." });
+    }
+    const roRef = adminDb.doc(`${RESELLER_ORDERS_COLLECTION}/${id}`);
+    const nowMs = Date.now();
+
+    const txResult = await adminDb.runTransaction(async tx => {
+      const roSnap = await tx.get(roRef);
+      if (!roSnap.exists) return { notFound: true };
+      const order = roSnap.data();
+      if (action === "mark-delivered-hold") {
+        const holdRes = applyResellerOrderHold(order, nowMs);
+        if (holdRes.alreadyProcessed || holdRes.ok === false) return holdRes;
+        tx.update(roRef, {
+          status: "delivered_hold",
+          delivered_at: Timestamp.fromMillis(holdRes.order.delivered_at),
+          settle_after: Timestamp.fromMillis(holdRes.order.settle_after)
+        });
+        return holdRes;
+      }
+
+      const swRef = adminDb.doc(`${SHOP_WALLETS_COLLECTION}/${order.shop_id}`);
+      const rwRef = adminDb.doc(`${USER_WALLETS_COLLECTION}/${ledgerWalletDocId("reseller", order.reseller_id)}`);
+      const [swSnap, rwSnap] = await Promise.all([tx.get(swRef), tx.get(rwRef)]);
+      const sw = swSnap.exists ? swSnap.data() : emptyShopWallet(order.shop_id);
+      const rw = rwSnap.exists ? rwSnap.data() : emptyUserWallet(order.reseller_id, "reseller");
+
+      if (action === "cancel") {
+        const cancelRes = applyResellerOrderCancel(order, sw, rw);
+        if (cancelRes.alreadyProcessed || cancelRes.ok === false) return cancelRes;
+        tx.update(roRef, { status: "cancelled" });
+        tx.set(swRef, cancelRes.shopWallet, { merge: true });
+        tx.set(rwRef, cancelRes.resellerWallet, { merge: true });
+        return cancelRes;
+      }
+
+      const settleRes = applyResellerOrderSettle(order, sw, rw, nowMs);
+      if (settleRes.alreadyProcessed || settleRes.ok === false) return settleRes;
+      tx.update(roRef, {
+        status: "settled",
+        delivered_at: Timestamp.fromMillis(settleRes.order.delivered_at),
+        settle_after: Timestamp.fromMillis(settleRes.order.settle_after),
+        settled_at: Timestamp.fromMillis(nowMs)
+      });
+      tx.set(swRef, settleRes.shopWallet, { merge: true });
+      tx.set(rwRef, settleRes.resellerWallet, { merge: true });
+      return settleRes;
+    });
+
+    if (txResult.notFound) return res.status(404).json({ error: "Reseller order not found." });
+    if (txResult.ok === false) return res.status(400).json({ error: txResult.error });
+    if (!txResult.alreadyProcessed) {
+      await writeLog(req.admin, `RESELLER_ORDER_${action.toUpperCase()}`, "reseller_order", id, txResult.order.order_id || "");
+    }
+    res.json({ ok: true, alreadyProcessed: Boolean(txResult.alreadyProcessed), resellerOrder: serializeResellerOrder(id, txResult.order) });
+  } catch (e) {
+    console.error("admin reseller order action error:", e);
+    res.status(500).json({ error: "Could not update reseller order." });
+  }
+});
+
+app.post("/api/admin/payout-requests/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(id)) return res.status(400).json({ error: "Invalid payout request ID." });
+    if (action !== "mark-paid" && action !== "reject") return res.status(400).json({ error: "Invalid action." });
+    const reqRef = adminDb.doc(`${PAYOUT_REQUESTS_COLLECTION}/${id}`);
+    const nowMs = Date.now();
+    const paidTid = cleanText(req.body?.paid_tid ?? req.body?.paidTid ?? req.body?.txRef, 0, 60) || "";
+    const adminNote = cleanText(req.body?.note, 0, 200) || "";
+
+    if (action === "reject") {
+      const snap = await reqRef.get();
+      if (!snap.exists) return res.status(404).json({ error: "Payout request not found." });
+      await reqRef.update({ status: "rejected", admin_note: adminNote });
+      await writeLog(req.admin, "PAYOUT_REQUEST_REJECT", "payout", id, `${snap.data().user_name} Rs.${snap.data().amount_pkr}`);
+      return res.json({ ok: true, status: "rejected" });
+    }
+
+    const txResult = await adminDb.runTransaction(async tx => {
+      const pSnap = await tx.get(reqRef);
+      if (!pSnap.exists) return { notFound: true };
+      const payoutReq = pSnap.data();
+      const wRef = adminDb.doc(`${USER_WALLETS_COLLECTION}/${ledgerWalletDocId(payoutReq.role, payoutReq.user_id)}`);
+      const wSnap = await tx.get(wRef);
+      const wallet = wSnap.exists ? wSnap.data() : emptyUserWallet(payoutReq.user_id, payoutReq.role, payoutReq.payout_method, payoutReq.payout_number);
+      const resPaid = applyPayoutMarkPaid(payoutReq, wallet, paidTid, nowMs);
+      if (resPaid.alreadyProcessed || resPaid.ok === false) return resPaid;
+      tx.update(reqRef, {
+        status: "paid",
+        paid_tid: resPaid.payoutReq.paid_tid,
+        admin_note: adminNote,
+        paid_at: Timestamp.fromMillis(nowMs)
+      });
+      tx.set(wRef, resPaid.wallet, { merge: true });
+      return resPaid;
+    });
+
+    if (txResult.notFound) return res.status(404).json({ error: "Payout request not found." });
+    if (txResult.ok === false) return res.status(400).json({ error: txResult.error });
+    if (!txResult.alreadyProcessed) {
+      await writeLog(req.admin, "PAYOUT_REQUEST_PAID", "payout", id, `${txResult.payoutReq.user_name} Rs.${txResult.payoutReq.amount_pkr} TID:${txResult.payoutReq.paid_tid}`);
+    }
+    res.json({ ok: true, alreadyProcessed: Boolean(txResult.alreadyProcessed), payoutRequest: serializePayoutRequest(id, txResult.payoutReq) });
+  } catch (e) {
+    console.error("admin payout request action error:", e);
+    res.status(500).json({ error: "Could not update payout request." });
   }
 });
 

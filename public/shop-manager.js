@@ -29,6 +29,8 @@ let activeDashTab = "overview";
 let productsCache = [];
 let ordersCache = [];
 let orderStatusFilter = "ALL";
+let commissionDueCache = null;
+let prepaidWalletCache = null;
 let analyticsCache = null;
 let chartMode = "orders";
 let dealsCache = [];
@@ -1787,6 +1789,9 @@ function renderOrders() {
           if (idx >= 0 && data.order) ordersCache[idx] = { ...ordersCache[idx], ...data.order };
           renderOrders();
           loadAnalytics(selectedShopId);
+          if (selectEl.value === "DELIVERED" || selectEl.value === "CANCELLED" || selectEl.value === "RETURNED") {
+            loadCommissionDue(selectedShopId);
+          }
           showMsg(`Order ${order.orderCode} updated to ${selectEl.value}.`);
         } catch (err) {
           showMsg(err.message, "error", true);
@@ -1832,6 +1837,8 @@ async function loadOrders(shopId) {
   const list = $("#smOrdersList");
   if (!list) return;
   list.replaceChildren(h("p", { class: "wm-mkt-empty" }, "Loading customer orders..."));
+  loadCommissionDue(shopId);
+  loadPrepaidWallet(shopId);
   try {
     const data = await apiAuth(`/api/my/shops/${encodeURIComponent(shopId)}/orders`);
     ordersCache = Array.isArray(data.orders) ? data.orders : [];
@@ -1840,6 +1847,184 @@ async function loadOrders(shopId) {
   } catch (err) {
     ordersCache = [];
     list.replaceChildren(h("p", { class: "alert alert-error" }, err.message || "Could not load orders."));
+  }
+}
+
+function renderCommissionDue() {
+  const card = $("#smCommissionDueCard");
+  if (!card) return;
+  const data = commissionDueCache;
+  if (!data || !data.summary) {
+    card.hidden = true;
+    return;
+  }
+  const sum = data.summary;
+  const settlements = Array.isArray(data.settlements) ? data.settlements : [];
+  const pay = data.paymentDetails || {};
+  const payNum = String(pay.number || "03017088369");
+  const payDisp = String(pay.displayNumber || "0301 7088369");
+  const payName = String(pay.accountName || "Salman Ghani");
+  if (payNum) sadaPayCopyNumber = payNum;
+
+  card.hidden = false;
+  card.classList.toggle("has-due", sum.remainingDue > 0);
+  if ($("#smCommTotalDue")) $("#smCommTotalDue").textContent = fmtPkr(sum.totalCommissionDue);
+  if ($("#smCommSettled")) $("#smCommSettled").textContent = fmtPkr(sum.settledAmount);
+  if ($("#smCommPendingVer")) $("#smCommPendingVer").textContent = fmtPkr(sum.pendingVerificationAmount);
+  if ($("#smCommRemaining")) $("#smCommRemaining").textContent = fmtPkr(sum.remainingDue);
+  if ($("#smCommPayAccount")) $("#smCommPayAccount").textContent = `SadaPay · ${payDisp} — ${payName}`;
+
+  const sub = $("#smCommDueSub");
+  if (sub) {
+    if (sum.remainingDue > 0) {
+      sub.textContent = `${sum.billableOrderCount} delivered reseller order${sum.billableOrderCount === 1 ? "" : "s"} par ${fmtPkr(sum.remainingDue)} Wapas Mila ke SadaPay par bhej kar TID submit karein.`;
+    } else if (sum.pendingVerificationAmount > 0) {
+      sub.textContent = `${fmtPkr(sum.pendingVerificationAmount)} ka TID Admin verification ke intezar mein hai.`;
+    } else if (sum.totalCommissionDue > 0) {
+      sub.textContent = "Shabash! Sab reseller commission payments verified aur clear hain.";
+    } else {
+      sub.textContent = "Abhi koi reseller commission due nahi hai. Jab reseller link se COD order delivered hoga to hisaab yahan show hoga.";
+    }
+  }
+
+  const payWrap = $("#smCommPayWrap");
+  if (payWrap) {
+    payWrap.hidden = sum.remainingDue <= 0;
+    const amtInput = $("#smCommAmount");
+    if (amtInput && sum.remainingDue > 0) {
+      amtInput.max = String(sum.remainingDue);
+      if (!amtInput.value) amtInput.value = String(sum.remainingDue);
+    }
+  }
+
+  const histWrap = $("#smCommHistoryWrap");
+  if (histWrap) {
+    if (!settlements.length) {
+      histWrap.hidden = true;
+      histWrap.replaceChildren();
+    } else {
+      histWrap.hidden = false;
+      histWrap.replaceChildren(
+        h("div", { class: "wm-comm-hist-title" }, "Payment History (TID)"),
+        ...settlements.slice(0, 6).map(s => {
+          const stLabel = s.status === "APPROVED" ? "Verified ✓" : s.status === "REJECTED" ? "Rejected" : "Pending Check";
+          const stCls = s.status === "APPROVED" ? "is-ok" : s.status === "REJECTED" ? "is-bad" : "is-pend";
+          return h("div", { class: "wm-comm-hist-row" },
+            h("div", {},
+              h("strong", { text: `${fmtPkr(s.amount)} · ${s.paymentMethod}` }),
+              h("small", { text: `TID: ${s.tid}${s.adminNote ? ` · ${s.adminNote}` : ""}` })
+            ),
+            h("span", { class: `wm-comm-st ${stCls}`, text: stLabel })
+          );
+        })
+      );
+    }
+  }
+}
+
+async function loadCommissionDue(shopId) {
+  if (!shopId) { commissionDueCache = null; renderCommissionDue(); return; }
+  try {
+    const data = await apiAuth(`/api/my/shops/${encodeURIComponent(shopId)}/commission-due`);
+    if (selectedShopId !== shopId) return;
+    commissionDueCache = data;
+    renderCommissionDue();
+  } catch {
+    // Keep orders UI working smoothly if due summary fails transiently
+  }
+}
+
+function renderPrepaidWallet() {
+  const card = $("#smPrepaidWalletCard");
+  if (!card) return;
+  const data = prepaidWalletCache;
+  if (!data || !data.wallet) {
+    card.hidden = true;
+    return;
+  }
+  const w = data.wallet;
+  const acct = data.manualAccount || {};
+  const topups = Array.isArray(data.topups) ? data.topups : [];
+  const claims = Array.isArray(data.onboardingClaims) ? data.onboardingClaims : [];
+  const rOrders = Array.isArray(data.resellerOrders) ? data.resellerOrders : [];
+  const enabled = Boolean(w.reseller_orders_enabled);
+
+  card.hidden = false;
+  if ($("#smPrepaidBalance")) $("#smPrepaidBalance").textContent = fmtPkr(w.prepaid_balance_pkr);
+  if ($("#smPrepaidReserved")) $("#smPrepaidReserved").textContent = fmtPkr(w.reserved_pkr);
+  if ($("#smPrepaidSpendable")) $("#smPrepaidSpendable").textContent = fmtPkr(w.spendable_pkr);
+  if ($("#smPrepaidPayAccount")) {
+    $("#smPrepaidPayAccount").textContent = `SadaPay · ${acct.displayNumber || "0301 7088369"} — ${acct.accountName || "Salman Ghani"}`;
+  }
+  const pill = $("#smPrepaidStatusPill");
+  if (pill) {
+    pill.textContent = enabled ? "Reseller Orders Active" : "Paused (< Rs. 200)";
+    pill.className = `pq-status ${enabled ? "is-ok" : "is-bad"}`;
+  }
+  const sub = $("#smPrepaidSub");
+  if (sub) {
+    sub.textContent = enabled
+      ? `Spendable balance is ${fmtPkr(w.spendable_pkr)}. New reseller COD orders can reserve margin up to this amount.`
+      : "Balance is below Rs. 200, so reseller COD orders are paused. Direct customer orders continue working normally.";
+  }
+
+  const histWrap = $("#smPrepaidHistoryWrap");
+  if (histWrap) {
+    const entries = [];
+    for (const t of topups.slice(0, 4)) {
+      const cls = t.status === "approved" ? "is-ok" : t.status === "rejected" ? "is-bad" : "is-pend";
+      const lbl = t.status === "approved" ? "Approved" : t.status === "rejected" ? "Rejected" : "Pending";
+      entries.push(h("div", { class: "wm-comm-hist-row" },
+        h("div", {},
+          h("strong", { text: `Top-up: ${fmtPkr(t.amount_pkr)} · ${t.payment_method}` }),
+          h("small", { text: `TID: ${t.payment_tid}` })
+        ),
+        h("span", { class: `wm-comm-st ${cls}`, text: lbl })
+      ));
+    }
+    for (const c of claims.slice(0, 3)) {
+      const cls = c.status === "approved_unpaid" || c.status === "paid" ? "is-ok" : c.status === "rejected" ? "is-bad" : "is-pend";
+      const lbl = c.status === "approved_unpaid" || c.status === "paid" ? "Approved" : c.status === "rejected" ? "Rejected" : "Pending";
+      entries.push(h("div", { class: "wm-comm-hist-row" },
+        h("div", {},
+          h("strong", { text: `Onboarding Fee: ${fmtPkr(c.fee_paid_pkr)} · ${c.payment_method}` }),
+          h("small", { text: `TID: ${c.payment_tid}${c.partner_name ? ` · Partner: ${c.partner_name}` : ""}` })
+        ),
+        h("span", { class: `wm-comm-st ${cls}`, text: lbl })
+      ));
+    }
+    for (const ro of rOrders.slice(0, 4)) {
+      const cls = ro.status === "settled" ? "is-ok" : ro.status === "cancelled" ? "is-bad" : "is-pend";
+      entries.push(h("div", { class: "wm-comm-hist-row" },
+        h("div", {},
+          h("strong", { text: `Reseller COD ${ro.order_id}: ${ro.product_title || "Product"} (Margin ${fmtPkr(ro.margin_pkr)})` }),
+          h("small", { text: `Base ${fmtPkr(ro.base_price_pkr)} · Collect ${fmtPkr(ro.resell_price_pkr)} COD` })
+        ),
+        h("span", { class: `wm-comm-st ${cls}`, text: ro.status.replace(/_/g, " ") })
+      ));
+    }
+    if (!entries.length) {
+      histWrap.hidden = true;
+      histWrap.replaceChildren();
+    } else {
+      histWrap.hidden = false;
+      histWrap.replaceChildren(
+        h("div", { class: "wm-comm-hist-title" }, "Recent Wallet, Onboarding & Reseller COD Activity"),
+        ...entries
+      );
+    }
+  }
+}
+
+async function loadPrepaidWallet(shopId) {
+  if (!shopId) { prepaidWalletCache = null; renderPrepaidWallet(); return; }
+  try {
+    const data = await apiAuth(`/api/my/shops/${encodeURIComponent(shopId)}/commission-wallet`);
+    if (selectedShopId !== shopId) return;
+    prepaidWalletCache = data;
+    renderPrepaidWallet();
+  } catch {
+    // Keep orders UI working smoothly if wallet load fails transiently
   }
 }
 
@@ -2058,6 +2243,48 @@ $("#smGoOrdersBtn")?.addEventListener("click", () => setDashTab("orders"));
 $("#smGoProductsBtn")?.addEventListener("click", () => setDashTab("products"));
 $("#smRefreshAnalyticsBtn")?.addEventListener("click", () => { if (selectedShopId) loadAnalytics(selectedShopId); });
 $("#smRatingsRefreshBtn")?.addEventListener("click", () => { if (selectedShopId) loadAnalytics(selectedShopId); });
+$("#smCommDueRefreshBtn")?.addEventListener("click", () => { if (selectedShopId) loadCommissionDue(selectedShopId); });
+$("#smCommCopyPayBtn")?.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(sadaPayCopyNumber);
+    showMsg(`SadaPay number copied: ${sadaPayCopyNumber}`);
+  } catch {
+    showMsg(`Number: ${sadaPayCopyNumber}`);
+  }
+});
+$("#smCommSettleForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!selectedShopId) return;
+  const btn = $("#smCommSubmitBtn");
+  const msg = $("#smCommFormMsg");
+  if (btn) btn.disabled = true;
+  if (msg) msg.textContent = "TID submit ho raha hai...";
+  try {
+    const payload = {
+      amount: Math.floor(Number($("#smCommAmount")?.value) || 0),
+      paymentMethod: $("#smCommMethod")?.value || "SADAPAY",
+      tid: ($("#smCommTid")?.value || "").trim(),
+      note: ($("#smCommNote")?.value || "").trim()
+    };
+    const data = await apiAuth(`/api/my/shops/${encodeURIComponent(selectedShopId)}/commission-settlements`, "POST", payload);
+    commissionDueCache = {
+      ...(commissionDueCache || {}),
+      summary: data.summary,
+      settlements: [data.settlement, ...(Array.isArray(commissionDueCache?.settlements) ? commissionDueCache.settlements : [])]
+    };
+    if ($("#smCommTid")) $("#smCommTid").value = "";
+    if ($("#smCommNote")) $("#smCommNote").value = "";
+    if ($("#smCommAmount")) $("#smCommAmount").value = data.summary?.remainingDue ? String(data.summary.remainingDue) : "";
+    renderCommissionDue();
+    if (msg) msg.textContent = "TID submit ho gaya! Admin check kar ke confirm karega.";
+    showMsg("Commission payment TID Admin verification ke liye bhej diya gaya hai.");
+  } catch (err) {
+    if (msg) msg.textContent = err.message || "TID submit nahi ho saka.";
+    showMsg(err.message || "Could not submit payment TID.", "error", true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
 $("#smProdSearchInput")?.addEventListener("input", renderProducts);
 
 $("#smNewShopBtn")?.addEventListener("click", () => {
@@ -2630,6 +2857,71 @@ $("#mdDealBarBtn")?.addEventListener("click", () => {
 });
 $("#mdAcceptOrderBtn")?.addEventListener("click", () => handleMdOrderDecision("CONFIRMED"));
 $("#mdRejectOrderBtn")?.addEventListener("click", () => handleMdOrderDecision("CANCELLED"));
+
+$("#smPrepaidCopyBtn")?.addEventListener("click", async () => {
+  const btn = $("#smPrepaidCopyBtn");
+  try {
+    await navigator.clipboard.writeText("03017088369");
+    if (btn) { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy Number"; }, 1600); }
+  } catch {
+    if (btn) btn.textContent = "0301 7088369";
+  }
+});
+
+document.querySelectorAll("[data-topup-amt]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const inp = $("#smTopupAmount");
+    if (inp) inp.value = btn.getAttribute("data-topup-amt") || "500";
+  });
+});
+
+$("#smPrepaidTopupForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!selectedShopId) return;
+  const btn = $("#smTopupSubmitBtn");
+  const msg = $("#smTopupMsg");
+  if (btn) btn.disabled = true;
+  if (msg) msg.textContent = "Submitting...";
+  try {
+    await apiAuth(`/api/my/shops/${encodeURIComponent(selectedShopId)}/wallet-topups`, "POST", {
+      amount_pkr: Number($("#smTopupAmount")?.value || 0),
+      payment_method: $("#smTopupMethod")?.value || "SadaPay",
+      payment_tid: ($("#smTopupTid")?.value || "").trim()
+    });
+    if ($("#smTopupTid")) $("#smTopupTid").value = "";
+    if (msg) msg.textContent = "Submitted! Balance updates once admin approves.";
+    loadPrepaidWallet(selectedShopId);
+  } catch (err) {
+    if (msg) msg.textContent = err.message || "Could not submit top-up.";
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+$("#smOnboardClaimForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!selectedShopId) return;
+  const btn = $("#smOnboardSubmitBtn");
+  const msg = $("#smOnboardMsg");
+  if (btn) btn.disabled = true;
+  if (msg) msg.textContent = "Submitting...";
+  try {
+    await apiAuth("/api/ledger/onboarding-claims", "POST", {
+      shop_id: selectedShopId,
+      fee_paid_pkr: 500,
+      payment_method: $("#smOnboardMethod")?.value || "SadaPay",
+      payment_tid: ($("#smOnboardTid")?.value || "").trim(),
+      partner_code: ($("#smOnboardPartnerCode")?.value || "").trim()
+    });
+    if ($("#smOnboardTid")) $("#smOnboardTid").value = "";
+    if (msg) msg.textContent = "Rs. 500 claim sent for admin approval.";
+    loadPrepaidWallet(selectedShopId);
+  } catch (err) {
+    if (msg) msg.textContent = err.message || "Could not submit claim.";
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
 
 onAuthStateChanged(auth, user => {
   currentUser = user;

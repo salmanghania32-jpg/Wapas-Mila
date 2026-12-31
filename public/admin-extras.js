@@ -1459,14 +1459,18 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     const resellers = Array.isArray(data.resellers) ? data.resellers : [];
     const commissions = Array.isArray(data.commissions) ? data.commissions : [];
     const withdrawals = Array.isArray(data.withdrawals) ? data.withdrawals : [];
+    const shopSettlements = Array.isArray(data.shopSettlements) ? data.shopSettlements : [];
+    const shopCommissionDues = Array.isArray(data.shopCommissionDues) ? data.shopCommissionDues : [];
     const pendingApps = partners.filter(p => p.status === "PENDING_ADMIN").length;
     const pendingResellers = resellers.filter(r => (r.status || "PENDING_ADMIN") === "PENDING_ADMIN").length;
     const pendingWithdrawals = withdrawals.filter(w => w.status === "PENDING_ADMIN").length;
+    const pendingSettlements = shopSettlements.filter(s => s.status === "PENDING_ADMIN").length;
+    const totalDueBalance = shopCommissionDues.reduce((sum, row) => sum + (Number(row.remainingDue) || 0), 0);
     const unpaidComms = commissions.filter(c => c.status === "APPROVED").length;
 
     const badge = $("#partnersTabBadge");
     if (badge) {
-      const total = pendingApps + pendingResellers + pendingWithdrawals;
+      const total = pendingApps + pendingResellers + pendingWithdrawals + pendingSettlements;
       badge.hidden = !total;
       badge.textContent = String(total);
     }
@@ -1475,6 +1479,8 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       stats.replaceChildren(
         h("div", { class: `admin-contact-stat${pendingResellers > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingResellers)), h("span", {}, "Pending Resellers")),
         h("div", { class: `admin-contact-stat${pendingWithdrawals > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingWithdrawals)), h("span", {}, "Pending Withdrawals")),
+        h("div", { class: `admin-contact-stat${pendingSettlements > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingSettlements)), h("span", {}, "TID Checks")),
+        h("div", { class: `admin-contact-stat${totalDueBalance > 0 ? " is-urgent" : ""}` }, h("b", {}, `Rs. ${totalDueBalance.toLocaleString()}`), h("span", {}, "Shop Due Baqi")),
         h("div", { class: `admin-contact-stat${pendingApps > 0 ? " is-urgent" : ""}` }, h("b", {}, String(pendingApps)), h("span", {}, "Pending Partners")),
         h("div", { class: "admin-contact-stat" }, h("b", {}, String(unpaidComms)), h("span", {}, "Approved Unpaid"))
       );
@@ -1515,6 +1521,58 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           ) : (w.txRef || w.adminNote ? h("p", { class: "hint", style: "margin-top:6px" }, `Ref/Note: ${w.txRef || w.adminNote}`) : null)
         );
       }) : [h("p", { class: "empty" }, "No reseller withdrawal requests yet.")]));
+    }
+
+    const sList = $("#adminSettlementsList");
+    if (sList) {
+      sList.replaceChildren(...(shopSettlements.length ? shopSettlements.map(s => {
+        const noteInput = h("input", {
+          type: "text",
+          class: "wm-pay-admin-note",
+          placeholder: "Optional admin note / rejection reason",
+          value: s.adminNote || ""
+        });
+        const act = async (action, label) => {
+          try {
+            await api(`/commission-settlements/${encodeURIComponent(s.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+            toast(label);
+            await loadPartners();
+          } catch (e) { toast(e.message, true); }
+        };
+        const cls = s.status === "APPROVED" ? "badge-approved" : s.status === "REJECTED" ? "badge-rejected" : "badge-pending";
+        return h("article", { class: "card admin-contact-card" },
+          h("div", { class: "admin-contact-top" },
+            h("div", {},
+              h("strong", {}, `Rs. ${Number(s.amount || 0).toLocaleString()} — ${s.shopName || s.shopId}`),
+              h("p", { class: "hint" }, `${s.paymentMethod || "SADAPAY"} · TID: ${s.tid || "—"} · ${when(s.createdAt)}${s.note ? ` · ${s.note}` : ""}`)
+            ),
+            h("span", { class: `badge ${cls}` }, s.status)
+          ),
+          s.status === "PENDING_ADMIN" ? h("div", { style: "margin-top:8px" },
+            noteInput,
+            h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
+              h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve", "Commission payment verified!") }, "Approve (Received)"),
+              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Commission TID rejected.") }, "Reject TID")
+            )
+          ) : (s.adminNote ? h("p", { class: "hint", style: "margin-top:6px" }, `Note: ${s.adminNote}`) : null)
+        );
+      }) : [h("p", { class: "empty" }, "Abhi kisi dukaan ne commission payment TID submit nahi kiya.")]));
+    }
+
+    const dList = $("#adminCommissionDuesList");
+    if (dList) {
+      dList.replaceChildren(...(shopCommissionDues.length ? shopCommissionDues.map(row => {
+        const cls = row.remainingDue > 0 ? "badge-pending" : "badge-approved";
+        return h("article", { class: "card admin-contact-card" },
+          h("div", { class: "admin-contact-top" },
+            h("div", {},
+              h("strong", {}, row.shopName || row.shopId),
+              h("p", { class: "hint" }, `Kul Commission: Rs. ${row.totalCommissionDue.toLocaleString()} (${row.billableOrderCount} delivered) · Verified Paid: Rs. ${row.settledAmount.toLocaleString()} · Pending Check: Rs. ${row.pendingVerificationAmount.toLocaleString()}`)
+            ),
+            h("span", { class: `badge ${cls}` }, row.remainingDue > 0 ? `Due: Rs. ${row.remainingDue.toLocaleString()}` : "Cleared")
+          )
+        );
+      }) : [h("p", { class: "empty" }, "Abhi kisi dukaan par delivered reseller commission due nahi hai.")]));
     }
 
     const rList = $("#adminResellersList");

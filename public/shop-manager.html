@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=109">
+<link rel="stylesheet" href="style.css?v=113">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -787,6 +787,151 @@
           </div>
           <button class="btn btn-outline btn-sm" type="button" id="smOrdersRefreshBtn">Refresh Orders</button>
         </div>
+        <div id="smCommissionDueCard" class="wm-comm-due-card" hidden>
+          <div class="wm-comm-due-head">
+            <div>
+              <strong>Reseller Commission Hisaab (COD Orders)</strong>
+              <p class="hint" id="smCommDueSub">Delivered reseller orders ka commission Wapas Mila ke SadaPay par bhej kar TID lagayein.</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="smCommDueRefreshBtn">Refresh</button>
+          </div>
+          <div class="wm-comm-due-stats">
+            <div class="wm-comm-stat"><span>Kul Commission</span><strong id="smCommTotalDue">Rs. 0</strong></div>
+            <div class="wm-comm-stat is-ok"><span>Verified Paid</span><strong id="smCommSettled">Rs. 0</strong></div>
+            <div class="wm-comm-stat is-pend"><span>Pending Check</span><strong id="smCommPendingVer">Rs. 0</strong></div>
+            <div class="wm-comm-stat is-due"><span>Baqi Dena Hai</span><strong id="smCommRemaining">Rs. 0</strong></div>
+          </div>
+          <div id="smCommPayWrap" class="wm-comm-pay-wrap" hidden>
+            <div class="wm-admin-pay-box">
+              <div>
+                <small>SadaPay / Easypaisa / JazzCash par bhejein</small>
+                <strong id="smCommPayAccount">SadaPay · 0301 7088369 — Salman Ghani</strong>
+              </div>
+              <button class="btn btn-outline btn-sm" type="button" id="smCommCopyPayBtn">Copy Number</button>
+            </div>
+            <form id="smCommSettleForm" class="wm-comm-settle-form">
+              <div class="wm-comm-form-grid">
+                <div class="field">
+                  <label for="smCommAmount">Raqam (Rs) *</label>
+                  <input id="smCommAmount" type="number" min="1" step="1" required placeholder="e.g. 250">
+                </div>
+                <div class="field">
+                  <label for="smCommMethod">Tareeqa *</label>
+                  <select id="smCommMethod">
+                    <option value="SADAPAY">SadaPay</option>
+                    <option value="EASYPAISA">Easypaisa</option>
+                    <option value="JAZZCASH">JazzCash</option>
+                    <option value="BANK">Bank Transfer</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="smCommTid">Transaction ID (TID) *</label>
+                  <input id="smCommTid" required minlength="5" maxlength="60" placeholder="e.g. 48291038472">
+                </div>
+                <div class="field">
+                  <label for="smCommNote">Note (optional)</label>
+                  <input id="smCommNote" maxlength="200" placeholder="Sender name ya order code">
+                </div>
+              </div>
+              <div class="wm-comm-form-actions">
+                <button type="submit" class="btn btn-sm" id="smCommSubmitBtn">Payment TID Submit Karo</button>
+                <span class="hint" id="smCommFormMsg" role="status" aria-live="polite"></span>
+              </div>
+            </form>
+          </div>
+          <div id="smCommHistoryWrap" class="wm-comm-history" hidden></div>
+        </div>
+        <div id="smPrepaidWalletCard" class="wm-comm-due-card pq-shop-card" hidden>
+          <div class="wm-comm-due-head">
+            <div>
+              <strong>Prepaid Reseller Commission Wallet</strong>
+              <p class="hint" id="smPrepaidSub">Keep at least Rs. 200 in your prepaid balance to accept reseller COD orders. Direct customer orders always stay active.</p>
+            </div>
+            <span class="pq-status is-pend" id="smPrepaidStatusPill">Paused (&lt; Rs. 200)</span>
+          </div>
+          <div class="wm-comm-due-stats pq-shop-stats">
+            <div class="wm-comm-stat">
+              <small>Prepaid Balance</small>
+              <strong id="smPrepaidBalance">Rs. 0</strong>
+            </div>
+            <div class="wm-comm-stat is-pend">
+              <small>Reserved for COD</small>
+              <strong id="smPrepaidReserved">Rs. 0</strong>
+            </div>
+            <div class="wm-comm-stat is-ok">
+              <small>Spendable</small>
+              <strong id="smPrepaidSpendable">Rs. 0</strong>
+            </div>
+          </div>
+          <div class="wm-admin-pay-box">
+            <div>
+              <small>Send prepaid deposit or Rs. 500 onboarding fee manually to SadaPay</small>
+              <strong id="smPrepaidPayAccount">SadaPay · 0301 7088369 — Salman Ghani</strong>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="smPrepaidCopyBtn">Copy Number</button>
+          </div>
+          <div class="pq-shop-forms">
+            <form id="smPrepaidTopupForm" class="wm-comm-settle-form pq-mini-form">
+              <strong class="pq-mini-title">Add Prepaid Balance</strong>
+              <div class="pq-quick-amts">
+                <button type="button" class="btn btn-outline btn-sm" data-topup-amt="500">Rs. 500</button>
+                <button type="button" class="btn btn-outline btn-sm" data-topup-amt="1000">Rs. 1,000</button>
+                <button type="button" class="btn btn-outline btn-sm" data-topup-amt="2000">Rs. 2,000</button>
+              </div>
+              <div class="wm-comm-form-grid">
+                <div class="field">
+                  <label for="smTopupAmount">Amount (PKR) *</label>
+                  <input id="smTopupAmount" type="number" min="200" step="1" value="500" required>
+                </div>
+                <div class="field">
+                  <label for="smTopupMethod">Payment Method *</label>
+                  <select id="smTopupMethod">
+                    <option value="SadaPay">SadaPay</option>
+                    <option value="JazzCash">JazzCash</option>
+                    <option value="Easypaisa">Easypaisa</option>
+                    <option value="Bank">Bank</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="smTopupTid">Unique Payment TID *</label>
+                <input id="smTopupTid" minlength="5" maxlength="60" placeholder="e.g. JC98765432" required>
+              </div>
+              <div class="wm-comm-form-actions">
+                <button type="submit" class="btn btn-sm" id="smTopupSubmitBtn">Submit Top-up TID</button>
+                <span class="hint" id="smTopupMsg" role="status" aria-live="polite"></span>
+              </div>
+            </form>
+            <form id="smOnboardClaimForm" class="wm-comm-settle-form pq-mini-form">
+              <strong class="pq-mini-title">Shop Onboarding Payment (Rs. 500)</strong>
+              <p class="hint" style="margin:0">If a partner brought your shop, add their code so Rs. 150 is credited to them after approval.</p>
+              <div class="wm-comm-form-grid">
+                <div class="field">
+                  <label for="smOnboardMethod">Payment Method *</label>
+                  <select id="smOnboardMethod">
+                    <option value="SadaPay">SadaPay</option>
+                    <option value="JazzCash">JazzCash</option>
+                    <option value="Easypaisa">Easypaisa</option>
+                    <option value="Bank">Bank</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="smOnboardPartnerCode">Partner Code (optional)</label>
+                  <input id="smOnboardPartnerCode" maxlength="32" placeholder="e.g. WM-PRT-12">
+                </div>
+              </div>
+              <div class="field">
+                <label for="smOnboardTid">Unique Payment TID *</label>
+                <input id="smOnboardTid" minlength="5" maxlength="60" placeholder="e.g. EP12345678" required>
+              </div>
+              <div class="wm-comm-form-actions">
+                <button type="submit" class="btn btn-outline btn-sm" id="smOnboardSubmitBtn">Submit Rs. 500 Claim</button>
+                <span class="hint" id="smOnboardMsg" role="status" aria-live="polite"></span>
+              </div>
+            </form>
+          </div>
+          <div id="smPrepaidHistoryWrap" class="wm-comm-history" hidden></div>
+        </div>
         <div class="wm-sm-filter-pills" id="smOrderFilterPills">
           <button type="button" class="wm-sm-pill-btn is-active" data-order-filter="ALL">All Orders</button>
           <button type="button" class="wm-sm-pill-btn" data-order-filter="PENDING">Pending</button>
@@ -832,8 +977,8 @@
 
         <div class="wm-admin-pay-box">
           <div>
-            <small>Easypaisa / JazzCash / SadaPay par fee bhejein</small>
-            <strong id="smDealPayAccount">Easypaisa / JazzCash / SadaPay · 0301 7088369 — Salman Ghani</strong>
+            <small>SadaPay par fee bhejein (JazzCash / Easypaisa / Bank se bhi bhej sakte hain)</small>
+            <strong id="smDealPayAccount">SadaPay · 0301 7088369 — Salman Ghani</strong>
           </div>
           <button class="btn btn-outline btn-sm" type="button" id="smCopySadaPayBtn">Copy Number</button>
         </div>
@@ -1020,7 +1165,7 @@
 </nav>
 
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shop-manager.js?v=14"></script>
+<script type="module" src="shop-manager.js?v=16"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

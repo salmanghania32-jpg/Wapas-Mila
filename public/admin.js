@@ -4,6 +4,7 @@
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
 import { createAdminExtras } from "./admin-extras.js?v=14";
 import { createAdminOverview } from "./admin-overview.js?v=1";
+import { createAdminPayoutQueue } from "./admin-payout-queue.js?v=1";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
   GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut
@@ -192,8 +193,10 @@ const adminOverview = createAdminOverview({
     pendingMembersCount: typeof pendingUsers !== "undefined" ? pendingUsers.length : 0,
     returnedItems: []
   }),
-  onAfterAction: () => scheduleBackgroundRefresh([() => loadPending(), () => loadPosts(), () => loadStats(), () => extras.loadShops?.(), () => extras.loadPartners?.(), () => extras.loadPayments?.()])
+  onAfterAction: () => scheduleBackgroundRefresh([() => loadPending(), () => loadPosts(), () => loadStats(), () => extras.loadShops?.(), () => extras.loadPartners?.(), () => extras.loadPayments?.(), () => payoutQueue.load?.()])
 });
+
+const payoutQueue = createAdminPayoutQueue({ api, h, toast });
 
 function adminError(e) {
   const host = typeof location !== "undefined" ? location.hostname : "this domain";
@@ -709,6 +712,7 @@ async function refreshAll() {
     extras.loadPayments ? safe(extras.loadPayments()) : Promise.resolve(),
     extras.loadShops ? safe(extras.loadShops()) : Promise.resolve(),
     extras.loadPartners ? safe(extras.loadPartners()) : Promise.resolve(),
+    safe(payoutQueue.load()),
     safe(adminOverview.load())
   ]);
 }
