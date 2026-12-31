@@ -55,11 +55,13 @@
   "@context": "https://schema.org",
   "@graph": [
     {
-      "@type": "Organization",
+      "@type": ["Organization", "LocalBusiness"],
       "@id": "https://wapasmila.store/#organization",
       "name": "Wapas Mila",
       "alternateName": "wapasmila.store",
       "url": "https://wapasmila.store/",
+      "priceRange": "Free",
+      "knowsAbout": ["E-commerce service", "Online marketplace", "Local Bazaar", "Lost and Found"],
       "logo": {
         "@type": "ImageObject",
         "@id": "https://wapasmila.store/#logo",
@@ -69,8 +71,11 @@
         "height": 512,
         "caption": "Wapas Mila Official Logo"
       },
-      "image": "https://wapasmila.store/assets/icon-512.png",
-      "description": "Shorkot's local online marketplace, Rs. 0 commission shop hub, and free Lost & Found recovery platform.",
+      "image": [
+        "https://wapasmila.store/assets/og-wapas-mila.png?v=2028",
+        "https://wapasmila.store/assets/icon-512.png"
+      ],
+      "description": "Wapas Mila is Shorkot's local E-commerce service, online marketplace, Rs. 0 commission shop hub, and free Lost & Found recovery platform.",
       "foundingDate": "2027-11-01",
       "foundingLocation": {
         "@type": "Place",
@@ -99,10 +104,16 @@
         "postalCode": "35050",
         "addressCountry": "PK"
       },
-      "areaServed": {
-        "@type": "City",
-        "name": "Shorkot"
+      "geo": {
+        "@type": "GeoCoordinates",
+        "latitude": 30.8278,
+        "longitude": 72.0772
       },
+      "hasMap": "https://www.google.com/maps/search/?api=1&query=Wapas+Mila+Shorkot+Punjab+Pakistan",
+      "areaServed": [
+        { "@type": "City", "name": "Shorkot" },
+        { "@type": "Country", "name": "Pakistan" }
+      ],
       "contactPoint": {
         "@type": "ContactPoint",
         "contactType": "customer support",
