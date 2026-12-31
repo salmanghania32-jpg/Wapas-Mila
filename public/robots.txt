@@ -41,6 +41,9 @@ Disallow: /wm-ops-7x9k
 
 User-agent: *
 Allow: /
+Allow: /api/home/showcase
+Allow: /api/location/verify
+Allow: /api/public/signup-bootstrap
 Disallow: /api/
 Disallow: /wm-ops-7x9k
 Disallow: /wm-ops-7x9k.html

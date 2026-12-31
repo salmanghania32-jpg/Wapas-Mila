@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=118">
+<link rel="stylesheet" href="style.css?v=121">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -529,7 +529,7 @@
           </div>
 
           <!-- 4. WhatsApp Number -->
-          <div class="sc-field-card">
+          <div class="sc-field-card sc-wa-card">
             <span class="sc-field-ico" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>
             </span>
@@ -539,6 +539,23 @@
               <div class="sc-input-wrap">
                 <input id="smShopWhatsapp" required inputmode="tel" placeholder="0300 1234567" autocomplete="tel">
                 <span class="sc-check" id="scCheckWa" aria-hidden="true">✓</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4b. Partner / Referral Code (Prominent & Upgraded) -->
+          <div class="sc-field-card sc-ref-card" id="smShopRefWrap">
+            <span class="sc-field-ico sc-ref-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+            </span>
+            <div class="sc-field-body">
+              <div class="sc-ref-head-line">
+                <label for="smShopReferral">Partner / Referral Code</label>
+                <span class="sc-ref-opt-badge">Optional</span>
+              </div>
+              <p class="sc-ref-helper">Kisi Partner ya Reseller ne bheja hai to uska code yahan likho</p>
+              <div class="sc-ref-input-wrap">
+                <input id="smShopReferral" maxlength="20" placeholder="e.g. WM-PRT9" autocomplete="off" spellcheck="false">
               </div>
             </div>
           </div>
@@ -730,11 +747,6 @@
               <span class="sc-ben-ico" aria-hidden="true">★</span>
               <strong>Deal lagao</strong>
             </div>
-          </div>
-
-          <div class="sc-ref-row" id="smShopRefWrap">
-            <label for="smShopReferral">Kisi ne bheja hai to uska code likho</label>
-            <input id="smShopReferral" maxlength="20" placeholder="Code likho">
           </div>
         </form>
       </section>
