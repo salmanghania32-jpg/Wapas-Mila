@@ -20,6 +20,7 @@ import {
   formatLocationAccuracy,
   formatLocationCoords
 } from "./order-location-logic.js";
+import { resolveResellerToggleState } from "./manual-payout-ledger-logic.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null;
@@ -1947,7 +1948,50 @@ function renderPrepaidWallet() {
   const topups = Array.isArray(data.topups) ? data.topups : [];
   const claims = Array.isArray(data.onboardingClaims) ? data.onboardingClaims : [];
   const rOrders = Array.isArray(data.resellerOrders) ? data.resellerOrders : [];
-  const enabled = Boolean(w.reseller_orders_enabled);
+  const toggleState = resolveResellerToggleState({ wallet: w, topups });
+
+  // Sync top-level Allow Resellers unlock card in My Shop Overview
+  const resCard = $("#smResellerUnlockCard");
+  if (resCard) {
+    resCard.hidden = false;
+    const badge = $("#smResBadge");
+    if (badge) {
+      badge.textContent = toggleState.badgeText;
+      badge.className = `pq-status ${toggleState.badgeTone}`;
+    }
+    if ($("#smResHelperText")) $("#smResHelperText").textContent = toggleState.helperText;
+    if ($("#smResPrepaid")) $("#smResPrepaid").textContent = fmtPkr(toggleState.prepaid);
+    if ($("#smResReserved")) $("#smResReserved").textContent = fmtPkr(toggleState.reserved);
+    if ($("#smResSpendable")) $("#smResSpendable").textContent = fmtPkr(toggleState.spendable);
+
+    const sw = $("#smAllowResellersSwitch");
+    const swWrap = $("#smResSwitchWrap");
+    const swLbl = $("#smResSwitchLabel");
+    if (sw) {
+      sw.checked = toggleState.isOn;
+      sw.disabled = !toggleState.canToggle;
+    }
+    if (swWrap) swWrap.setAttribute("aria-disabled", toggleState.canToggle ? "false" : "true");
+    if (swLbl) {
+      swLbl.textContent = !toggleState.canToggle
+        ? (toggleState.state === "pending_approval" ? "Pending" : "Locked")
+        : (toggleState.isOn ? "ON" : "OFF");
+    }
+
+    const actionBtn = $("#smAllowResellersBtn");
+    if (actionBtn) {
+      actionBtn.textContent = toggleState.buttonText;
+      actionBtn.disabled = toggleState.buttonDisabled;
+      actionBtn.dataset.resAction = toggleState.buttonAction;
+      actionBtn.className = `sm-res-btn ${
+        toggleState.isOn ? "is-on" : toggleState.buttonDisabled ? "is-pending" : toggleState.locked ? "is-unlock" : "is-off"
+      }`;
+    }
+  }
+
+  // Sync deposit account info in modal
+  if ($("#smDepAccountNum")) $("#smDepAccountNum").textContent = acct.displayNumber || "0301 7088369";
+  if ($("#smDepAccountName")) $("#smDepAccountName").textContent = `SadaPay · ${acct.accountName || "Salman Ghani"}`;
 
   card.hidden = false;
   if ($("#smPrepaidBalance")) $("#smPrepaidBalance").textContent = fmtPkr(w.prepaid_balance_pkr);
@@ -1958,14 +2002,17 @@ function renderPrepaidWallet() {
   }
   const pill = $("#smPrepaidStatusPill");
   if (pill) {
-    pill.textContent = enabled ? "Reseller Orders Active" : "Paused (< Rs. 200)";
-    pill.className = `pq-status ${enabled ? "is-ok" : "is-bad"}`;
+    pill.textContent = toggleState.badgeText;
+    pill.className = `pq-status ${toggleState.badgeTone}`;
   }
   const sub = $("#smPrepaidSub");
   if (sub) {
-    sub.textContent = enabled
-      ? `Spendable balance is ${fmtPkr(w.spendable_pkr)}. New reseller COD orders can reserve margin up to this amount.`
-      : "Balance is below Rs. 200, so reseller COD orders are paused. Direct customer orders continue working normally.";
+    sub.textContent = toggleState.helperText;
+  }
+  const topupSubmit = $("#smTopupSubmitBtn");
+  if (topupSubmit) {
+    topupSubmit.disabled = !toggleState.canSubmitDeposit;
+    topupSubmit.textContent = toggleState.canSubmitDeposit ? "Submit Top-up TID" : "Waiting for Admin Approval";
   }
 
   const histWrap = $("#smPrepaidHistoryWrap");
@@ -2923,6 +2970,123 @@ $("#smOnboardClaimForm")?.addEventListener("submit", async e => {
   }
 });
 
+function setResInlineMsg(text, isErr = false) {
+  const box = $("#smResInlineMsg");
+  if (!box) return;
+  box.hidden = !text;
+  box.textContent = text || "";
+  box.className = `sm-res-msg ${isErr ? "is-err" : "is-ok"}`;
+}
+
+function openDepositModal() {
+  const dlg = $("#smDepositModal");
+  if (!dlg) return;
+  const msg = $("#smDepMsg");
+  if (msg) { msg.hidden = true; msg.textContent = ""; }
+  const tid = $("#smDepTid");
+  if (tid) tid.value = "";
+  const amt = $("#smDepAmount");
+  if (amt && (!Number(amt.value) || Number(amt.value) < 200)) amt.value = "500";
+  if (typeof dlg.showModal === "function") {
+    if (!dlg.open) dlg.showModal();
+  } else {
+    dlg.setAttribute("open", "");
+  }
+}
+
+function closeDepositModal() {
+  const dlg = $("#smDepositModal");
+  if (!dlg) return;
+  if (typeof dlg.close === "function" && dlg.open) dlg.close();
+  else dlg.removeAttribute("open");
+}
+
+async function toggleShopResellerOptIn(nextEnabled) {
+  if (!selectedShopId) return;
+  const btn = $("#smAllowResellersBtn");
+  const sw = $("#smAllowResellersSwitch");
+  if (btn) btn.disabled = true;
+  if (sw) sw.disabled = true;
+  setResInlineMsg("");
+  try {
+    const res = await apiAuth(`/api/my/shops/${encodeURIComponent(selectedShopId)}/reseller-toggle`, "POST", {
+      enabled: Boolean(nextEnabled)
+    });
+    if (prepaidWalletCache) prepaidWalletCache.wallet = res.wallet;
+    else prepaidWalletCache = { wallet: res.wallet, topups: [], onboardingClaims: [], resellerOrders: [] };
+    renderPrepaidWallet();
+    setResInlineMsg(res.wallet?.reseller_orders_enabled
+      ? "Allow Resellers is now ON. Your products are live in the Reseller catalog."
+      : "Allow Resellers is now OFF. You can turn it back ON anytime without paying again.");
+  } catch (err) {
+    renderPrepaidWallet();
+    setResInlineMsg(err.message || "Could not update Allow Resellers.", true);
+  }
+}
+
+$("#smAllowResellersBtn")?.addEventListener("click", () => {
+  const act = $("#smAllowResellersBtn")?.dataset?.resAction || "";
+  if (act === "open_deposit") openDepositModal();
+  else if (act === "toggle_off") toggleShopResellerOptIn(false);
+  else if (act === "toggle_on") toggleShopResellerOptIn(true);
+});
+
+$("#smAllowResellersSwitch")?.addEventListener("change", e => {
+  toggleShopResellerOptIn(Boolean(e.target.checked));
+});
+
+$("#smDepositCloseBtn")?.addEventListener("click", closeDepositModal);
+$("#smDepositCancelBtn")?.addEventListener("click", closeDepositModal);
+
+$("#smDepCopyBtn")?.addEventListener("click", async () => {
+  const btn = $("#smDepCopyBtn");
+  try {
+    await navigator.clipboard.writeText("03017088369");
+    if (btn) { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy Number"; }, 1600); }
+  } catch {
+    if (btn) btn.textContent = "0301 7088369";
+  }
+});
+
+document.querySelectorAll("[data-dep-preset]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const val = btn.getAttribute("data-dep-preset") || "500";
+    document.querySelectorAll("[data-dep-preset]").forEach(b => b.classList.toggle("is-active", b === btn));
+    if ($("#smDepAmount")) $("#smDepAmount").value = val;
+  });
+});
+
+$("#smDepositModalForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!selectedShopId) return;
+  const btn = $("#smDepSubmitBtn");
+  const msg = $("#smDepMsg");
+  if (btn) btn.disabled = true;
+  if (msg) { msg.hidden = false; msg.className = "mp-msg is-ok"; msg.textContent = "Submitting deposit TID..."; }
+  try {
+    await apiAuth(`/api/my/shops/${encodeURIComponent(selectedShopId)}/wallet-topups`, "POST", {
+      amount_pkr: Number($("#smDepAmount")?.value || 0),
+      payment_method: $("#smDepMethod")?.value || "SadaPay",
+      payment_tid: ($("#smDepTid")?.value || "").trim()
+    });
+    if ($("#smDepTid")) $("#smDepTid").value = "";
+    closeDepositModal();
+    setResInlineMsg("Deposit TID submitted! Waiting for admin approval to unlock Allow Resellers.");
+    await loadPrepaidWallet(selectedShopId);
+  } catch (err) {
+    if (msg) { msg.hidden = false; msg.className = "mp-msg is-err"; msg.textContent = err.message || "Could not submit deposit."; }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+window.addEventListener("focus", () => {
+  if (currentUser && selectedShopId && !document.hidden) loadPrepaidWallet(selectedShopId);
+});
+document.addEventListener("visibilitychange", () => {
+  if (currentUser && selectedShopId && !document.hidden) loadPrepaidWallet(selectedShopId);
+});
+
 onAuthStateChanged(auth, user => {
   currentUser = user;
   const loginBtn = $("#smLoginBtn");
@@ -2934,6 +3098,7 @@ onAuthStateChanged(auth, user => {
   if (user) {
     loadMyShops().finally(() => captureShopReferralCode());
   } else {
+    if ($("#smResellerUnlockCard")) $("#smResellerUnlockCard").hidden = true;
     document.body.classList.remove("is-meri-dukaan");
     document.body.classList.add("is-shop-create");
   }

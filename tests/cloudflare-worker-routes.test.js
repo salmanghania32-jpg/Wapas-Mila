@@ -631,6 +631,9 @@ const routeBodies = {
     payment_method: "Easypaisa",
     payment_tid: "EP55443322"
   },
+  "/api/my/shops/:shopId/reseller-toggle": {
+    enabled: true
+  },
   "/api/ledger/reseller-orders": {
     shop_id: "shop-1",
     product_id: "prod-1",
@@ -714,7 +717,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 175);
+  assert.equal(apiRouteInventory.length, 176);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -2257,12 +2260,57 @@ test("Worker manual payout ledger handles Rs.500 onboarding, prepaid reseller wa
   assert.equal(topRes.status, 201);
   const topId = (await topRes.json()).topup.id;
 
+  // Duplicate pending deposit rejected while awaiting approval
+  const dupPendingRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-l1/wallet-topups", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ amount_pkr: 500, payment_method: "SadaPay", payment_tid: "SPLDG9999" })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(dupPendingRes.status, 409);
+
+  // Toggle ON blocked before approval
+  const lockedToggle = await handleRequest(new Request("https://worker.test/api/my/shops/shop-l1/reseller-toggle", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ enabled: true })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(lockedToggle.status, 400);
+
   const topAppRes = await handleRequest(new Request(`https://worker.test/api/admin/wallet-topups/${topId}/approve`, {
     method: "POST", headers: { authorization: "Bearer admin-token" }
   }), env, { adapter, rateLimit: false });
   assert.equal(topAppRes.status, 200);
   assert.equal(store.get("shop_commission_wallets/shop-l1").prepaid_balance_pkr, 500);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_opt_in, true);
   assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_orders_enabled, true);
+
+  // Toggle OFF works freely and hides products from reseller workspace
+  store.set("resellers/reseller-1", { uid: "reseller-1", status: "APPROVED", code: "WM-R-L1", displayName: "Reseller One", clickCount: 0 });
+  const toggleOffRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-l1/reseller-toggle", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ enabled: false })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(toggleOffRes.status, 200);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_opt_in, false);
+
+  const wsOff = await (await handleRequest(new Request("https://worker.test/api/reseller/workspace", {
+    headers: { authorization: "Bearer reseller-token" }
+  }), env, { adapter, rateLimit: false })).json();
+  assert.equal(wsOff.products.some(p => p.shopId === "shop-l1"), false);
+
+  const toggleOnRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-l1/reseller-toggle", {
+    method: "POST",
+    headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+    body: JSON.stringify({ enabled: true })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(toggleOnRes.status, 200);
+  assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_orders_enabled, true);
+
+  const wsOn = await (await handleRequest(new Request("https://worker.test/api/reseller/workspace", {
+    headers: { authorization: "Bearer reseller-token" }
+  }), env, { adapter, rateLimit: false })).json();
+  assert.equal(wsOn.products.some(p => p.shopId === "shop-l1"), true);
 
   // 3. Reseller COD order reserves Rs. 350 margin -> spendable Rs. 150 -> pauses shop
   const roRes = await handleRequest(new Request("https://worker.test/api/ledger/reseller-orders", {

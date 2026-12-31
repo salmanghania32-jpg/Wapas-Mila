@@ -25,12 +25,14 @@ import {
   emptyShopWallet,
   emptyUserWallet,
   computeSpendableShopBalance,
+  isShopWalletResellerActive,
   validateOnboardingClaimInput,
   validateWalletTopupInput,
   validateResellerCodOrderInput,
   validatePayoutRequestInput,
   applyClaimApproval,
   applyTopupApproval,
+  applyResellerOptInToggle,
   applyResellerOrderReserve,
   applyResellerOrderCancel,
   applyResellerOrderHold,
@@ -7130,17 +7132,23 @@ app.get("/api/reseller/workspace", requireSignedIn, async (req, res) => {
         minWithdraw: MIN_WITHDRAWAL_PKR
       });
     }
-    const [walletData, shopsSnap, prodsSnap, referredSnap] = await Promise.all([
+    const [walletData, shopsSnap, prodsSnap, referredSnap, shopWalletsSnap] = await Promise.all([
       computeResellerWallet(uid, r.clickCount || 0),
       adminDb.collection(SHOPS_COLLECTION).limit(150).get(),
       adminDb.collection(SHOP_PRODUCTS_COLLECTION).limit(200).get(),
-      adminDb.collection(SHOPS_COLLECTION).where("referralCodeUsed", "==", r.code).limit(50).get()
+      adminDb.collection(SHOPS_COLLECTION).where("referralCodeUsed", "==", r.code).limit(50).get(),
+      adminDb.collection(SHOP_WALLETS_COLLECTION).limit(250).get().catch(() => ({ docs: [] }))
     ]);
+
+    const resellerActiveShopIds = new Set();
+    shopWalletsSnap.docs.forEach(d => {
+      if (isShopWalletResellerActive(d.data())) resellerActiveShopIds.add(d.id);
+    });
 
     const approvedShops = new Map();
     shopsSnap.docs.forEach(d => {
       const sd = d.data();
-      if (sd.status === "APPROVED") approvedShops.set(d.id, sd);
+      if (sd.status === "APPROVED" && resellerActiveShopIds.has(d.id)) approvedShops.set(d.id, sd);
     });
 
     const linkByProd = new Map();
@@ -7258,9 +7266,15 @@ app.post("/api/reseller/links", requireSignedIn, async (req, res) => {
     const prodSnap = await adminDb.doc(`${SHOP_PRODUCTS_COLLECTION}/${productId}`).get();
     if (!prodSnap.exists) return res.status(404).json({ error: "Product not found." });
     const prod = prodSnap.data();
-    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${prod.shopId}`).get();
+    const [shopSnap, swSnap] = await Promise.all([
+      adminDb.doc(`${SHOPS_COLLECTION}/${prod.shopId}`).get(),
+      adminDb.doc(`${SHOP_WALLETS_COLLECTION}/${prod.shopId}`).get()
+    ]);
     if (!shopSnap.exists || shopSnap.data().status !== "APPROVED") {
       return res.status(404).json({ error: "Shop is not currently live." });
+    }
+    if (!swSnap.exists || !isShopWalletResellerActive(swSnap.data())) {
+      return res.status(403).json({ error: "This shop has not turned on Allow Resellers yet." });
     }
     const shop = shopSnap.data();
     const basePrice = Math.max(1, Math.round(Number(prod.price) || 0));
@@ -8897,6 +8911,7 @@ function serializeShopWallet(shopId, d = {}) {
     prepaid_balance_pkr: Math.max(0, Math.round(Number(base.prepaid_balance_pkr) || 0)),
     reserved_pkr: Math.max(0, Math.round(Number(base.reserved_pkr) || 0)),
     spendable_pkr: computeSpendableShopBalance(base),
+    reseller_opt_in: Boolean(base.reseller_opt_in),
     reseller_orders_enabled: Boolean(base.reseller_orders_enabled),
     shop_name: String(d.shop_name || "")
   };
@@ -8992,13 +9007,17 @@ app.get("/api/ledger/my-summary", requireSignedIn, async (req, res) => {
     const uid = req.authUser.uid;
     const pWalletId = ledgerWalletDocId("partner", uid);
     const rWalletId = ledgerWalletDocId("reseller", uid);
-    const [pwSnap, rwSnap, reqSnap, claimSnap, roSnap] = await Promise.all([
+    const [pwSnap, rwSnap, reqSnap, claimSnap, roSnap, swAllSnap] = await Promise.all([
       adminDb.doc(`${USER_WALLETS_COLLECTION}/${pWalletId}`).get(),
       adminDb.doc(`${USER_WALLETS_COLLECTION}/${rWalletId}`).get(),
       adminDb.collection(PAYOUT_REQUESTS_COLLECTION).where("user_id", "==", uid).limit(60).get().catch(() => ({ docs: [] })),
       adminDb.collection(LEDGER_CLAIMS_COLLECTION).where("partner_id", "==", uid).limit(60).get().catch(() => ({ docs: [] })),
-      adminDb.collection(RESELLER_ORDERS_COLLECTION).where("reseller_id", "==", uid).limit(80).get().catch(() => ({ docs: [] }))
+      adminDb.collection(RESELLER_ORDERS_COLLECTION).where("reseller_id", "==", uid).limit(80).get().catch(() => ({ docs: [] })),
+      adminDb.collection(SHOP_WALLETS_COLLECTION).limit(250).get().catch(() => ({ docs: [] }))
     ]);
+    const activeResellerShopIds = swAllSnap.docs
+      .filter(d => isShopWalletResellerActive(d.data()))
+      .map(d => d.id);
     res.json({
       ok: true,
       manualAccount: MANUAL_PAYOUT_ACCOUNT,
@@ -9006,7 +9025,8 @@ app.get("/api/ledger/my-summary", requireSignedIn, async (req, res) => {
       resellerWallet: serializeUserWallet(rWalletId, rwSnap.exists ? rwSnap.data() : emptyUserWallet(uid, "reseller")),
       payoutRequests: reqSnap.docs.map(d => serializePayoutRequest(d.id, d.data())).sort((a, b) => b.requested_at - a.requested_at),
       onboardingClaims: claimSnap.docs.map(d => serializeLedgerClaim(d.id, d.data())).sort((a, b) => b.created_at - a.created_at),
-      resellerOrders: roSnap.docs.map(d => serializeResellerOrder(d.id, d.data())).sort((a, b) => b.created_at - a.created_at)
+      resellerOrders: roSnap.docs.map(d => serializeResellerOrder(d.id, d.data())).sort((a, b) => b.created_at - a.created_at),
+      activeResellerShopIds
     });
   } catch (e) {
     console.error("ledger my summary error:", e);
@@ -9145,6 +9165,11 @@ app.post("/api/my/shops/:shopId/wallet-topups", ledgerSubmitLimiter, requireSign
       paymentMethod: req.body?.payment_method ?? req.body?.paymentMethod
     });
     if (!validated.ok) return res.status(400).json({ error: validated.error });
+    const existingTopupsSnap = await adminDb.collection(SHOP_TOPUPS_COLLECTION).where("shop_id", "==", shopId).limit(30).get().catch(() => ({ docs: [] }));
+    const hasPendingTopup = existingTopupsSnap.docs.some(d => String(d.data()?.status || "").toLowerCase() === "pending");
+    if (hasPendingTopup) {
+      return res.status(409).json({ error: "A deposit is already pending admin approval for this shop. Please wait before submitting another TID." });
+    }
     const dup = await isLedgerTidUsed(validated.value.payment_tid_norm);
     if (dup) {
       return res.status(409).json({ error: "This payment TID has already been used. Please double-check your receipt." });
@@ -9172,6 +9197,38 @@ app.post("/api/my/shops/:shopId/wallet-topups", ledgerSubmitLimiter, requireSign
   } catch (e) {
     console.error("wallet topup error:", e);
     res.status(500).json({ error: "Could not submit wallet top-up." });
+  }
+});
+
+app.post("/api/my/shops/:shopId/reseller-toggle", requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop ID." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shop = shopSnap.data();
+    const isAdmin = req.authUser.emailVerified && String(req.authUser.email || "").toLowerCase() === ADMIN_EMAIL;
+    if (shop.ownerUid !== req.authUser.uid && !isAdmin) {
+      return res.status(403).json({ error: "Only the shop owner can change Allow Resellers." });
+    }
+    const rawEnabled = req.body?.enabled ?? req.body?.reseller_opt_in;
+    if (typeof rawEnabled !== "boolean") {
+      return res.status(400).json({ error: "Please specify enabled as true or false." });
+    }
+    const swRef = adminDb.doc(`${SHOP_WALLETS_COLLECTION}/${shopId}`);
+    const txResult = await adminDb.runTransaction(async tx => {
+      const swSnap = await tx.get(swRef);
+      const current = swSnap.exists ? { ...emptyShopWallet(shopId), ...swSnap.data() } : emptyShopWallet(shopId);
+      const toggled = applyResellerOptInToggle(current, rawEnabled);
+      if (!toggled.ok) return toggled;
+      tx.set(swRef, { ...toggled.shopWallet, shop_name: shop.name || "" }, { merge: true });
+      return toggled;
+    });
+    if (!txResult.ok) return res.status(400).json({ error: txResult.error });
+    res.json({ ok: true, wallet: serializeShopWallet(shopId, txResult.shopWallet) });
+  } catch (e) {
+    console.error("reseller toggle error:", e);
+    res.status(500).json({ error: "Could not update Allow Resellers setting." });
   }
 });
 

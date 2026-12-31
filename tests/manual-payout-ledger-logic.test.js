@@ -14,6 +14,9 @@ import {
   applyResellerOrderHold,
   applyResellerOrderSettle,
   applyPayoutMarkPaid,
+  applyResellerOptInToggle,
+  resolveResellerToggleState,
+  isShopWalletResellerActive,
   HOLD_WINDOW_MS
 } from "../public/manual-payout-ledger-logic.js";
 
@@ -122,4 +125,56 @@ test("Payout request enforces Partner min Rs 150, Reseller min Rs 1000, and Mark
   const paidTwice = applyPayoutMarkPaid(paid.payoutReq, paid.wallet, "EP-OUT-5544", 9000);
   assert.equal(paidTwice.alreadyProcessed, true);
   assert.equal(paidTwice.wallet.total_paid_pkr, 1000);
+});
+
+test("Allow Resellers toggle unlocks only after admin approves >= 200 PKR deposit and blocks duplicate pending claims", () => {
+  const wallet = emptyShopWallet("shop_2");
+  const initial = resolveResellerToggleState({ wallet, topups: [] });
+  assert.equal(initial.state, "locked_empty");
+  assert.equal(initial.buttonText, "Pay Deposit to Unlock Resellers");
+  assert.equal(initial.canToggle, false);
+  assert.equal(isShopWalletResellerActive(wallet), false);
+  assert.equal(applyResellerOptInToggle(wallet, true).ok, false);
+
+  const pending = resolveResellerToggleState({ wallet, topups: [{ status: "pending", amount_pkr: 500 }] });
+  assert.equal(pending.state, "pending_approval");
+  assert.equal(pending.badgeText, "Deposit Pending Approval");
+  assert.equal(pending.buttonText, "Waiting for Admin Approval");
+  assert.equal(pending.buttonDisabled, true);
+  assert.equal(pending.canSubmitDeposit, false);
+
+  const approved = applyTopupApproval({ id: "t1", shop_id: "shop_2", amount_pkr: 500, status: "pending" }, wallet, 1000);
+  assert.equal(approved.shopWallet.reseller_opt_in, true);
+  assert.equal(approved.shopWallet.reseller_orders_enabled, true);
+  assert.equal(isShopWalletResellerActive(approved.shopWallet), true);
+
+  const activeState = resolveResellerToggleState({ wallet: approved.shopWallet, topups: [approved.topup] });
+  assert.equal(activeState.state, "active");
+  assert.equal(activeState.badgeText, "ON (Active)");
+  assert.equal(activeState.buttonText, "Allow Resellers: ON");
+  assert.equal(activeState.canToggle, true);
+
+  const toggledOff = applyResellerOptInToggle(approved.shopWallet, false);
+  assert.equal(toggledOff.ok, true);
+  assert.equal(toggledOff.shopWallet.reseller_opt_in, false);
+  assert.equal(toggledOff.shopWallet.reseller_orders_enabled, false);
+  assert.equal(isShopWalletResellerActive(toggledOff.shopWallet), false);
+  const pausedState = resolveResellerToggleState({ wallet: toggledOff.shopWallet, topups: [approved.topup] });
+  assert.equal(pausedState.state, "paused_by_shop");
+  assert.equal(pausedState.buttonText, "Allow Resellers: OFF");
+  assert.equal(validateResellerCodOrderInput({ basePricePkr: 500, resellPricePkr: 700, shopWallet: toggledOff.shopWallet }).ok, false);
+
+  // Can toggle back ON without paying again while balance >= 200
+  const toggledBackOn = applyResellerOptInToggle(toggledOff.shopWallet, true);
+  assert.equal(toggledBackOn.ok, true);
+  assert.equal(toggledBackOn.shopWallet.reseller_orders_enabled, true);
+
+  // Low balance after previously approved deposit locks again with Top Up copy
+  const lowState = resolveResellerToggleState({
+    wallet: { shop_id: "shop_2", prepaid_balance_pkr: 150, reserved_pkr: 0, reseller_opt_in: false, reseller_orders_enabled: false },
+    topups: [approved.topup]
+  });
+  assert.equal(lowState.state, "locked_low");
+  assert.equal(lowState.buttonText, "Top Up Deposit to Unlock");
+  assert.equal(lowState.canToggle, false);
 });

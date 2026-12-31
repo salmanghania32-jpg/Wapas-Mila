@@ -71,11 +71,22 @@ export function computeResellerOrdersEnabled(prepaidBalancePkr, reservedPkr = 0)
   return spendable >= MIN_SHOP_WALLET_FOR_RESELLER_PKR;
 }
 
+export function isShopWalletResellerActive(wallet) {
+  if (!wallet) return false;
+  const prepaid = posInt(wallet.prepaid_balance_pkr);
+  const reserved = posInt(wallet.reserved_pkr);
+  const spendable = Math.max(0, prepaid - reserved);
+  if (prepaid < MIN_SHOP_WALLET_FOR_RESELLER_PKR || spendable < MIN_SHOP_WALLET_FOR_RESELLER_PKR) return false;
+  if (wallet.reseller_opt_in === false) return false;
+  return Boolean(wallet.reseller_orders_enabled);
+}
+
 export function emptyShopWallet(shopId) {
   return {
     shop_id: String(shopId || ""),
     prepaid_balance_pkr: 0,
     reserved_pkr: 0,
+    reseller_opt_in: false,
     reseller_orders_enabled: false
   };
 }
@@ -150,6 +161,12 @@ export function validateResellerCodOrderInput({ basePricePkr, resellPricePkr, sh
   if (resell <= base) return { ok: false, error: "Resell price must be higher than the shop base price." };
   const margin = resell - base;
   const spendable = computeSpendableShopBalance(shopWallet);
+  if (shopWallet?.reseller_opt_in === false) {
+    return {
+      ok: false,
+      error: "This shop has temporarily turned off reseller orders."
+    };
+  }
   if (spendable < MIN_SHOP_WALLET_FOR_RESELLER_PKR || !computeResellerOrdersEnabled(shopWallet?.prepaid_balance_pkr, shopWallet?.reserved_pkr)) {
     return {
       ok: false,
@@ -245,6 +262,8 @@ export function applyTopupApproval(topup, shopWallet, nowMs = Date.now()) {
   }
   const nextPrepaid = posInt(shopWallet?.prepaid_balance_pkr) + posInt(topup.amount_pkr);
   const reserved = posInt(shopWallet?.reserved_pkr);
+  const hasMinBalance = nextPrepaid >= MIN_SHOP_WALLET_FOR_RESELLER_PKR;
+  const canEnable = computeResellerOrdersEnabled(nextPrepaid, reserved);
   return {
     ok: true,
     alreadyProcessed: false,
@@ -254,8 +273,145 @@ export function applyTopupApproval(topup, shopWallet, nowMs = Date.now()) {
       ...shopWallet,
       prepaid_balance_pkr: nextPrepaid,
       reserved_pkr: reserved,
-      reseller_orders_enabled: computeResellerOrdersEnabled(nextPrepaid, reserved)
+      reseller_opt_in: hasMinBalance ? true : Boolean(shopWallet?.reseller_opt_in),
+      reseller_orders_enabled: hasMinBalance && canEnable
     }
+  };
+}
+
+export function applyResellerOptInToggle(shopWallet, enabled) {
+  const base = { ...emptyShopWallet(shopWallet?.shop_id), ...shopWallet };
+  const prepaid = posInt(base.prepaid_balance_pkr);
+  const reserved = posInt(base.reserved_pkr);
+  const wantOn = Boolean(enabled);
+  if (wantOn && prepaid < MIN_SHOP_WALLET_FOR_RESELLER_PKR) {
+    return {
+      ok: false,
+      error: `Deposit at least Rs. ${MIN_SHOP_WALLET_FOR_RESELLER_PKR} to unlock reseller orders.`
+    };
+  }
+  const canEnable = computeResellerOrdersEnabled(prepaid, reserved);
+  if (wantOn && !canEnable) {
+    return {
+      ok: false,
+      error: `Spendable balance is below Rs. ${MIN_SHOP_WALLET_FOR_RESELLER_PKR} due to reserved COD orders. Top up to enable new reseller orders.`
+    };
+  }
+  return {
+    ok: true,
+    shopWallet: {
+      ...base,
+      prepaid_balance_pkr: prepaid,
+      reserved_pkr: reserved,
+      reseller_opt_in: wantOn,
+      reseller_orders_enabled: wantOn && canEnable
+    }
+  };
+}
+
+export function resolveResellerToggleState({ wallet = {}, topups = [] } = {}) {
+  const prepaid = posInt(wallet?.prepaid_balance_pkr);
+  const reserved = posInt(wallet?.reserved_pkr);
+  const spendable = Math.max(0, prepaid - reserved);
+  const list = Array.isArray(topups) ? topups : [];
+  const hasPending = list.some(t => String(t?.status || "").toLowerCase() === "pending");
+  const hasApproved = list.some(t => String(t?.status || "").toLowerCase() === "approved");
+  const optIn = wallet?.reseller_opt_in === true || (wallet?.reseller_opt_in === undefined && Boolean(wallet?.reseller_orders_enabled));
+  const ordersEnabled = Boolean(wallet?.reseller_orders_enabled) && optIn && spendable >= MIN_SHOP_WALLET_FOR_RESELLER_PKR;
+
+  if (prepaid < MIN_SHOP_WALLET_FOR_RESELLER_PKR) {
+    if (hasPending) {
+      return {
+        state: "pending_approval",
+        locked: true,
+        canToggle: false,
+        canSubmitDeposit: false,
+        isOn: false,
+        badgeText: "Deposit Pending Approval",
+        badgeTone: "is-pend",
+        buttonText: "Waiting for Admin Approval",
+        buttonDisabled: true,
+        buttonAction: "none",
+        helperText: "Your deposit TID has been sent. Reseller toggle will unlock automatically once admin approves it.",
+        prepaid,
+        reserved,
+        spendable
+      };
+    }
+    const isLowTopup = hasApproved || prepaid > 0;
+    return {
+      state: isLowTopup ? "locked_low" : "locked_empty",
+      locked: true,
+      canToggle: false,
+      canSubmitDeposit: true,
+      isOn: false,
+      badgeText: isLowTopup ? `Low Balance (< Rs. ${MIN_SHOP_WALLET_FOR_RESELLER_PKR})` : `Locked (< Rs. ${MIN_SHOP_WALLET_FOR_RESELLER_PKR})`,
+      badgeTone: "is-bad",
+      buttonText: isLowTopup ? "Top Up Deposit to Unlock" : "Pay Deposit to Unlock Resellers",
+      buttonDisabled: false,
+      buttonAction: "open_deposit",
+      helperText: isLowTopup
+        ? "Balance dropped below Rs. 200, so reseller orders are locked. Direct customer orders continue working normally."
+        : "Pay a refundable Rs. 500 or Rs. 1,000 deposit to SadaPay 0301 7088369 (Salman Ghani) to unlock reseller COD orders.",
+      prepaid,
+      reserved,
+      spendable
+    };
+  }
+
+  if (optIn && spendable >= MIN_SHOP_WALLET_FOR_RESELLER_PKR && ordersEnabled) {
+    return {
+      state: "active",
+      locked: false,
+      canToggle: true,
+      canSubmitDeposit: !hasPending,
+      isOn: true,
+      badgeText: "ON (Active)",
+      badgeTone: "is-ok",
+      buttonText: "Allow Resellers: ON",
+      buttonDisabled: false,
+      buttonAction: "toggle_off",
+      helperText: `Your shop is visible for reseller COD orders. Spendable balance: Rs. ${spendable.toLocaleString("en-PK")}.`,
+      prepaid,
+      reserved,
+      spendable
+    };
+  }
+
+  if (!optIn) {
+    return {
+      state: "paused_by_shop",
+      locked: false,
+      canToggle: true,
+      canSubmitDeposit: !hasPending,
+      isOn: false,
+      badgeText: "OFF (Paused)",
+      badgeTone: "is-pend",
+      buttonText: "Allow Resellers: OFF",
+      buttonDisabled: false,
+      buttonAction: "toggle_on",
+      helperText: `Balance is Rs. ${prepaid.toLocaleString("en-PK")} (unlocked). Turn ON anytime without paying again.`,
+      prepaid,
+      reserved,
+      spendable
+    };
+  }
+
+  return {
+    state: "paused_reserved",
+    locked: false,
+    canToggle: true,
+    canSubmitDeposit: !hasPending,
+    isOn: false,
+    badgeText: hasPending ? "Deposit Pending Approval" : "Reserved (< Rs. 200 free)",
+    badgeTone: "is-hold",
+    buttonText: hasPending ? "Waiting for Admin Approval" : "Top Up Deposit to Unlock",
+    buttonDisabled: hasPending,
+    buttonAction: hasPending ? "none" : "open_deposit",
+    helperText: `Rs. ${reserved.toLocaleString("en-PK")} is reserved for active COD orders. Free balance is Rs. ${spendable.toLocaleString("en-PK")}.`,
+    prepaid,
+    reserved,
+    spendable
   };
 }
 
@@ -263,12 +419,14 @@ export function applyResellerOrderReserve(shopWallet, resellerWallet, marginPkr)
   const margin = posInt(marginPkr);
   const prepaid = posInt(shopWallet?.prepaid_balance_pkr);
   const nextReserved = posInt(shopWallet?.reserved_pkr) + margin;
+  const optIn = shopWallet?.reseller_opt_in !== false;
   return {
     shopWallet: {
       ...shopWallet,
       prepaid_balance_pkr: prepaid,
       reserved_pkr: nextReserved,
-      reseller_orders_enabled: computeResellerOrdersEnabled(prepaid, nextReserved)
+      reseller_opt_in: optIn,
+      reseller_orders_enabled: optIn && computeResellerOrdersEnabled(prepaid, nextReserved)
     },
     resellerWallet: {
       ...resellerWallet,
@@ -287,6 +445,7 @@ export function applyResellerOrderCancel(order, shopWallet, resellerWallet) {
   const margin = posInt(order.margin_pkr);
   const prepaid = posInt(shopWallet?.prepaid_balance_pkr);
   const nextReserved = Math.max(0, posInt(shopWallet?.reserved_pkr) - margin);
+  const optIn = shopWallet?.reseller_opt_in !== false;
   return {
     ok: true,
     alreadyProcessed: false,
@@ -295,7 +454,8 @@ export function applyResellerOrderCancel(order, shopWallet, resellerWallet) {
       ...shopWallet,
       prepaid_balance_pkr: prepaid,
       reserved_pkr: nextReserved,
-      reseller_orders_enabled: computeResellerOrdersEnabled(prepaid, nextReserved)
+      reseller_opt_in: optIn,
+      reseller_orders_enabled: optIn && computeResellerOrdersEnabled(prepaid, nextReserved)
     },
     resellerWallet: {
       ...resellerWallet,
@@ -333,6 +493,8 @@ export function applyResellerOrderSettle(order, shopWallet, resellerWallet, nowM
   const margin = posInt(order.margin_pkr);
   const nextPrepaid = Math.max(0, posInt(shopWallet?.prepaid_balance_pkr) - margin);
   const nextReserved = Math.max(0, posInt(shopWallet?.reserved_pkr) - margin);
+  const hasMinBalance = nextPrepaid >= MIN_SHOP_WALLET_FOR_RESELLER_PKR;
+  const optIn = hasMinBalance ? shopWallet?.reseller_opt_in !== false : false;
   const deliveredAt = Number(order.delivered_at) || nowMs;
   const settleAfter = Number(order.settle_after) || deliveredAt + HOLD_WINDOW_MS;
   return {
@@ -349,7 +511,8 @@ export function applyResellerOrderSettle(order, shopWallet, resellerWallet, nowM
       ...shopWallet,
       prepaid_balance_pkr: nextPrepaid,
       reserved_pkr: nextReserved,
-      reseller_orders_enabled: computeResellerOrdersEnabled(nextPrepaid, nextReserved)
+      reseller_opt_in: optIn,
+      reseller_orders_enabled: optIn && computeResellerOrdersEnabled(nextPrepaid, nextReserved)
     },
     resellerWallet: {
       ...resellerWallet,

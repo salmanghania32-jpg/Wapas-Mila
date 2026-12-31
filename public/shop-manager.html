@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=113">
+<link rel="stylesheet" href="style.css?v=116">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -202,6 +202,40 @@
             </div>
           </div>
         </div>
+
+        <!-- Allow Resellers Unlock & Prepaid Deposit Control -->
+        <section class="sm-res-card" id="smResellerUnlockCard" aria-labelledby="smResCardTitle" hidden>
+          <div class="sm-res-head">
+            <div class="sm-res-title-wrap">
+              <h3 id="smResCardTitle">Allow Resellers</h3>
+              <p id="smResHelperText" class="sm-res-sub">Pay a refundable Rs. 500 or Rs. 1,000 deposit to SadaPay 0301 7088369 (Salman Ghani) to unlock reseller COD orders.</p>
+            </div>
+            <span class="pq-status is-bad" id="smResBadge">Locked (&lt; Rs. 200)</span>
+          </div>
+          <div class="sm-res-stats">
+            <div class="sm-res-stat">
+              <span class="sm-res-stat-lbl">Prepaid Balance</span>
+              <strong id="smResPrepaid" class="mp-mono">Rs. 0</strong>
+            </div>
+            <div class="sm-res-stat">
+              <span class="sm-res-stat-lbl">Reserved</span>
+              <strong id="smResReserved" class="mp-mono">Rs. 0</strong>
+            </div>
+            <div class="sm-res-stat is-ok">
+              <span class="sm-res-stat-lbl">Spendable</span>
+              <strong id="smResSpendable" class="mp-mono">Rs. 0</strong>
+            </div>
+          </div>
+          <div class="sm-res-actions">
+            <label class="sm-res-switch-wrap" id="smResSwitchWrap" aria-disabled="true">
+              <input type="checkbox" id="smAllowResellersSwitch" disabled aria-label="Allow Resellers toggle">
+              <span class="sm-res-track" aria-hidden="true"><span class="sm-res-thumb"></span></span>
+              <span class="sm-res-switch-lbl" id="smResSwitchLabel">Locked</span>
+            </label>
+            <button type="button" class="sm-res-btn" id="smAllowResellersBtn">Pay Deposit to Unlock Resellers</button>
+          </div>
+          <p class="sm-res-msg" id="smResInlineMsg" role="status" aria-live="polite" hidden></p>
+        </section>
 
         <!-- AI Se Product Lagao (100% Free, Zero API Key, Instant Client-Side) -->
         <div class="md-ai-card" id="mdAiCard">
@@ -1164,8 +1198,57 @@
   </button>
 </nav>
 
+<dialog id="smDepositModal" class="rd-modal sm-dep-modal" aria-labelledby="smDepositModalTitle">
+  <div class="rd-modal-head">
+    <div>
+      <span class="section-kicker">Refundable Deposit</span>
+      <h3 id="smDepositModalTitle">Unlock Reseller Orders</h3>
+    </div>
+    <button type="button" class="rd-modal-close" id="smDepositCloseBtn" aria-label="Close deposit modal">&times;</button>
+  </div>
+  <div class="mpd-account-strip sm-dep-acct">
+    <div class="mpd-account-info">
+      <span class="mpd-account-kicker">Official SadaPay Account</span>
+      <strong class="mp-mono mpd-account-num" id="smDepAccountNum">0301 7088369</strong>
+      <span class="mpd-account-name" id="smDepAccountName">SadaPay · Salman Ghani</span>
+    </div>
+    <button type="button" class="mpd-copy-btn" id="smDepCopyBtn">Copy Number</button>
+  </div>
+  <p class="sm-dep-note">Your deposit is refundable and used only to cover reseller margins on delivered COD orders. Direct customer orders always stay free and active.</p>
+  <form id="smDepositModalForm" class="sm-dep-form" novalidate>
+    <div class="sm-dep-presets" role="group" aria-label="Select refundable deposit amount">
+      <button type="button" class="sm-dep-preset is-active" data-dep-preset="500">Rs. 500</button>
+      <button type="button" class="sm-dep-preset" data-dep-preset="1000">Rs. 1,000</button>
+    </div>
+    <div class="mpd-form-grid">
+      <div class="mpd-field">
+        <label for="smDepAmount">Deposit Amount (PKR)</label>
+        <input id="smDepAmount" type="number" min="200" max="500000" step="1" inputmode="numeric" value="500" required>
+      </div>
+      <div class="mpd-field">
+        <label for="smDepMethod">Payment Method</label>
+        <select id="smDepMethod">
+          <option value="SadaPay">SadaPay</option>
+          <option value="JazzCash">JazzCash</option>
+          <option value="Easypaisa">Easypaisa</option>
+          <option value="Bank">Bank Transfer</option>
+        </select>
+      </div>
+      <div class="mpd-field mpd-field-full">
+        <label for="smDepTid">Unique Payment TID</label>
+        <input id="smDepTid" type="text" minlength="5" maxlength="60" placeholder="e.g. SP12345678" required>
+      </div>
+    </div>
+    <div class="sm-dep-foot">
+      <button type="button" class="btn btn-outline btn-sm" id="smDepositCancelBtn">Cancel</button>
+      <button type="submit" class="btn btn-sm mpd-submit-btn" id="smDepSubmitBtn">Submit Deposit TID</button>
+    </div>
+    <p class="mp-msg" id="smDepMsg" role="status" aria-live="polite" hidden></p>
+  </form>
+</dialog>
+
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shop-manager.js?v=16"></script>
+<script type="module" src="shop-manager.js?v=17"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

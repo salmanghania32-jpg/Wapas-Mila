@@ -25,12 +25,14 @@ import {
   emptyShopWallet,
   emptyUserWallet,
   computeSpendableShopBalance,
+  isShopWalletResellerActive,
   validateOnboardingClaimInput,
   validateWalletTopupInput,
   validateResellerCodOrderInput,
   validatePayoutRequestInput,
   applyClaimApproval,
   applyTopupApproval,
+  applyResellerOptInToggle,
   applyResellerOrderReserve,
   applyResellerOrderCancel,
   applyResellerOrderHold,
@@ -2027,15 +2029,21 @@ export function registerMarketplaceRoutes(helpers) {
         code = await generateUniqueReferralCode(db, r.displayName || "WM");
         await db.updateDocument(`${RESELLERS_COLLECTION}/${uid}`, { code }).catch(() => {});
       }
-      const [walletData, shopRows, prodRows, referredRows] = await Promise.all([
+      const [walletData, shopRows, prodRows, referredRows, swRows] = await Promise.all([
         computeResellerWallet(db, uid, r.clickCount || 0),
         db.queryCollection(SHOPS_COLLECTION, { limit: 150 }),
         db.queryCollection(SHOP_PRODUCTS_COLLECTION, { limit: 200 }),
-        db.queryCollection(SHOPS_COLLECTION, { filters: [fieldFilter("referralCodeUsed", code)], limit: 50 })
+        db.queryCollection(SHOPS_COLLECTION, { filters: [fieldFilter("referralCodeUsed", code)], limit: 50 }),
+        db.queryCollection(SHOP_WALLETS_COLLECTION, { limit: 250 }).catch(() => [])
       ]);
+      const resellerActiveShopIds = new Set();
+      swRows.forEach(d => {
+        if (isShopWalletResellerActive(d.fields)) resellerActiveShopIds.add(uidFromDocument(d));
+      });
       const approvedShops = new Map();
       shopRows.forEach(d => {
-        if (d.fields?.status === "APPROVED") approvedShops.set(uidFromDocument(d), d.fields);
+        const sid = uidFromDocument(d);
+        if (d.fields?.status === "APPROVED" && resellerActiveShopIds.has(sid)) approvedShops.set(sid, d.fields);
       });
       const linkByProd = new Map();
       const soldCountByProd = new Map();
@@ -2161,8 +2169,14 @@ export function registerMarketplaceRoutes(helpers) {
       if (!POST_ID.test(productId)) return apiError("Invalid product id.", 400);
       const prod = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
       if (!prod) return apiError("Product not found.", 404);
-      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${prod.shopId}`);
+      const [shop, sw] = await Promise.all([
+        readDocument(db, `${SHOPS_COLLECTION}/${prod.shopId}`),
+        readDocument(db, `${SHOP_WALLETS_COLLECTION}/${prod.shopId}`)
+      ]);
       if (!shop || shop.status !== "APPROVED") return apiError("Shop is not currently live.", 404);
+      if (!sw || !isShopWalletResellerActive(sw)) {
+        return apiError("This shop has not turned on Allow Resellers yet.", 403);
+      }
 
       const basePrice = Math.max(1, Math.round(Number(prod.price) || 0));
       const customPriceRaw = Math.round(Number(body?.customPrice) || basePrice);
@@ -3128,6 +3142,7 @@ export function registerMarketplaceRoutes(helpers) {
       prepaid_balance_pkr: Math.max(0, Math.round(Number(base.prepaid_balance_pkr) || 0)),
       reserved_pkr: Math.max(0, Math.round(Number(base.reserved_pkr) || 0)),
       spendable_pkr: computeSpendableShopBalance(base),
+      reseller_opt_in: Boolean(base.reseller_opt_in),
       reseller_orders_enabled: Boolean(base.reseller_orders_enabled),
       shop_name: String(d.shop_name || "")
     };
@@ -3211,13 +3226,17 @@ export function registerMarketplaceRoutes(helpers) {
       const uid = authUser.uid;
       const pWalletId = ledgerWalletDocId("partner", uid);
       const rWalletId = ledgerWalletDocId("reseller", uid);
-      const [pw, rw, prRows, cRows, roRows] = await Promise.all([
+      const [pw, rw, prRows, cRows, roRows, swRows] = await Promise.all([
         readDocument(db, `${USER_WALLETS_COLLECTION}/${pWalletId}`),
         readDocument(db, `${USER_WALLETS_COLLECTION}/${rWalletId}`),
         db.queryCollection(PAYOUT_REQUESTS_COLLECTION, { filters: [fieldFilter("user_id", uid)], limit: 60 }).catch(() => []),
         db.queryCollection(LEDGER_CLAIMS_COLLECTION, { filters: [fieldFilter("partner_id", uid)], limit: 60 }).catch(() => []),
-        db.queryCollection(RESELLER_ORDERS_COLLECTION, { filters: [fieldFilter("reseller_id", uid)], limit: 80 }).catch(() => [])
+        db.queryCollection(RESELLER_ORDERS_COLLECTION, { filters: [fieldFilter("reseller_id", uid)], limit: 80 }).catch(() => []),
+        db.queryCollection(SHOP_WALLETS_COLLECTION, { limit: 250 }).catch(() => [])
       ]);
+      const activeResellerShopIds = swRows
+        .filter(d => isShopWalletResellerActive(d.fields))
+        .map(d => uidFromDocument(d));
       return json({
         ok: true,
         manualAccount: MANUAL_PAYOUT_ACCOUNT,
@@ -3225,7 +3244,8 @@ export function registerMarketplaceRoutes(helpers) {
         resellerWallet: sUserWallet(rWalletId, rw || emptyUserWallet(uid, "reseller")),
         payoutRequests: prRows.map(d => sPayoutReq(uidFromDocument(d), d.fields)).sort((a, b) => b.requested_at - a.requested_at),
         onboardingClaims: cRows.map(d => sClaim(uidFromDocument(d), d.fields)).sort((a, b) => b.created_at - a.created_at),
-        resellerOrders: roRows.map(d => sResellerOrder(uidFromDocument(d), d.fields)).sort((a, b) => b.created_at - a.created_at)
+        resellerOrders: roRows.map(d => sResellerOrder(uidFromDocument(d), d.fields)).sort((a, b) => b.created_at - a.created_at),
+        activeResellerShopIds
       });
     } catch (e) {
       cleanError(e, "Ledger my summary");
@@ -3352,6 +3372,10 @@ export function registerMarketplaceRoutes(helpers) {
         paymentMethod: body?.payment_method ?? body?.paymentMethod
       });
       if (!validated.ok) return apiError(validated.error, 400);
+      const existingTopups = await db.queryCollection(SHOP_TOPUPS_COLLECTION, { filters: [fieldFilter("shop_id", shopId)], limit: 30 }).catch(() => []);
+      if (existingTopups.some(d => String(d.fields?.status || "").toLowerCase() === "pending")) {
+        return apiError("A deposit is already pending admin approval for this shop. Please wait before submitting another TID.", 409);
+      }
       if (await isLedgerTidUsed(db, validated.value.payment_tid_norm)) {
         return apiError("This payment TID has already been used. Please double-check your receipt.", 409);
       }
@@ -3373,6 +3397,27 @@ export function registerMarketplaceRoutes(helpers) {
     } catch (e) {
       cleanError(e, "Wallet topup");
       return apiError("Could not submit wallet top-up.");
+    }
+  });
+
+  register("POST", "/api/my/shops/:shopId/reseller-toggle", "auth", async ({ authUser, params, body, db, env }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop ID.", 400);
+      const shop = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shop) return apiError("Shop not found.", 404);
+      const adminOk = await isOwnerOrAdmin(authUser, db, env);
+      if (shop.ownerUid !== authUser.uid && !adminOk) return apiError("Only the shop owner can change Allow Resellers.", 403);
+      const rawEnabled = body?.enabled ?? body?.reseller_opt_in;
+      if (typeof rawEnabled !== "boolean") return apiError("Please specify enabled as true or false.", 400);
+      const current = (await readDocument(db, `${SHOP_WALLETS_COLLECTION}/${shopId}`)) || emptyShopWallet(shopId);
+      const toggled = applyResellerOptInToggle({ ...emptyShopWallet(shopId), ...current }, rawEnabled);
+      if (!toggled.ok) return apiError(toggled.error, 400);
+      await db.setDocument(`${SHOP_WALLETS_COLLECTION}/${shopId}`, { ...toggled.shopWallet, shop_name: shop.name || "" });
+      return json({ ok: true, wallet: sShopWallet(shopId, toggled.shopWallet) });
+    } catch (e) {
+      cleanError(e, "Reseller toggle");
+      return apiError("Could not update Allow Resellers setting.");
     }
   });
 
