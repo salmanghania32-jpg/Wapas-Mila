@@ -522,7 +522,7 @@ function renderCatalog() {
   });
 
   if (!filtered.length) {
-    grid.replaceChildren(h("p", { class: "wm-mkt-empty", text: products.length ? "No products match your search." : "No live approved products available right now." }));
+    grid.replaceChildren(h("p", { class: "wm-mkt-empty", text: products.length ? "No products match your search." : "Abhi koi Allow Resellers ON wala product maujood nahi hai. Jaise hi koi dukaan Allow Resellers ON karegi, uske products yahan dikhenge." }));
     return;
   }
 
@@ -612,7 +612,7 @@ function renderSavedLinks() {
   const links = Array.isArray(workspaceData.links) ? workspaceData.links : [];
   if ($("#rwLinksCount")) $("#rwLinksCount").textContent = String(links.length);
   if (!links.length) {
-    wrap.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi koi link save nahi hai. Full Catalog se apna selling rate set kar ke Save karein." }));
+    wrap.replaceChildren(h("p", { class: "wm-mkt-empty", text: "Abhi kisi Allow Resellers ON dukaan ka link save nahi hai. Full Catalog se apna selling rate set kar ke Save karein." }));
     return;
   }
   const rows = links.map(lnk => {
@@ -1379,3 +1379,16 @@ onAuthStateChanged(auth, user => {
     renderPartnerGate(null);
   }
 });
+
+let lastWorkspaceFocusRefresh = 0;
+function refreshResellerOnFocus() {
+  if (document.hidden || !currentUser || !currentReseller) return;
+  const st = String(currentReseller.status || "").toUpperCase();
+  if (st !== "APPROVED" && st !== "ACTIVE") return;
+  const now = Date.now();
+  if (now - lastWorkspaceFocusRefresh < 1500) return;
+  lastWorkspaceFocusRefresh = now;
+  loadResellerWorkspace();
+}
+window.addEventListener("focus", refreshResellerOnFocus);
+document.addEventListener("visibilitychange", refreshResellerOnFocus);

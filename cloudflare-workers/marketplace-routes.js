@@ -2045,13 +2045,16 @@ export function registerMarketplaceRoutes(helpers) {
         const sid = uidFromDocument(d);
         if (d.fields?.status === "APPROVED" && resellerActiveShopIds.has(sid)) approvedShops.set(sid, d.fields);
       });
+      const activeLinks = walletData.links.filter(l => l && approvedShops.has(l.shopId));
       const linkByProd = new Map();
       const soldCountByProd = new Map();
       walletData.links.forEach(l => {
-        linkByProd.set(l.productId, l);
         if (l.productId && Number(l.ordersCount) > 0) {
           soldCountByProd.set(l.productId, (soldCountByProd.get(l.productId) || 0) + Number(l.ordersCount));
         }
+      });
+      activeLinks.forEach(l => {
+        linkByProd.set(l.productId, l);
       });
       const prodImgById = new Map();
       const prodTitleById = new Map();
@@ -2114,7 +2117,7 @@ export function registerMarketplaceRoutes(helpers) {
         level: walletData.level,
         wallet: walletData.wallet,
         products,
-        links: walletData.links,
+        links: activeLinks,
         commissions: enrichedCommissions,
         withdrawals: walletData.withdrawals,
         referredShops: referredRows.map(d => ({

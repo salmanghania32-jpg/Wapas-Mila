@@ -2284,8 +2284,16 @@ test("Worker manual payout ledger handles Rs.500 onboarding, prepaid reseller wa
   assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_opt_in, true);
   assert.equal(store.get("shop_commission_wallets/shop-l1").reseller_orders_enabled, true);
 
-  // Toggle OFF works freely and hides products from reseller workspace
+  // Toggle ON initially after approval: reseller can save link and see both product & saved link
   store.set("resellers/reseller-1", { uid: "reseller-1", status: "APPROVED", code: "WM-R-L1", displayName: "Reseller One", clickCount: 0 });
+  const saveLinkOnRes = await handleRequest(new Request("https://worker.test/api/reseller/links", {
+    method: "POST",
+    headers: { authorization: "Bearer reseller-token", "content-type": "application/json" },
+    body: JSON.stringify({ productId: "prod-l1", customPrice: 1200 })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(saveLinkOnRes.status, 201);
+
+  // Toggle OFF works freely and hides both products and saved links from reseller workspace
   const toggleOffRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-l1/reseller-toggle", {
     method: "POST",
     headers: { authorization: "Bearer member-token", "content-type": "application/json" },
@@ -2298,6 +2306,15 @@ test("Worker manual payout ledger handles Rs.500 onboarding, prepaid reseller wa
     headers: { authorization: "Bearer reseller-token" }
   }), env, { adapter, rateLimit: false })).json();
   assert.equal(wsOff.products.some(p => p.shopId === "shop-l1"), false);
+  assert.equal(wsOff.links.some(l => l.shopId === "shop-l1"), false);
+
+  // Saving link while toggle is OFF is blocked
+  const saveLinkOffRes = await handleRequest(new Request("https://worker.test/api/reseller/links", {
+    method: "POST",
+    headers: { authorization: "Bearer reseller-token", "content-type": "application/json" },
+    body: JSON.stringify({ productId: "prod-l1", customPrice: 1250 })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(saveLinkOffRes.status, 403);
 
   const toggleOnRes = await handleRequest(new Request("https://worker.test/api/my/shops/shop-l1/reseller-toggle", {
     method: "POST",
@@ -2311,6 +2328,7 @@ test("Worker manual payout ledger handles Rs.500 onboarding, prepaid reseller wa
     headers: { authorization: "Bearer reseller-token" }
   }), env, { adapter, rateLimit: false })).json();
   assert.equal(wsOn.products.some(p => p.shopId === "shop-l1"), true);
+  assert.equal(wsOn.links.some(l => l.shopId === "shop-l1"), true);
 
   // 3. Reseller COD order reserves Rs. 350 margin -> spendable Rs. 150 -> pauses shop
   const roRes = await handleRequest(new Request("https://worker.test/api/ledger/reseller-orders", {

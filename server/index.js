@@ -7151,8 +7151,9 @@ app.get("/api/reseller/workspace", requireSignedIn, async (req, res) => {
       if (sd.status === "APPROVED" && resellerActiveShopIds.has(d.id)) approvedShops.set(d.id, sd);
     });
 
+    const activeLinks = walletData.links.filter(l => l && approvedShops.has(l.shopId));
     const linkByProd = new Map();
-    walletData.links.forEach(l => linkByProd.set(l.productId, l));
+    activeLinks.forEach(l => linkByProd.set(l.productId, l));
     const prodImgById = new Map();
     const prodTitleById = new Map();
     prodsSnap.docs.forEach(d => {
@@ -7220,7 +7221,7 @@ app.get("/api/reseller/workspace", requireSignedIn, async (req, res) => {
       level: walletData.level,
       wallet: walletData.wallet,
       products,
-      links: walletData.links,
+      links: activeLinks,
       commissions: enrichedCommissions,
       withdrawals: walletData.withdrawals,
       referredShops: referredSnap.docs.map(d => ({ id: d.id, name: d.data().name, city: d.data().city, planTier: d.data().planTier || "FREE", status: d.data().status }))
