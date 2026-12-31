@@ -408,10 +408,20 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
   nav.id = "wmAppBottomBar";
   nav.className = "wm-app-bottom-bar";
   nav.setAttribute("aria-label", "Mobile app navigation");
-  const isLostFoundGroup = [
+  const authParams = (path === "login.html" || path === "signup.html")
+    ? new URLSearchParams(location.search)
+    : null;
+  const authPortalHint = authParams ? String(authParams.get("portal") || "").toLowerCase() : "";
+  const authNextPage = authParams ? String(authParams.get("next") || "").split(/[?#]/)[0].toLowerCase() : "";
+  const isAuthCommerce = Boolean(authParams && (
+    ["shop", "seller", "myshop", "bazaar", "shopping", "shops", "earn", "earning", "partner", "partners", "reseller"].includes(authPortalHint) ||
+    ["shop-manager.html", "shops.html", "partners.html", "earn.html", "bazaar-guide.html"].includes(authNextPage)
+  ));
+  const isAuthLostFound = Boolean(authParams && !isAuthCommerce);
+  const isLostFoundGroup = isAuthLostFound || [
     "lost-found.html", "heroes.html", "community.html", "post.html", "chat.html", "certificate.html"
   ].includes(path);
-  const isBazaarGroup = [
+  const isBazaarGroup = isAuthCommerce || [
     "shops.html", "partners.html", "earn.html", "shop-manager.html", "bazaar-guide.html"
   ].includes(path);
   const isHeroWall = path === "heroes.html";
@@ -747,16 +757,41 @@ document.querySelectorAll("[data-toggle-password]").forEach(button => {
 
       const shortcutLink = document.createElement("a");
       shortcutLink.className = "wm-sa-orders";
-      shortcutLink.href = isLostFoundGroup ? "workspace.html" : "shops.html?open=orders";
-      shortcutLink.textContent = isLostFoundGroup ? "Workspace" : "Mere Order";
+      shortcutLink.href = isLostFoundGroup
+        ? "workspace.html"
+        : (isMyShop || authPortalHint === "shop" || authNextPage === "shop-manager.html")
+          ? "shop-manager.html"
+          : (isPartners || authPortalHint === "earn" || authNextPage === "partners.html")
+            ? "partners.html"
+            : "shops.html?open=orders";
+      shortcutLink.textContent = isLostFoundGroup
+        ? "Workspace"
+        : (isMyShop || authPortalHint === "shop" || authNextPage === "shop-manager.html")
+          ? "My Shop"
+          : (isPartners || authPortalHint === "earn" || authNextPage === "partners.html")
+            ? "Earning"
+            : "Mere Order";
 
       card.append(avatar, info, shortcutLink);
       accountBox.replaceChildren(card);
     } else {
+      const sheetNext = isMyShop
+        ? "shop-manager.html"
+        : isPartners
+          ? "partners.html"
+          : isBazaar
+            ? "shops.html"
+            : isLostFoundGroup
+              ? "workspace.html"
+              : "";
+      const sheetPortal = isMyShop ? "shop" : isPartners ? "earn" : isBazaar ? "bazaar" : "";
+      const sheetQs = sheetNext
+        ? `?next=${encodeURIComponent(sheetNext)}${sheetPortal ? `&portal=${sheetPortal}` : ""}`
+        : "";
       accountBox.innerHTML =
         '<div class="wm-sa-row">' +
-          '<a class="wm-sa-btn wm-sa-primary" href="signup.html">Sign Up Free →</a>' +
-          '<a class="wm-sa-btn wm-sa-outline" href="login.html">Log In</a>' +
+          `<a class="wm-sa-btn wm-sa-primary" href="signup.html${sheetQs}">Sign Up Free →</a>` +
+          `<a class="wm-sa-btn wm-sa-outline" href="login.html${sheetQs}">Log In</a>` +
         "</div>";
     }
   }

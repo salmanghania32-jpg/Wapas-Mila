@@ -21,6 +21,14 @@ import {
 } from "./welcome-photos.js";
 import { initLocationVpnGuard, refreshLocationVerification, triggerOneClickLocation, formatDetectedLocation, getCachedLocation, startLocationPermissionWatcher } from "./location-guard.js";
 import { renderSupportThreadList } from "./support-composer.js";
+import {
+  safeNextTarget,
+  resolveAuthPortal,
+  isCommercePortal,
+  buildAuthPageHref,
+  resolvePostAuthRedirect,
+  getAuthPortalConfig
+} from "./auth-portal-logic.js";
 import "./pwa.js";
 import "./i18n.js";
 
@@ -321,12 +329,18 @@ function buildNav(user) {
       if (!cls && activeMap[page] === href) a.setAttribute("aria-current", "page");
       nav.appendChild(a);
     };
-    link("Home", "index.html");
-    link("About", "about.html");
-    link("Contact", "contact.html");
-    link("Lost & Found", "lost-found.html");
-    link("Bazaar", "shops.html");
-    link("My Shop", "shop-manager.html");
+    if (isAuthPage) {
+      const { portal, nextTarget } = getCurrentAuthPortal();
+      const cfg = getAuthPortalConfig(portal, nextTarget);
+      cfg.navLinks.forEach(item => link(item.label, item.href));
+    } else {
+      link("Home", "index.html");
+      link("About", "about.html");
+      link("Contact", "contact.html");
+      link("Lost & Found", "lost-found.html");
+      link("Bazaar", "shops.html");
+      link("My Shop", "shop-manager.html");
+    }
     if (user) {
       const b = document.createElement("button");
       b.className = "btn btn-outline btn-sm"; b.textContent = "Logout";
@@ -413,18 +427,188 @@ async function isAdminAccount(user, profile) {
   } catch { /* fall through */ }
   return false;
 }
-function safeNextTarget(raw) {
-  if (!raw) return "";
-  try {
-    const u = new URL(raw, location.origin);
-    if (u.origin !== location.origin) return "";
-    const p = u.pathname.replace(/^\/+/, "");
-    if (/^(lost-found|workspace|pending|heroes|post|chat|profile|certificate|community)\.html$/.test(p)) {
-      return p + u.search + u.hash;
-    }
-  } catch { /* ignore */ }
-  return "";
+function getCurrentAuthPortal() {
+  const q = new URLSearchParams(location.search);
+  const nextTarget = safeNextTarget(q.get("next"));
+  return {
+    portal: resolveAuthPortal(nextTarget, q.get("portal")),
+    nextTarget
+  };
 }
+
+function applyAuthPortalChrome(authPage) {
+  const { portal, nextTarget } = getCurrentAuthPortal();
+  const cfg = getAuthPortalConfig(portal, nextTarget);
+  const mode = authPage === "signup" ? cfg.signup : cfg.login;
+  document.body.dataset.authPortal = cfg.portal;
+  document.title = mode.documentTitle;
+
+  const brandLink = document.querySelector("header.nav .brand");
+  if (brandLink) {
+    brandLink.href = cfg.isCommerce ? cfg.backHref : "lost-found.html";
+    const labelSpan = brandLink.querySelector("span:last-child");
+    if (labelSpan) {
+      labelSpan.textContent = cfg.brandSub === "Lost & Found" ? "Wapas Mila" : `Wapas Mila · ${cfg.brandSub}`;
+    }
+  }
+
+  const navLinks = $("#navLinks");
+  if (navLinks) {
+    navLinks.replaceChildren(
+      ...cfg.navLinks.map(item => {
+        const a = document.createElement("a");
+        a.href = item.href;
+        a.textContent = item.label;
+        return a;
+      })
+    );
+  }
+
+  const backLink = $(".auth-back");
+  if (backLink) {
+    backLink.href = cfg.backHref;
+    backLink.textContent = cfg.backLabel;
+  }
+  if ($("#authAsideEyebrow")) $("#authAsideEyebrow").textContent = mode.asideEyebrow;
+  if ($("#authAsideHeading")) $("#authAsideHeading").innerHTML = mode.asideHeadingHtml;
+  if ($("#authAsideDesc")) $("#authAsideDesc").textContent = mode.asideDesc;
+  if ($("#authAsideFoot")) $("#authAsideFoot").textContent = mode.asideFoot;
+
+  const photoBox = $("#authAsidePhoto");
+  const commerceCard = $("#authCommerceCard");
+  if (cfg.isCommerce) {
+    if (photoBox) photoBox.hidden = true;
+    if (commerceCard) {
+      const kicker = document.createElement("span");
+      kicker.className = "auth-cc-kicker";
+      kicker.textContent = cfg.showcaseKicker;
+      const title = document.createElement("h3");
+      title.textContent = cfg.showcaseTitle;
+      const sub = document.createElement("p");
+      sub.textContent = cfg.showcaseSub;
+      const list = document.createElement("ul");
+      list.className = "auth-cc-list";
+      cfg.showcasePoints.forEach(pt => {
+        const li = document.createElement("li");
+        const dot = document.createElement("span");
+        dot.className = "auth-cc-check";
+        dot.setAttribute("aria-hidden", "true");
+        dot.textContent = "✓";
+        const txt = document.createElement("span");
+        txt.textContent = pt;
+        li.append(dot, txt);
+        list.append(li);
+      });
+      commerceCard.replaceChildren(kicker, title, sub, list);
+      commerceCard.hidden = false;
+    }
+  } else {
+    if (photoBox) photoBox.hidden = false;
+    if (commerceCard) commerceCard.hidden = true;
+  }
+
+  const tagsEl = $("#authPortalTags");
+  if (tagsEl) tagsEl.hidden = cfg.isCommerce;
+
+  if (authPage === "signup") {
+    if ($("#signupKicker")) $("#signupKicker").textContent = mode.kicker;
+    if ($("#pageTitle")) $("#pageTitle").textContent = mode.title;
+    if ($("#pageSub")) $("#pageSub").textContent = mode.sub;
+  } else {
+    if ($("#loginKicker")) $("#loginKicker").textContent = mode.kicker;
+    if ($("#loginTitle")) $("#loginTitle").textContent = mode.title;
+    if ($("#loginSub")) $("#loginSub").textContent = mode.sub;
+  }
+
+  const stepsEl = $(authPage === "signup" ? "#signupSteps" : "#loginSteps");
+  if (stepsEl && Array.isArray(mode.steps)) {
+    stepsEl.replaceChildren(
+      ...mode.steps.map((label, idx) => {
+        const li = document.createElement("li");
+        if (idx === 0) li.className = "is-active";
+        const num = document.createElement("span");
+        num.textContent = String(idx + 1);
+        const strong = document.createElement("strong");
+        strong.textContent = label;
+        li.append(num, strong);
+        return li;
+      })
+    );
+  }
+
+  const submitBtn = $("#submitBtn");
+  if (submitBtn && mode.submitText) {
+    const arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "→";
+    submitBtn.replaceChildren(document.createTextNode(mode.submitText + " "), arrow);
+    delete submitBtn.dataset.label;
+  }
+
+  const switchWrap = $("#authSwitchText");
+  if (switchWrap) {
+    const targetAuth = authPage === "signup" ? "login" : "signup";
+    const link = document.createElement("a");
+    link.id = authPage === "signup" ? "signupLoginLink" : "loginSignupLink";
+    link.href = buildAuthPageHref(targetAuth, nextTarget, cfg.portal);
+    link.textContent = mode.switchLabel;
+    switchWrap.replaceChildren(document.createTextNode(mode.switchPrefix + " "), link);
+  }
+
+  const footerMain = document.querySelector(".site-footer .footer-main");
+  if (footerMain) {
+    const about = document.createElement("div");
+    about.className = "footer-about";
+    const fBrand = document.createElement("a");
+    fBrand.className = "brand footer-brand";
+    fBrand.href = cfg.isCommerce ? cfg.backHref : "lost-found.html";
+    const ring = document.createElement("span");
+    ring.className = "wm-logo-ring wm-logo-ring-dark";
+    const img = document.createElement("img");
+    img.src = "/assets/icon-96.png?v=2028";
+    img.referrerPolicy = "no-referrer";
+    img.alt = "";
+    img.width = 38;
+    img.height = 38;
+    ring.append(img);
+    const fName = document.createElement("span");
+    fName.textContent = cfg.footerTitle;
+    fBrand.append(ring, fName);
+    const fDesc = document.createElement("p");
+    fDesc.textContent = cfg.footerDesc;
+    about.append(fBrand, fDesc);
+
+    const makeCol = (heading, links) => {
+      const col = document.createElement("div");
+      col.className = "footer-col";
+      const h4 = document.createElement("h4");
+      h4.textContent = heading;
+      col.append(h4);
+      links.forEach(item => {
+        const a = document.createElement("a");
+        a.href = item.href;
+        a.textContent = item.label;
+        col.append(a);
+      });
+      return col;
+    };
+
+    footerMain.replaceChildren(
+      about,
+      makeCol(cfg.footerCol1Title, cfg.footerCol1Links),
+      makeCol(cfg.footerCol2Title, cfg.footerCol2Links)
+    );
+  }
+
+  const footerBottom = document.querySelector(".site-footer .footer-bottom");
+  if (footerBottom) {
+    const rightSpan = footerBottom.querySelector("span:last-child");
+    if (rightSpan) rightSpan.textContent = cfg.footerTagline;
+  }
+
+  return { portal: cfg.portal, nextTarget, cfg, mode };
+}
+
 async function afterLogin(user, msgEl, options = {}) {
   let { profile, error } = await fetchProfileSafe(user.uid);
   if (error) {
@@ -438,12 +622,12 @@ async function afterLogin(user, msgEl, options = {}) {
       profile = null;
     }
   }
+  const { portal, nextTarget } = getCurrentAuthPortal();
   if (!profile) {
     if (String(user.email || "").toLowerCase() === ADMIN_EMAIL || await isAdminAccount(user, null)) {
       location.replace("index.html");
       return;
     }
-    const loginNext = safeNextTarget(new URLSearchParams(location.search).get("next"));
     const avail = user.email
       ? await A.checkRegistrationAvailability({ email: user.email }).catch(() => null)
       : null;
@@ -451,8 +635,12 @@ async function afterLogin(user, msgEl, options = {}) {
       // Account already exists — retry profile lookup once (triggers server relink for verified emails).
       profile = await A.getProfile(user.uid, { force: true }).catch(() => null);
       if (!profile) {
+        if (isCommercePortal(portal) && nextTarget) {
+          location.replace(nextTarget);
+          return;
+        }
         if (user.emailVerified) {
-          location.replace(loginNext || "workspace.html");
+          location.replace(nextTarget || "workspace.html");
           return;
         }
         location.replace("verify-email.html");
@@ -466,14 +654,21 @@ async function afterLogin(user, msgEl, options = {}) {
           await A.logout().catch(() => {});
           return;
         }
+        if (isCommercePortal(portal) && nextTarget) {
+          location.replace(nextTarget);
+          return;
+        }
         if (user.emailVerified) {
-          location.replace(loginNext || "workspace.html");
+          location.replace(nextTarget || "workspace.html");
           return;
         }
         notice(msgEl, "Could not verify your account right now. Please try logging in again.", "error");
         return;
       }
-      location.replace("signup.html?complete=1");
+      const completeHref = isCommercePortal(portal)
+        ? `signup.html?complete=1&next=${encodeURIComponent(nextTarget || (portal === "shop" ? "shop-manager.html" : portal === "bazaar" ? "shops.html" : "partners.html"))}&portal=${encodeURIComponent(portal)}`
+        : "signup.html?complete=1";
+      location.replace(completeHref);
       return;
     }
   }
@@ -487,30 +682,26 @@ async function afterLogin(user, msgEl, options = {}) {
     await A.logout();
     return;
   }
-  const nextTarget = safeNextTarget(new URLSearchParams(location.search).get("next"));
-  if (profile.status === "PENDING") {
-    location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "pending.html");
-    return;
-  }
   try {
     const who = profile.fullName || user.displayName || "";
     if (who) localStorage.setItem("wm_user_first_name", who);
-    if (options.fromSignup) {
+    if (options.fromSignup && !isCommercePortal(portal)) {
       sessionStorage.setItem("wm_just_joined", "1");
       localStorage.setItem("wm_first_welcome_pending", "1");
     }
   } catch { /* ignore */ }
-  if (profile.status === "APPROVED" && user.emailVerified) {
-    let wantWelcome = Boolean(options.fromSignup);
-    try { wantWelcome = wantWelcome || localStorage.getItem("wm_first_welcome_pending") === "1"; } catch { /* ignore */ }
-    location.replace(nextTarget || (wantWelcome ? "workspace.html?welcome=1" : "workspace.html"));
-    return;
+  let wantWelcome = Boolean(options.fromSignup);
+  try { wantWelcome = wantWelcome || localStorage.getItem("wm_first_welcome_pending") === "1"; } catch { /* ignore */ }
+  const target = resolvePostAuthRedirect({
+    nextTarget,
+    status: profile.status,
+    emailVerified: Boolean(user.emailVerified),
+    fromSignup: Boolean(options.fromSignup),
+    wantWelcome
+  });
+  if (target) {
+    location.replace(target);
   }
-  if (nextTarget === "community.html" || nextTarget.startsWith("community.html?")) {
-    location.replace(nextTarget);
-    return;
-  }
-  location.replace("verify-email.html");
 }
 let authBusy = false;
 const SOFT_GOOGLE_AUTH_CODES = new Set([
@@ -1734,7 +1925,8 @@ async function initHome() {
 // SIGNUP (also used for "complete your profile" after Google login)
 // =====================================================================
 async function initSignup() {
-  initDailyAuthPhoto();
+  const portalCtx = applyAuthPortalChrome("signup");
+  if (!portalCtx.cfg.isCommerce) initDailyAuthPhoto();
   setTimeout(() => initLocationVpnGuard({ requireLocation: false }).catch(() => {}), 900);
   const form = $("#signupForm"), msg = $("#msg"), submit = $("#submitBtn");
   const completing = new URLSearchParams(location.search).get("complete") === "1";
@@ -1759,7 +1951,7 @@ async function initSignup() {
 
   if (completing) {
     user = await authReady;
-    if (!user) { location.replace("login.html"); return; }
+    if (!user) { location.replace(buildAuthPageHref("login", portalCtx.nextTarget, portalCtx.portal)); return; }
     const { profile: existingProfile, error } = await fetchProfileSafe(user.uid);
     if (error) {
       notice(msg, A.friendlyError(error), "error");
@@ -1770,7 +1962,9 @@ async function initSignup() {
     const firstStepLabel = document.querySelector(".auth-flow-steps li:first-child strong");
     if (firstStepLabel) firstStepLabel.textContent = "Complete Profile";
     $("#pageTitle").textContent = "Complete your profile";
-    $("#pageSub").textContent = "Signed in with Google. Add your profile picture, mobile number, country, province & city to enter your Pending Approval page.";
+    $("#pageSub").textContent = portalCtx.cfg.isCommerce
+      ? "Signed in with Google. Add your profile picture, mobile number, country, province & city to continue."
+      : "Signed in with Google. Add your profile picture, mobile number, country, province & city to enter your Pending Approval page.";
     emailEl.value = user.email || "";
     emailEl.readOnly = true;
     $("#fullName").value = user.displayName || "";
@@ -2452,7 +2646,13 @@ async function initSignup() {
         sessionStorage.setItem("wm_just_joined", "1");
         localStorage.setItem("wm_first_welcome_pending", "1");
       } catch { /* ignore */ }
-      const signupNext = safeNextTarget(new URLSearchParams(location.search).get("next"));
+      const signupNext = portalCtx.nextTarget;
+      if (portalCtx.cfg.isCommerce && signupNext) {
+        notice(msg, "Account created! Opening your portal...", "success");
+        submit.textContent = "Opening Portal...";
+        location.replace(signupNext);
+        return;
+      }
       if (createdProfile?.status === "APPROVED") {
         if (signedUser?.emailVerified) {
           notice(msg, "Account created & approved! Preparing your welcome workspace...", "success");
@@ -2485,13 +2685,14 @@ async function initSignup() {
 // LOGIN
 // =====================================================================
 async function initLogin() {
-  initDailyAuthPhoto();
+  const portalCtx = applyAuthPortalChrome("login");
+  if (!portalCtx.cfg.isCommerce) initDailyAuthPhoto();
   setTimeout(() => initLocationVpnGuard({ requireLocation: false }).catch(() => {}), 900);
   const form = $("#loginForm"), msg = $("#msg"), btn = $("#submitBtn");
   const q = new URLSearchParams(location.search);
   if (q.get("blocked")) notice(msg, A.STATUS_MESSAGES.BLOCKED, "error");
   if (q.get("logout")) notice(msg, "You have been logged out.", "info");
-  if (q.get("verified") === "1") notice(msg, "Email verified! Log in below to open your Workspace.", "success");
+  if (q.get("verified") === "1") notice(msg, portalCtx.cfg.isCommerce ? "Email verified! Log in below to continue." : "Email verified! Log in below to open your Workspace.", "success");
 
   form.addEventListener("submit", async e => {
     e.preventDefault(); msg.hidden = true;
@@ -2528,17 +2729,17 @@ async function initLogin() {
         return;
       }
     }
-    if (p.status === "PENDING") {
-      const nextTarget = safeNextTarget(q.get("next"));
-      location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "pending.html");
-    } else if (p.status === "BLOCKED") {
+    const target = resolvePostAuthRedirect({
+      nextTarget: portalCtx.nextTarget,
+      status: p.status,
+      emailVerified: Boolean(signedIn.emailVerified),
+      fromSignup: false,
+      wantWelcome: false
+    });
+    if (p.status === "BLOCKED") {
       location.replace("pending.html");
-    } else if (p.status === "APPROVED" && signedIn.emailVerified) {
-      const nextTarget = safeNextTarget(q.get("next"));
-      location.replace(nextTarget || "workspace.html");
-    } else {
-      const nextTarget = safeNextTarget(q.get("next"));
-      location.replace(nextTarget === "community.html" || nextTarget.startsWith("community.html?") ? nextTarget : "verify-email.html");
+    } else if (target) {
+      location.replace(target);
     }
   });
 

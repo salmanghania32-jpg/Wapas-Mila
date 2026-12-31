@@ -1,4 +1,4 @@
-const CACHE = "wapas-mila-v153";
+const CACHE = "wapas-mila-v155";
 const CORE = [
   "/",
   "/index.html",
@@ -14,6 +14,7 @@ const CORE = [
   "/community-board.js",
   "/login.html",
   "/signup.html",
+  "/auth-portal-logic.js",
   "/profile.html",
   "/pending.html",
   "/verify-email.html",

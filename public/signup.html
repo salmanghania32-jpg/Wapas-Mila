@@ -21,7 +21,7 @@
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js?v=3">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=117">
+<link rel="stylesheet" href="style.css?v=122">
 <script src="welcome-init.js?v=4"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -71,13 +71,14 @@
 <main class="page-wrap auth-layout signup-layout">
   <aside class="auth-aside">
     <a href="index.html" class="auth-back">← Back to home</a>
-    <div class="auth-aside-content"><span class="eyebrow">Join the community</span><h1>Make a little<br><em>good happen.</em></h1><p>Create your account to report lost items, share found belongings and help someone find their way home.</p></div>
-    <div class="auth-aside-photo"><img class="photo" id="authWelcomeImg" referrerpolicy="no-referrer" width="960" height="640" alt="Wapas Mila daily community welcome scene" fetchpriority="high" decoding="async"><script src="welcome-apply.js?v=1"></script><div class="auth-photo-label"><strong id="authPhotoTitle">Every return matters.</strong><span id="authPhotoSubtitle">People helping people.</span></div></div>
-    <div class="auth-aside-foot">Fast signup → Pending approval → Automatic shift to User Workspace.</div>
+    <div class="auth-aside-content"><span class="eyebrow" id="authAsideEyebrow">Join the community</span><h1 id="authAsideHeading">Make a little<br><em>good happen.</em></h1><p id="authAsideDesc">Create your account to report lost items, share found belongings and help someone find their way home.</p></div>
+    <div id="authCommerceCard" class="auth-commerce-card" hidden aria-live="polite"></div>
+    <div class="auth-aside-photo" id="authAsidePhoto"><img class="photo" id="authWelcomeImg" referrerpolicy="no-referrer" width="960" height="640" alt="Wapas Mila daily community welcome scene" fetchpriority="high" decoding="async"><script src="welcome-apply.js?v=1"></script><div class="auth-photo-label"><strong id="authPhotoTitle">Every return matters.</strong><span id="authPhotoSubtitle">People helping people.</span></div></div>
+    <div class="auth-aside-foot" id="authAsideFoot">Fast signup → Pending approval → Automatic shift to User Workspace.</div>
   </aside>
   <section class="card auth-card signup-card">
-    <div class="auth-card-heading"><span class="auth-kicker">GET STARTED</span><h2 id="pageTitle">Create your account</h2><p class="sub" id="pageSub">Join Wapas Mila in under a minute. After signup, you will go straight to your Pending page until approved by Admin. <span class="ur">اکاؤنٹ بنائیں</span></p></div>
-    <ol class="auth-flow-steps" aria-label="Registration workflow">
+    <div class="auth-card-heading"><span class="auth-kicker" id="signupKicker">GET STARTED</span><h2 id="pageTitle">Create your account</h2><p class="sub" id="pageSub">Join Wapas Mila Lost &amp; Found in under a minute. After signup, you will go straight to your Pending page until approved by Admin. <span class="ur">اکاؤنٹ بنائیں</span></p></div>
+    <ol class="auth-flow-steps" id="signupSteps" aria-label="Registration workflow">
       <li class="is-active"><span>1</span><strong>Create Profile</strong></li>
       <li><span>2</span><strong>Pending Page</strong></li>
       <li><span>3</span><strong>User Workspace</strong></li>
@@ -162,7 +163,7 @@
       <div class="hint signup-city-hint" id="signupCityHint">All Pakistan is open — pick from suggestions or type your own City &amp; District.</div>
       <button class="btn btn-block auth-submit" id="submitBtn" type="submit">Create account <span aria-hidden="true">→</span></button>
     </form>
-    <div class="links-row auth-bottom"><span>Already have an account? <a href="login.html">Log in</a></span></div>
+    <div class="links-row auth-bottom"><span id="authSwitchText">Already have an account? <a id="signupLoginLink" href="login.html">Log in</a></span></div>
     <p class="auth-legal">Your information is handled under the Wapas Mila account and privacy rules.</p>
   </section>
 </main>
@@ -175,7 +176,7 @@
   </div>
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Jo kho jaye safar mein, usey raah dikhayein — har amanat ghar laute, har chehra muskuraye.</span></div>
 </footer>
-<script src="site.js?v=16" defer></script>
-<script type="module" src="app.js?v=34"></script>
+<script src="site.js?v=26" defer></script>
+<script type="module" src="app.js?v=36"></script>
 </body>
 </html>
