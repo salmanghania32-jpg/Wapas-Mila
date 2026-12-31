@@ -3,7 +3,7 @@
 // All changes go through the server; Firestore rules only allow admin READS here.
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
 import { createAdminExtras } from "./admin-extras.js?v=14";
-import { createAdminOverview } from "./admin-overview.js?v=1";
+import { createAdminOverview } from "./admin-overview.js?v=2";
 import { createAdminPayoutQueue } from "./admin-payout-queue.js?v=1";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,

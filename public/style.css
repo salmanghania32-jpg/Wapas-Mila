@@ -26953,6 +26953,31 @@ header.admin-topbar.wmad-topbar {
   }
 }
 
+.wmad-deal-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid #FCA5A5;
+  background: #FEF2F2;
+  color: #B91C1C;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.wmad-deal-del-btn:hover:not(:disabled) {
+  background: #DC2626;
+  color: #FFFFFF;
+  border-color: #DC2626;
+}
+.wmad-deal-del-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+
 
 
 

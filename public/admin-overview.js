@@ -293,6 +293,26 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
     }
   }
 
+  async function executeDealDelete(dealId, title, btn) {
+    const ok = await confirmAction?.({
+      title: "Aaj Ki Deal Delete Karo",
+      text: `"${title || "Deal"}" ko permanently delete karna hai?`,
+      okText: "Delete",
+      danger: true
+    });
+    if (!ok) return;
+    if (btn) btn.disabled = true;
+    try {
+      await api(`/deals/${encodeURIComponent(dealId)}/delete`, "POST", {});
+      toast(`Deal delete ho gayi: ${title || ""}`);
+      await load();
+      onAfterAction?.();
+    } catch (e) {
+      toast(e?.message || "Deal delete nahi ho saki.", true);
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function renderKpis(kpis) {
     const grid = document.getElementById("wmadKpiGrid");
     if (!grid) return;
@@ -431,6 +451,10 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
       const rejectBtn = h("button", { type: "button", class: "wmad-btn-reject" }, "✕ Reject");
       approveBtn.addEventListener("click", () => executeQueueAction(item, "approve", approveBtn));
       rejectBtn.addEventListener("click", () => executeQueueAction(item, "reject", rejectBtn));
+      const deleteBtn = item.kind === "deals"
+        ? h("button", { type: "button", class: "wmad-deal-del-btn", title: "Delete deal" }, "Delete")
+        : null;
+      if (deleteBtn) deleteBtn.addEventListener("click", () => executeDealDelete(item.id, item.title, deleteBtn));
 
       listEl.append(h("div", { class: "wmad-q-row" },
         h("div", { class: "wmad-q-main" },
@@ -442,7 +466,7 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
         ),
         priceCol,
         h("span", { class: `wmad-prio is-${item.priority.toLowerCase()}` }, item.priority),
-        h("div", { class: "wmad-q-actions" }, approveBtn, rejectBtn)
+        h("div", { class: "wmad-q-actions" }, approveBtn, rejectBtn, deleteBtn)
       ));
     });
   }
@@ -534,7 +558,7 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
     const countEl = document.getElementById("wmadApprovedDealsCount");
     if (!host) return;
     host.replaceChildren();
-    const liveDeals = (deals || []).filter(d => isApprovedStatus(d?.status)).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)).slice(0, 4);
+    const liveDeals = (deals || []).filter(d => isApprovedStatus(d?.status)).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)).slice(0, 6);
     if (countEl) countEl.textContent = `${liveDeals.length} active deals`;
     if (!liveDeals.length) {
       host.append(h("p", { class: "wmad-list-empty" }, "Abhi koi approved deal live nahi hai."));
@@ -543,20 +567,25 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
     liveDeals.forEach(d => {
       const orig = Math.max(0, Math.round(Number(d.originalPrice || 0)));
       const price = Math.max(0, Math.round(Number(d.dealPrice || d.price || 0)));
+      const delBtn = d.id
+        ? h("button", { type: "button", class: "wmad-deal-del-btn", title: "Delete deal" }, "Delete")
+        : null;
+      if (delBtn) delBtn.addEventListener("click", () => executeDealDelete(d.id, d.title || d.productTitle || "Deal", delBtn));
       host.append(h("article", { class: "wmad-deal-card" },
         h("div", { class: "wmad-deal-top" },
           d.imageUrl
             ? h("img", { src: d.imageUrl, alt: d.title || "Deal", referrerpolicy: "no-referrer" })
             : h("span", { class: "wmad-deal-ico" }, "🔥"),
           h("div", { class: "wmad-deal-copy" },
-            h("strong", {}, d.title || "Deal"),
+            h("strong", {}, d.title || d.productTitle || "Deal"),
             h("small", {}, d.shopName || "Wapas Mila Bazaar")
           )
         ),
         h("div", { class: "wmad-deal-foot" },
           orig > price ? h("s", {}, formatRs(orig)) : null,
           h("strong", {}, formatRs(price)),
-          h("span", { class: "wmad-deal-ok" }, "✓ Approved")
+          h("span", { class: "wmad-deal-ok" }, "✓ Approved"),
+          delBtn
         )
       ));
     });
