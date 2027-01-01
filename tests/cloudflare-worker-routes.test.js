@@ -1155,10 +1155,12 @@ test("admin auto-approve settings control user registration and post publishing 
     maintenanceMode: false,
     autoApproveUsers: false,
     autoApprovePosts: false,
+    autoApproveShops: false,
     countries: { Pakistan: true },
     announcement: ""
   };
   const createdPosts = new Map();
+  const createdShops = new Map();
   const baseGetDoc = adapter.getDocument.bind(adapter);
   adapter.verifyIdToken = async token => {
     if (token === "Bearer admin-token" || token === "admin-token") return owner;
@@ -1174,6 +1176,7 @@ test("admin auto-approve settings control user registration and post publishing 
     if (path === "phones/923001234567" || path === "phones/923009876543") return null;
     if (path === "cities/lahore") return document(path, { name: "Lahore", province: "Punjab", country: "Pakistan", enabled: true });
     if (createdPosts.has(path)) return document(path, createdPosts.get(path));
+    if (createdShops.has(path)) return document(path, createdShops.get(path));
     return baseGetDoc(path);
   };
   adapter.setDocument = async (path, fields, options) => {
@@ -1183,6 +1186,9 @@ test("admin auto-approve settings control user registration and post publishing 
     }
     if (path.startsWith("lost_found_posts/")) {
       createdPosts.set(path, fields);
+    }
+    if (path.startsWith("shops/")) {
+      createdShops.set(path, fields);
     }
   };
   adapter.addDocument = async (col, fields) => {
@@ -1217,6 +1223,7 @@ test("admin auto-approve settings control user registration and post publishing 
         maintenanceMode: false,
         autoApproveUsers: true,
         autoApprovePosts: true,
+        autoApproveShops: true,
         countries: { Pakistan: true },
         announcement: ""
       })
@@ -1227,6 +1234,7 @@ test("admin auto-approve settings control user registration and post publishing 
   assert.equal(enableRes.status, 200);
   assert.equal(settingsState.autoApproveUsers, true);
   assert.equal(settingsState.autoApprovePosts, true);
+  assert.equal(settingsState.autoApproveShops, true);
 
   // Admin can read current live settings via GET /api/admin/settings, while non-admins get 403
   const memberGetSettingsRes = await handleRequest(
@@ -1250,6 +1258,27 @@ test("admin auto-approve settings control user registration and post publishing 
   assert.equal(adminSettingsBody.ok, true);
   assert.equal(adminSettingsBody.settings?.autoApproveUsers, true);
   assert.equal(adminSettingsBody.settings?.autoApprovePosts, true);
+  assert.equal(adminSettingsBody.settings?.autoApproveShops, true);
+
+  // Shop creation auto-approves immediately as live when autoApproveShops is ON
+  const autoShopRes = await handleRequest(
+    new Request("https://worker.test/api/shops", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Auto Live Store",
+        category: "Electronics",
+        city: "Lahore",
+        whatsapp: "03001234567"
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(autoShopRes.status, 201);
+  const autoShopBody = await autoShopRes.json();
+  assert.equal(autoShopBody.shop?.status, "APPROVED");
+  assert.equal(createdShops.get(`shops/${autoShopBody.shop?.id}`)?.autoApproved, true);
 
   // User signup auto-approves immediately when autoApproveUsers is ON
   const autoUserRes = await handleRequest(
@@ -1337,7 +1366,8 @@ test("admin auto-approve settings control user registration and post publishing 
         registrationOpen: true,
         maintenanceMode: false,
         autoApproveUsers: false,
-        autoApprovePosts: false
+        autoApprovePosts: false,
+        autoApproveShops: false
       })
     }),
     env,
@@ -1346,6 +1376,25 @@ test("admin auto-approve settings control user registration and post publishing 
   assert.equal(disableRes.status, 200);
   assert.equal(settingsState.autoApproveUsers, false);
   assert.equal(settingsState.autoApprovePosts, false);
+  assert.equal(settingsState.autoApproveShops, false);
+
+  const manualShopRes = await handleRequest(
+    new Request("https://worker.test/api/shops", {
+      method: "POST",
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Manual Review Store",
+        category: "Electronics",
+        city: "Lahore",
+        whatsapp: "03001234567"
+      })
+    }),
+    env,
+    { adapter, rateLimit: false }
+  );
+  assert.equal(manualShopRes.status, 201);
+  const manualShopBody = await manualShopRes.json();
+  assert.equal(manualShopBody.shop?.status, "PENDING_ADMIN");
 
   const manualUserRes = await handleRequest(
     new Request("https://worker.test/api/account/register", {

@@ -1,6 +1,6 @@
 // Admin additions: account review requests (with inline approve/reject/info actions),
 // returned-item records, e-mail delivery tracking, and member warning history.
-export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDecision, confirmAction, askReason, onReturnedChange }) {
+export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvatarEl, onUserDecision, confirmAction, askReason, onReturnedChange, onMarketplaceChange }) {
   const $ = selector => document.querySelector(selector);
   const when = ms => (ms ? new Date(ms).toLocaleString() : "-");
   const cell = (...kids) => h("td", {}, ...kids);
@@ -21,6 +21,107 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       btn.textContent = prevText;
     };
   };
+
+  const mediaSrc = url => {
+    const raw = String(url || "").trim();
+    if (!raw) return "";
+    if (raw.startsWith("/") && apiBase) return `${apiBase}${raw}`;
+    return raw;
+  };
+
+  const initialsOf = (name, fallback = "WM") => {
+    const src = String(name || fallback).trim();
+    const parts = src.split(/\s+/).filter(Boolean);
+    return (parts.length >= 2 ? parts[0][0] + parts[1][0] : src.slice(0, 2)).toUpperCase();
+  };
+
+  function openImagePreview(url, title = "Image Preview", subtitle = "") {
+    if (!url) return;
+    const closeDlg = dlg => {
+      dlg?.close();
+      dlg?.remove();
+    };
+    const dlg = h("dialog", { class: "chat-review-dialog wmad-lightbox-dlg" },
+      h("div", { class: "wmad-lightbox-head" },
+        h("div", {},
+          h("h3", {}, title),
+          subtitle ? h("p", { class: "hint" }, subtitle) : null
+        ),
+        h("button", {
+          class: "btn btn-outline btn-sm",
+          type: "button",
+          onclick: e => closeDlg(e.currentTarget.closest("dialog"))
+        }, "Close")
+      ),
+      h("div", { class: "wmad-lightbox-body" },
+        h("img", { src: url, alt: title, referrerpolicy: "no-referrer" })
+      )
+    );
+    dlg.addEventListener("click", ev => {
+      if (ev.target === dlg) closeDlg(dlg);
+    });
+    dlg.addEventListener("cancel", () => dlg.remove());
+    document.body.appendChild(dlg);
+    dlg.showModal();
+  }
+
+  function makeLogoThumb(url, name, subtitle = "", extraClass = "") {
+    const cls = `wmad-entity-logo${extraClass ? ` ${extraClass}` : ""}`;
+    const src = mediaSrc(url);
+    const makeMonogram = () => h("span", { class: `${cls} is-monogram`, "aria-hidden": "true" }, initialsOf(name, "SH"));
+    if (!src) return makeMonogram();
+    const wrap = h("div", { class: `${cls} is-img`, title: "Click to enlarge" });
+    const img = h("img", { src, alt: `${name || "Shop"} logo`, loading: "lazy", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => wrap.replaceWith(makeMonogram()));
+    wrap.addEventListener("click", () => openImagePreview(src, `${name || "Shop"} Logo`, subtitle));
+    wrap.append(img);
+    return wrap;
+  }
+
+  function makeAvatarNode({ uid = "", path = "", name = "", email = "", photoURL = "", subtitle = "", sizeClass = "" } = {}) {
+    const cls = `wmad-entity-avatar${sizeClass ? ` ${sizeClass}` : ""}`;
+    const el = h("span", { class: cls, title: name ? `${name} photo` : "Profile photo" }, initialsOf(name || email, "WM"));
+    if (renderAvatarEl) {
+      renderAvatarEl(el, { uid, path, name, email, photoURL: mediaSrc(photoURL) });
+    } else if (photoURL) {
+      const src = mediaSrc(photoURL);
+      const img = h("img", { src, alt: `${name || "User"} photo`, referrerpolicy: "no-referrer" });
+      img.addEventListener("error", () => el.replaceChildren(document.createTextNode(initialsOf(name || email, "WM"))));
+      el.replaceChildren(img);
+    }
+    el.addEventListener("click", () => {
+      const img = el.querySelector("img");
+      if (img && img.src) {
+        openImagePreview(img.src, `${name || "Profile"} Photo`, subtitle || email || "");
+      }
+    });
+    return el;
+  }
+
+  function detailItem(label, value) {
+    if (value === null || value === undefined || String(value).trim() === "") return null;
+    return h("div", { class: "wmad-detail-cell" },
+      h("span", { class: "wmad-detail-label" }, label),
+      h("strong", { class: "wmad-detail-val" }, String(value))
+    );
+  }
+
+  function renderShopPaymentChips(shop) {
+    const chips = [];
+    const accounts = Array.isArray(shop?.paymentAccounts) ? shop.paymentAccounts : [];
+    for (const acc of accounts) {
+      const label = acc.provider === "BANK" ? (acc.bankName || "Bank") : (acc.label || acc.provider || "Account");
+      const meta = [acc.number, acc.title].filter(Boolean).join(" · ");
+      if (meta) chips.push(h("span", { class: "wmad-pay-chip" }, h("b", {}, label), ` ${meta}`));
+    }
+    if (!chips.length) {
+      if (shop?.easypaisaNumber) chips.push(h("span", { class: "wmad-pay-chip" }, h("b", {}, "Easypaisa"), ` ${shop.easypaisaNumber}${shop.easypaisaTitle ? ` · ${shop.easypaisaTitle}` : ""}`));
+      if (shop?.jazzcashNumber) chips.push(h("span", { class: "wmad-pay-chip" }, h("b", {}, "JazzCash"), ` ${shop.jazzcashNumber}${shop.jazzcashTitle ? ` · ${shop.jazzcashTitle}` : ""}`));
+      if (shop?.bankAccountNumber) chips.push(h("span", { class: "wmad-pay-chip" }, h("b", {}, shop.bankName || "Bank"), ` ${shop.bankAccountNumber}${shop.bankAccountTitle ? ` · ${shop.bankAccountTitle}` : ""}`));
+    }
+    if (!chips.length) return null;
+    return h("div", { class: "wmad-pay-chips" }, h("span", { class: "wmad-detail-label" }, "Payment Accounts:"), ...chips);
+  }
 
   // ----- review requests -----
   let reviewRequestsCache = [];
@@ -1061,24 +1162,25 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     }
 
     list.replaceChildren(...filtered.map(item => {
-      const imgEl = h("img", { class: "wm-pay-admin-thumb", alt: `Payment screenshot ${item.tid}`, hidden: true });
-      const fallbackEl = h("span", { class: "hint" }, "Loading screenshot...");
-      const viewBtn = h("button", { class: "btn btn-outline btn-sm", type: "button" }, "Open Full Image");
-      viewBtn.addEventListener("click", async () => {
+      const imgEl = h("img", {
+        class: "wm-pay-admin-thumb wmad-click-zoom",
+        alt: `Payment screenshot ${item.tid}`,
+        title: "Click to view full screenshot",
+        hidden: true
+      });
+      const fallbackEl = h("span", { class: "hint wmad-proof-status" }, "Loading screenshot...");
+      const openFull = async () => {
         if (!paymentThumbUrls.has(item.id)) await loadPaymentScreenshotBlob(item.id, imgEl, fallbackEl);
         const url = paymentThumbUrls.get(item.id);
         if (url) {
-          const dlg = h("dialog", { class: "chat-review-dialog wm-pay-preview-dlg" },
-            h("h3", { style: "margin-top:0" }, `${item.planName} · TID ${item.tid}`),
-            h("img", { src: url, alt: `Receipt ${item.tid}`, style: "max-width:100%;max-height:72vh;border-radius:12px;display:block;margin:10px auto" }),
-            h("div", { style: "display:flex;justify-content:flex-end;margin-top:12px" },
-              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => { e.target.closest("dialog")?.close(); e.target.closest("dialog")?.remove(); } }, "Close")
-            )
-          );
-          document.body.appendChild(dlg);
-          dlg.showModal();
+          openImagePreview(url, `${item.planName || "Payment"} · Rs. ${item.amount}`, `TID: ${item.tid || "—"} · ${item.userName || "Member"}`);
+        } else {
+          toast("Screenshot abhi unavailable hai.", true);
         }
-      });
+      };
+      imgEl.addEventListener("click", openFull);
+      const viewBtn = h("button", { class: "btn btn-outline btn-sm", type: "button" }, "Zoom Receipt");
+      viewBtn.addEventListener("click", openFull);
       loadPaymentScreenshotBlob(item.id, imgEl, fallbackEl);
 
       const noteInput = h("input", {
@@ -1102,6 +1204,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           updatePaymentsSummary(paymentsCache);
           renderPayments();
           toast(action === "approve" ? "Payment approved & activated." : "Payment rejected.");
+          onMarketplaceChange?.();
         } catch (err) {
           toast(err.message, true);
           restore();
@@ -1113,34 +1216,45 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       const statusBadgeClass = item.status === "APPROVED" ? "badge-approved" : item.status === "REJECTED" ? "badge-rejected" : "badge-pending";
       const verdictLabel = item.aiChecked
         ? `AI Check: ${item.verificationVerdict} (${Math.round((item.verificationConfidence || 0) * 100)}%)`
-        : "Basic Check Passed (Add GEMINI_API_KEY for AI scan)";
+        : "Basic Check Passed";
 
-      const detailsList = [
-        `Plan: ${item.planName} (Expected Rs. ${item.expectedAmount})`,
-        `TID: ${item.tid}`,
-        item.city ? `City: ${item.city}` : "",
-        item.shopName ? `Shop: ${item.shopName}` : "",
-        item.postId ? `Post ID: ${item.postId}` : "",
-        item.notes ? `Details: ${item.notes}` : "",
-        item.detectedRecipient ? `Detected Recipient: ${item.detectedRecipient}` : "",
-        item.detectedAmount ? `Detected Amount: Rs. ${item.detectedAmount}` : ""
-      ].filter(Boolean);
-
-      return h("article", { class: "admin-contact-card wm-pay-admin-card" },
-        h("div", { class: "admin-contact-top" },
-          h("div", {},
-            h("strong", {}, `${item.userName || "Member"} · Rs. ${item.amount}`),
-            h("div", { class: "hint" }, `${item.userEmail || item.uid} · ${when(item.createdAt)}`)
+      return h("article", { class: "admin-contact-card wm-pay-admin-card wmad-entity-card" },
+        h("div", { class: "admin-contact-top wmad-entity-head" },
+          h("div", { class: "wmad-entity-identity" },
+            makeAvatarNode({
+              uid: item.uid || "",
+              name: item.userName || "Member",
+              email: item.userEmail || "",
+              subtitle: `TID: ${item.tid || "—"}`
+            }),
+            h("div", { class: "wmad-entity-title" },
+              h("strong", {}, `${item.userName || "Member"} · Rs. ${Number(item.amount || 0).toLocaleString()}`),
+              h("div", { class: "hint" }, `${item.userEmail || item.uid || ""} · ${when(item.createdAt)}`)
+            )
           ),
           h("div", { class: "admin-contact-badges" },
             h("span", { class: "badge badge-approved" }, verdictLabel),
             h("span", { class: `badge ${statusBadgeClass}` }, item.status)
           )
         ),
-        h("div", { class: "wm-pay-admin-body" },
-          h("div", { class: "wm-pay-admin-shot" }, imgEl, fallbackEl, viewBtn),
+        h("div", { class: "wm-pay-admin-body wmad-proof-layout" },
+          h("div", { class: "wm-pay-admin-shot wmad-proof-thumb-box" },
+            h("span", { class: "wmad-media-label" }, "Payment Screenshot"),
+            h("div", { class: "wmad-proof-frame" }, imgEl, fallbackEl),
+            viewBtn
+          ),
           h("div", { class: "wm-pay-admin-meta" },
-            ...detailsList.map(line => h("p", { class: "wm-pay-admin-line" }, line)),
+            h("div", { class: "wmad-detail-grid" },
+              detailItem("Plan", item.planName || "—"),
+              detailItem("Expected / Paid", `Rs. ${Number(item.expectedAmount || 0).toLocaleString()} / Rs. ${Number(item.amount || 0).toLocaleString()}`),
+              detailItem("TID", item.tid || "—"),
+              detailItem("City", item.city || ""),
+              detailItem("Shop", item.shopName || ""),
+              detailItem("Post ID", item.postId || ""),
+              detailItem("Detected Recipient", item.detectedRecipient || ""),
+              detailItem("Detected Amount", item.detectedAmount ? `Rs. ${item.detectedAmount}` : "")
+            ),
+            item.notes ? h("p", { class: "wmad-entity-desc" }, `Note: ${item.notes}`) : null,
             Array.isArray(item.verificationReasons) && item.verificationReasons.length
               ? h("p", { class: "hint" }, `Check note: ${item.verificationReasons.join(" · ")}`)
               : null,
@@ -1191,6 +1305,34 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     return `${Math.max(1, mins)}m left`;
   }
 
+  async function loadDealProofBlob(dealId, imgEl, fallbackEl) {
+    if (dealProofUrls.has(dealId)) {
+      imgEl.src = dealProofUrls.get(dealId);
+      imgEl.hidden = false;
+      if (fallbackEl) fallbackEl.hidden = true;
+      return dealProofUrls.get(dealId);
+    }
+    try {
+      const token = await getToken();
+      const res = await fetch(`${apiBase}/api/admin/deals/${encodeURIComponent(dealId)}/proof`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error("Missing");
+      const url = URL.createObjectURL(await res.blob());
+      dealProofUrls.set(dealId, url);
+      imgEl.src = url;
+      imgEl.hidden = false;
+      if (fallbackEl) fallbackEl.hidden = true;
+      return url;
+    } catch {
+      if (fallbackEl) {
+        fallbackEl.textContent = "Proof unavailable";
+        fallbackEl.hidden = false;
+      }
+      return null;
+    }
+  }
+
   async function openDealProofDialog(deal) {
     try {
       let url = dealProofUrls.get(deal.id);
@@ -1200,19 +1342,10 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) throw new Error("Payment proof could not be loaded.");
-        const blob = await res.blob();
-        url = URL.createObjectURL(blob);
+        url = URL.createObjectURL(await res.blob());
         dealProofUrls.set(deal.id, url);
       }
-      const dlg = h("dialog", { class: "chat-review-dialog wm-pay-preview-dlg" },
-        h("h3", { style: "margin-top:0" }, `${deal.productTitle || "Deal"} · TID ${deal.paymentRef || ""}`),
-        h("img", { src: url, alt: `Deal proof ${deal.paymentRef || ""}`, style: "max-width:100%;max-height:72vh;border-radius:12px;display:block;margin:10px auto" }),
-        h("div", { style: "display:flex;justify-content:flex-end;margin-top:12px" },
-          h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => { const d = e.target.closest("dialog"); d?.close(); d?.remove(); } }, "Close")
-        )
-      );
-      document.body.appendChild(dlg);
-      dlg.showModal();
+      openImagePreview(url, `${deal.productTitle || "Deal"} · Payment Receipt`, `TID: ${deal.paymentRef || "—"} · ${deal.shopName || ""}`);
     } catch (e) {
       toast(e.message || "Could not open proof.", true);
     }
@@ -1263,6 +1396,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           await api(`/deals/${encodeURIComponent(deal.id)}/${action}`, "POST", { note: noteInput.value.trim() });
           toast(`${label}: ${deal.productTitle}`);
           await loadDeals();
+          onMarketplaceChange?.();
         } catch (e) {
           toast(e.message, true);
           restore();
@@ -1277,36 +1411,94 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       const flags = Array.isArray(deal.fraudFlags) ? [...deal.fraudFlags] : [];
       if (!deal.imageUrl) flags.push("NO_PHOTO");
       if ((Number(deal.discountPct) || 0) < 10) flags.push("LOW_DISCOUNT");
-      return h("article", { class: "card admin-contact-card wm-pay-admin-card" },
-        h("div", { class: "admin-contact-top" },
-          h("div", {},
-            h("strong", {}, `${deal.productTitle} — Rs. ${Number(deal.dealPrice || 0).toLocaleString()} (was Rs. ${Number(deal.originalPrice || 0).toLocaleString()}, ${deal.discountPct}% off)`),
-            h("p", { class: "hint" }, `${deal.shopName} · ${deal.shopCity || "—"} · ${deal.planId === "DEAL_7D" ? "Haftay Ki Deal (7 Din · Rs. 500)" : "Aaj Ki Deal (1 Din · Rs. 200)"}`)
+
+      const prodSrc = mediaSrc(deal.imageUrl);
+      const prodBox = h("div", { class: "wmad-proof-thumb-box" },
+        h("span", { class: "wmad-media-label" }, "Product Photo"),
+        h("div", { class: "wmad-proof-frame" },
+          prodSrc
+            ? (() => {
+                const pImg = h("img", { src: prodSrc, alt: deal.productTitle || "Deal product", class: "wm-pay-admin-thumb wmad-click-zoom", referrerpolicy: "no-referrer", title: "Click to enlarge" });
+                pImg.addEventListener("click", () => openImagePreview(prodSrc, deal.productTitle || "Deal Product", deal.shopName || ""));
+                pImg.addEventListener("error", () => pImg.replaceWith(h("span", { class: "hint wmad-proof-status" }, "Photo unavailable")));
+                return pImg;
+              })()
+            : h("span", { class: "hint wmad-proof-status" }, "No product photo")
+        ),
+        prodSrc ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => openImagePreview(prodSrc, deal.productTitle || "Deal Product", deal.shopName || "") }, "Zoom Photo") : null
+      );
+
+      let proofBox;
+      if (deal.hasProof) {
+        const proofImg = h("img", {
+          class: "wm-pay-admin-thumb wmad-click-zoom",
+          alt: `Payment proof ${deal.paymentRef || ""}`,
+          title: "Click to view full receipt",
+          hidden: true
+        });
+        const proofFallback = h("span", { class: "hint wmad-proof-status" }, "Loading receipt...");
+        proofImg.addEventListener("click", () => openDealProofDialog(deal));
+        loadDealProofBlob(deal.id, proofImg, proofFallback);
+        proofBox = h("div", { class: "wmad-proof-thumb-box is-receipt" },
+          h("span", { class: "wmad-media-label" }, "Payment Screenshot"),
+          h("div", { class: "wmad-proof-frame" }, proofImg, proofFallback),
+          h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => openDealProofDialog(deal) }, "Zoom Receipt")
+        );
+      } else {
+        proofBox = h("div", { class: "wmad-proof-thumb-box is-missing" },
+          h("span", { class: "wmad-media-label" }, "Payment Screenshot"),
+          h("div", { class: "wmad-proof-frame" }, h("span", { class: "hint wmad-proof-status" }, "No proof uploaded"))
+        );
+      }
+
+      return h("article", { class: "card admin-contact-card wm-pay-admin-card wmad-entity-card" },
+        h("div", { class: "admin-contact-top wmad-entity-head" },
+          h("div", { class: "wmad-entity-identity" },
+            makeLogoThumb(deal.shopLogoUrl || deal.imageUrl, deal.shopName || deal.productTitle, deal.shopCity || ""),
+            h("div", { class: "wmad-entity-title" },
+              h("strong", {}, `${deal.productTitle} — Rs. ${Number(deal.dealPrice || 0).toLocaleString()}`),
+              h("p", { class: "hint" }, `${deal.shopName} · ${deal.shopCity || "—"} · ${deal.planId === "DEAL_7D" ? "Haftay Ki Deal (7 Din · Rs. 500)" : "Aaj Ki Deal (1 Din · Rs. 200)"}`)
+            )
           ),
           h("div", { class: "admin-contact-badges" },
             ...flags.map(flag => h("span", { class: "badge badge-rejected" }, flag.replace(/_/g, " "))),
             h("span", { class: `badge ${cls}` }, statusLabel)
           )
         ),
-        h("p", { class: "hint" }, `Owner: ${deal.ownerName || "Seller"} (${deal.ownerEmail || ""}) · Method: ${deal.paymentMethod || "EASYPAISA"} · TID: ${deal.paymentRef || "—"} · ${when(deal.createdAt)}`),
-        deal.headline ? h("p", { style: "margin:4px 0;font-size:.9rem" }, `Headline: ${deal.headline}`) : null,
-        noteInput,
-        h("div", { class: "admin-contact-actions", style: "margin-top:10px;display:flex;flex-wrap:wrap;gap:8px" },
-          deal.hasProof ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => openDealProofDialog(deal) }, "View Proof") : null,
-          deal.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", e.currentTarget, "Deal is now LIVE") }, "Approve (Go Live)") : null,
-          deal.status === "PENDING_ADMIN" ? h("button", { class: "btn btn-warn btn-sm", type: "button", onclick: e => act("reject", e.currentTarget, "Deal rejected") }, "Reject") : null,
-          deal.active ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("end", e.currentTarget, "Deal ended") }, "End Early") : null,
-          h("button", {
-            class: "btn btn-danger btn-sm",
-            type: "button",
-            onclick: async e => {
-              const btn = e.currentTarget;
-              const ok = confirmAction
-                ? await confirmAction({ title: "Delete Deal", text: `Delete deal "${deal.productTitle}" permanently?`, okText: "Delete", danger: true })
-                : false;
-              if (ok) act("delete", btn, "Deleted");
-            }
-          }, "Delete")
+        h("div", { class: "wmad-deal-media-grid" },
+          prodBox,
+          proofBox,
+          h("div", { class: "wm-pay-admin-meta" },
+            h("div", { class: "wmad-detail-grid" },
+              detailItem("Original Price", `Rs. ${Number(deal.originalPrice || 0).toLocaleString()}`),
+              detailItem("Deal Price", `Rs. ${Number(deal.dealPrice || 0).toLocaleString()}`),
+              detailItem("Discount", `${Number(deal.discountPct || 0)}% OFF`),
+              detailItem("Plan", deal.planId === "DEAL_7D" ? "7 Days · Rs. 500" : "1 Day · Rs. 200"),
+              detailItem("Payment Method", deal.paymentMethod || "EASYPAISA"),
+              detailItem("TID", deal.paymentRef || "—"),
+              detailItem("Owner", `${deal.ownerName || "Seller"}${deal.ownerEmail ? ` (${deal.ownerEmail})` : ""}`),
+              detailItem("Submitted", when(deal.createdAt))
+            ),
+            deal.headline ? h("p", { class: "wmad-entity-desc" }, `Headline: ${deal.headline}`) : null,
+            noteInput,
+            h("div", { class: "admin-contact-actions", style: "margin-top:10px;display:flex;flex-wrap:wrap;gap:8px" },
+              deal.hasProof ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => openDealProofDialog(deal) }, "View Proof") : null,
+              deal.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", e.currentTarget, "Deal is now LIVE") }, "Approve (Go Live)") : null,
+              deal.status === "PENDING_ADMIN" ? h("button", { class: "btn btn-warn btn-sm", type: "button", onclick: e => act("reject", e.currentTarget, "Deal rejected") }, "Reject") : null,
+              deal.active ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("end", e.currentTarget, "Deal ended") }, "End Early") : null,
+              h("button", {
+                class: "btn btn-danger btn-sm",
+                type: "button",
+                onclick: async e => {
+                  const btn = e.currentTarget;
+                  const ok = confirmAction
+                    ? await confirmAction({ title: "Delete Deal", text: `Delete deal "${deal.productTitle}" permanently?`, okText: "Delete", danger: true })
+                    : false;
+                  if (ok) act("delete", btn, "Deleted");
+                }
+              }, "Delete")
+            )
+          )
         )
       );
     }));
@@ -1384,46 +1576,88 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     }
     list.replaceChildren(...filtered.map(shop => {
       const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note / reason", value: shop.adminNote || "" });
-      const act = async (action, label) => {
+      const act = async (action, label, btn = null) => {
+        const restore = setBusy(btn, "Saving...");
         try {
           await api(`/shops/${encodeURIComponent(shop.id)}/${action}`, "POST", { note: noteInput.value.trim() });
           toast(`${label}: ${shop.name}`);
           await loadShops();
-        } catch (e) { toast(e.message, true); }
+          onMarketplaceChange?.();
+        } catch (e) { toast(e.message, true); restore(); }
       };
       const cls = shop.status === "APPROVED" ? "badge-approved" : shop.status === "REJECTED" ? "badge-rejected" : "badge-pending";
-      return h("article", { class: "card admin-contact-card" },
-        h("div", { class: "admin-contact-top" },
-          h("div", {},
-            h("strong", {}, shop.name),
-            h("p", { class: "hint" }, `${shop.category} · ${shop.city}${shop.area ? `, ${shop.area}` : ""} · WhatsApp: ${shop.whatsapp} · ${shop.productCount || 0} products`)
+      const coverSrc = mediaSrc(shop.coverUrl);
+      const coverNode = coverSrc
+        ? (() => {
+            const box = h("div", { class: "wmad-entity-cover", title: "Click to view full cover banner" });
+            const cImg = h("img", { src: coverSrc, alt: `${shop.name} cover`, loading: "lazy", referrerpolicy: "no-referrer" });
+            cImg.addEventListener("error", () => box.remove());
+            box.addEventListener("click", () => openImagePreview(coverSrc, `${shop.name} Cover Banner`, `${shop.city || ""}${shop.area ? `, ${shop.area}` : ""}`));
+            box.append(cImg);
+            return box;
+          })()
+        : null;
+      const ratingLabel = Number(shop.ratingCount) > 0 ? `${shop.ratingAvg} ★ (${shop.ratingCount})` : "No reviews yet";
+      return h("article", { class: "card admin-contact-card wmad-entity-card" },
+        coverNode,
+        h("div", { class: "admin-contact-top wmad-entity-head" },
+          h("div", { class: "wmad-entity-identity" },
+            makeLogoThumb(shop.logoUrl, shop.name, `${shop.category || "Shop"} · ${shop.city || ""}`),
+            h("div", { class: "wmad-entity-title" },
+              h("strong", {}, shop.name),
+              h("div", { class: "wmad-owner-chip" },
+                makeAvatarNode({
+                  uid: shop.ownerUid || "",
+                  path: shop.ownerPhotoPath || "",
+                  name: shop.ownerName || "Owner",
+                  email: shop.ownerEmail || "",
+                  photoURL: shop.ownerPhotoURL || "",
+                  subtitle: `Owner of ${shop.name}`,
+                  sizeClass: "is-sm"
+                }),
+                h("span", {}, `${shop.ownerName || "Member"}${shop.ownerEmail ? ` · ${shop.ownerEmail}` : ""}`)
+              )
+            )
           ),
           h("div", { class: "admin-contact-badges" },
+            shop.isHandoverPoint ? h("span", { class: "badge badge-approved" }, "HANDOVER POINT") : null,
             shop.planTier === "PRO" ? h("span", { class: "badge badge-approved" }, "PRO") : h("span", { class: "badge" }, "FREE"),
             shop.featured ? h("span", { class: "badge badge-approved" }, "FEATURED") : null,
             h("span", { class: `badge ${cls}` }, shop.status)
           )
         ),
-        h("p", { class: "hint" }, `Owner: ${shop.ownerName || "Member"} (${shop.ownerEmail || ""})${shop.referralCodeUsed ? ` · Ref: ${shop.referralCodeUsed}` : ""}${shop.isHandoverPoint ? " · Safe Handover Point" : ""}`),
-        shop.description ? h("p", { style: "margin:6px 0;font-size:.9rem" }, shop.description) : null,
+        h("div", { class: "wmad-detail-grid" },
+          detailItem("Category", shop.category === "Other" && shop.customCategory ? shop.customCategory : (shop.category || "—")),
+          detailItem("City / Area", `${shop.city || "—"}${shop.area ? `, ${shop.area}` : ""}`),
+          detailItem("WhatsApp", shop.whatsapp || "—"),
+          detailItem("Timing", shop.timing || "—"),
+          detailItem("Products", String(shop.productCount || 0)),
+          detailItem("Rating", ratingLabel),
+          detailItem("Delivery", `Rs. ${Number(shop.deliveryFee || 0).toLocaleString()} (Free >= Rs. ${Number(shop.freeDeliveryMin || 0).toLocaleString()})`),
+          detailItem("Referral Code", shop.referralCodeUsed || ""),
+          detailItem("Joined", when(shop.createdAt))
+        ),
+        renderShopPaymentChips(shop),
+        shop.description ? h("p", { class: "wmad-entity-desc" }, shop.description) : null,
         noteInput,
         h("div", { class: "admin-contact-actions", style: "margin-top:10px;display:flex;flex-wrap:wrap;gap:8px" },
-          shop.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve", "Approved") }, "Approve") : null,
-          shop.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Rejected") }, "Reject") : null,
+          shop.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", "Approved", e.currentTarget) }, "Approve") : null,
+          shop.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("reject", "Rejected", e.currentTarget) }, "Reject") : null,
           shop.planTier !== "PRO"
-            ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("pro", "Upgraded to PRO") }, "Mark Pro")
-            : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("free", "Set to FREE") }, "Set Free"),
+            ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("pro", "Upgraded to PRO", e.currentTarget) }, "Mark Pro")
+            : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("free", "Set to FREE", e.currentTarget) }, "Set Free"),
           !shop.featured
-            ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("feature", "Featured") }, "Feature")
-            : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("unfeature", "Unfeatured") }, "Unfeature"),
+            ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("feature", "Featured", e.currentTarget) }, "Feature")
+            : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("unfeature", "Unfeatured", e.currentTarget) }, "Unfeature"),
           h("button", {
             class: "btn btn-danger btn-sm",
             type: "button",
-            onclick: async () => {
+            onclick: async e => {
+              const btn = e.currentTarget;
               const ok = confirmAction
                 ? await confirmAction({ title: "Delete Shop", text: `Delete "${shop.name}" and all its products permanently?`, okText: "Delete", danger: true })
                 : false;
-              if (ok) act("delete", "Deleted");
+              if (ok) act("delete", "Deleted", btn);
             }
           }, "Delete")
         )
@@ -1437,7 +1671,8 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
       $("#adminShopsStatusFilter")?.addEventListener("change", renderAdminShops);
       $("#adminShopsSearchInput")?.addEventListener("input", renderAdminShops);
       $("#shopsReloadBtn")?.addEventListener("click", async () => {
-        try { await loadShops(); toast("Shops refreshed."); } catch (e) { toast(e.message, true); }
+        const restore = setBusy($("#shopsReloadBtn"), "Refreshing...");
+        try { await loadShops(); toast("Shops refreshed."); } catch (e) { toast(e.message, true); } finally { restore(); }
       });
     }
     const data = await api("/shops");
@@ -1451,7 +1686,8 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     if (!partnersWired) {
       partnersWired = true;
       $("#partnersReloadBtn")?.addEventListener("click", async () => {
-        try { await loadPartners(); toast("Resellers & Partners refreshed."); } catch (e) { toast(e.message, true); }
+        const restore = setBusy($("#partnersReloadBtn"), "Refreshing...");
+        try { await loadPartners(); toast("Resellers & Partners refreshed."); } catch (e) { toast(e.message, true); } finally { restore(); }
       });
     }
     const data = await api("/partners");
@@ -1495,28 +1731,46 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           placeholder: "TX Ref / TID (or rejection reason)",
           value: w.txRef || w.adminNote || ""
         });
-        const act = async (action, label) => {
+        const act = async (action, label, btn = null) => {
+          const restore = setBusy(btn, "Saving...");
           try {
             const val = txInput.value.trim();
             await api(`/withdrawals/${encodeURIComponent(w.id)}/${action}`, "POST", { txRef: val, note: val });
             toast(label);
             await loadPartners();
-          } catch (e) { toast(e.message, true); }
+            onMarketplaceChange?.();
+          } catch (e) { toast(e.message, true); restore(); }
         };
         const cls = w.status === "PAID" ? "badge-approved" : w.status === "REJECTED" ? "badge-rejected" : "badge-pending";
-        return h("article", { class: "card admin-contact-card" },
-          h("div", { class: "admin-contact-top" },
-            h("div", {},
-              h("strong", {}, `Rs. ${Number(w.amount || 0).toLocaleString()} — ${w.resellerName || "Reseller"} (${w.resellerCode || ""})`),
-              h("p", { class: "hint" }, `${w.payoutMethod || "EASYPAISA"} · ${w.payoutTitle || ""} · ${w.payoutNumber || "—"} · ${when(w.createdAt)}`)
+        return h("article", { class: "card admin-contact-card wmad-entity-card" },
+          h("div", { class: "admin-contact-top wmad-entity-head" },
+            h("div", { class: "wmad-entity-identity" },
+              makeAvatarNode({
+                uid: w.resellerUid || "",
+                path: w.photoPath || "",
+                name: w.resellerName || "Reseller",
+                photoURL: w.photoURL || "",
+                subtitle: `Withdrawal Rs. ${Number(w.amount || 0).toLocaleString()}`
+              }),
+              h("div", { class: "wmad-entity-title" },
+                h("strong", {}, `Rs. ${Number(w.amount || 0).toLocaleString()} — ${w.resellerName || "Reseller"}`),
+                h("p", { class: "hint" }, `Code: ${w.resellerCode || "—"} · ${when(w.createdAt)}`)
+              )
             ),
             h("span", { class: `badge ${cls}` }, w.status)
+          ),
+          h("div", { class: "wmad-detail-grid" },
+            detailItem("Method", w.payoutMethod || "EASYPAISA"),
+            detailItem("Account Title", w.payoutTitle || "—"),
+            detailItem("Account Number", w.payoutNumber || "—"),
+            detailItem("Requested", when(w.createdAt)),
+            detailItem("Paid At", w.paidAt ? when(w.paidAt) : "")
           ),
           w.status === "PENDING_ADMIN" ? h("div", { style: "margin-top:8px" },
             txInput,
             h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
-              h("button", { class: "btn btn-sm", type: "button", onclick: () => act("mark-paid", "Withdrawal marked PAID!") }, "Mark Paid (Sent)"),
-              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Withdrawal rejected & balance refunded.") }, "Reject & Refund")
+              h("button", { class: "btn btn-sm", type: "button", onclick: e => act("mark-paid", "Withdrawal marked PAID!", e.currentTarget) }, "Mark Paid (Sent)"),
+              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("reject", "Withdrawal rejected & balance refunded.", e.currentTarget) }, "Reject & Refund")
             )
           ) : (w.txRef || w.adminNote ? h("p", { class: "hint", style: "margin-top:6px" }, `Ref/Note: ${w.txRef || w.adminNote}`) : null)
         );
@@ -1532,27 +1786,33 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
           placeholder: "Optional admin note / rejection reason",
           value: s.adminNote || ""
         });
-        const act = async (action, label) => {
+        const act = async (action, label, btn = null) => {
+          const restore = setBusy(btn, "Saving...");
           try {
             await api(`/commission-settlements/${encodeURIComponent(s.id)}/${action}`, "POST", { note: noteInput.value.trim() });
             toast(label);
             await loadPartners();
-          } catch (e) { toast(e.message, true); }
+            onMarketplaceChange?.();
+          } catch (e) { toast(e.message, true); restore(); }
         };
         const cls = s.status === "APPROVED" ? "badge-approved" : s.status === "REJECTED" ? "badge-rejected" : "badge-pending";
-        return h("article", { class: "card admin-contact-card" },
-          h("div", { class: "admin-contact-top" },
-            h("div", {},
-              h("strong", {}, `Rs. ${Number(s.amount || 0).toLocaleString()} — ${s.shopName || s.shopId}`),
-              h("p", { class: "hint" }, `${s.paymentMethod || "SADAPAY"} · TID: ${s.tid || "—"} · ${when(s.createdAt)}${s.note ? ` · ${s.note}` : ""}`)
+        return h("article", { class: "card admin-contact-card wmad-entity-card" },
+          h("div", { class: "admin-contact-top wmad-entity-head" },
+            h("div", { class: "wmad-entity-identity" },
+              makeLogoThumb(s.shopLogoUrl || "", s.shopName || s.shopId, `TID: ${s.tid || "—"}`),
+              h("div", { class: "wmad-entity-title" },
+                h("strong", {}, `Rs. ${Number(s.amount || 0).toLocaleString()} — ${s.shopName || s.shopId}`),
+                h("p", { class: "hint" }, `${s.paymentMethod || "SADAPAY"} · TID: ${s.tid || "—"} · ${when(s.createdAt)}`)
+              )
             ),
             h("span", { class: `badge ${cls}` }, s.status)
           ),
+          s.note ? h("p", { class: "wmad-entity-desc" }, s.note) : null,
           s.status === "PENDING_ADMIN" ? h("div", { style: "margin-top:8px" },
             noteInput,
             h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
-              h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve", "Commission payment verified!") }, "Approve (Received)"),
-              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Commission TID rejected.") }, "Reject TID")
+              h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", "Commission payment verified!", e.currentTarget) }, "Approve (Received)"),
+              h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("reject", "Commission TID rejected.", e.currentTarget) }, "Reject TID")
             )
           ) : (s.adminNote ? h("p", { class: "hint", style: "margin-top:6px" }, `Note: ${s.adminNote}`) : null)
         );
@@ -1563,11 +1823,14 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     if (dList) {
       dList.replaceChildren(...(shopCommissionDues.length ? shopCommissionDues.map(row => {
         const cls = row.remainingDue > 0 ? "badge-pending" : "badge-approved";
-        return h("article", { class: "card admin-contact-card" },
-          h("div", { class: "admin-contact-top" },
-            h("div", {},
-              h("strong", {}, row.shopName || row.shopId),
-              h("p", { class: "hint" }, `Kul Commission: Rs. ${row.totalCommissionDue.toLocaleString()} (${row.billableOrderCount} delivered) · Verified Paid: Rs. ${row.settledAmount.toLocaleString()} · Pending Check: Rs. ${row.pendingVerificationAmount.toLocaleString()}`)
+        return h("article", { class: "card admin-contact-card wmad-entity-card" },
+          h("div", { class: "admin-contact-top wmad-entity-head" },
+            h("div", { class: "wmad-entity-identity" },
+              makeLogoThumb(row.shopLogoUrl || "", row.shopName || row.shopId, `${row.billableOrderCount} delivered orders`),
+              h("div", { class: "wmad-entity-title" },
+                h("strong", {}, row.shopName || row.shopId),
+                h("p", { class: "hint" }, `${row.billableOrderCount} delivered orders · Paid: Rs. ${row.settledAmount.toLocaleString()} · Pending: Rs. ${row.pendingVerificationAmount.toLocaleString()}`)
+              )
             ),
             h("span", { class: `badge ${cls}` }, row.remainingDue > 0 ? `Due: Rs. ${row.remainingDue.toLocaleString()}` : "Cleared")
           )
@@ -1581,37 +1844,66 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
         const uid = r.uid || r.id;
         const st = r.status === "ACTIVE" ? "APPROVED" : (r.status || "PENDING_ADMIN");
         const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note / reason", value: r.adminNote || "" });
-        const act = async (action, label) => {
+        const act = async (action, label, btn = null) => {
+          const restore = setBusy(btn, "Saving...");
           try {
             await api(`/resellers/${encodeURIComponent(uid)}/${action}`, "POST", { note: noteInput.value.trim() });
             toast(`${label}: ${r.displayName || r.name || r.code}`);
             await loadPartners();
-          } catch (e) { toast(e.message, true); }
+            onMarketplaceChange?.();
+          } catch (e) { toast(e.message, true); restore(); }
         };
         const cls = st === "APPROVED" ? "badge-approved" : (st === "REJECTED" || st === "SUSPENDED") ? "badge-rejected" : "badge-pending";
-        return h("article", { class: "card admin-contact-card" },
-          h("div", { class: "admin-contact-top" },
-            h("div", {},
-              h("strong", {}, `${r.displayName || r.name || "Member"} · ${r.code || "—"}`),
-              h("p", { class: "hint" }, `${r.city || ""}${r.area ? `, ${r.area}` : ""} · Phone: ${r.phone || "—"} · ${r.email || ""}`),
-              h("p", { class: "hint" }, `Payout: ${r.payoutMethod || "EASYPAISA"} · ${r.payoutTitle || ""} · ${r.payoutNumber || "—"} · Channel: ${r.promotionChannel || "—"}`)
+        const rName = r.displayName || r.name || "Member";
+        return h("article", { class: "card admin-contact-card wmad-entity-card" },
+          h("div", { class: "admin-contact-top wmad-entity-head" },
+            h("div", { class: "wmad-entity-identity" },
+              makeAvatarNode({
+                uid,
+                path: r.photoPath || "",
+                name: rName,
+                email: r.email || "",
+                photoURL: r.photoURL || "",
+                subtitle: `Reseller · ${r.code || ""}`
+              }),
+              h("div", { class: "wmad-entity-title" },
+                h("strong", {}, `${rName}${r.code ? ` · ${r.code}` : ""}`),
+                r.linkedShopName
+                  ? h("div", { class: "wmad-owner-chip" },
+                      makeLogoThumb(r.shopLogoUrl || "", r.linkedShopName, "Linked shop", "is-xs"),
+                      h("span", {}, `Shop: ${r.linkedShopName}`)
+                    )
+                  : h("div", { class: "hint" }, r.email || "Reseller account")
+              )
             ),
             h("span", { class: `badge ${cls}` }, st)
           ),
-          r.note ? h("p", { style: "margin:6px 0;font-size:.9rem" }, r.note) : null,
+          h("div", { class: "wmad-detail-grid" },
+            detailItem("Code", r.code || "—"),
+            detailItem("City / Area", `${r.city || "—"}${r.area ? `, ${r.area}` : ""}`),
+            detailItem("Phone", r.phone || "—"),
+            detailItem("Email", r.email || "—"),
+            detailItem("Payout Method", r.payoutMethod || "EASYPAISA"),
+            detailItem("Payout Title", r.payoutTitle || "—"),
+            detailItem("Payout Number", r.payoutNumber || "—"),
+            detailItem("Channel", r.promotionChannel || "—"),
+            detailItem("Joined", when(r.createdAt))
+          ),
+          r.note ? h("p", { class: "wmad-entity-desc" }, r.note) : null,
           noteInput,
           h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
-            st !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve", "Reseller approved") }, "Approve Workspace") : null,
-            st !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject", "Reseller rejected") }, "Reject") : null,
-            st === "APPROVED" ? h("button", { class: "btn btn-warn btn-sm", type: "button", onclick: () => act("suspend", "Reseller suspended") }, "Suspend") : null,
+            st !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", "Reseller approved", e.currentTarget) }, "Approve Workspace") : null,
+            st !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("reject", "Reseller rejected", e.currentTarget) }, "Reject") : null,
+            st === "APPROVED" ? h("button", { class: "btn btn-warn btn-sm", type: "button", onclick: e => act("suspend", "Reseller suspended", e.currentTarget) }, "Suspend") : null,
             h("button", {
               class: "btn btn-danger btn-sm",
               type: "button",
-              onclick: async () => {
+              onclick: async e => {
+                const btn = e.currentTarget;
                 const ok = confirmAction
                   ? await confirmAction({ title: "Delete Reseller", text: `Delete reseller "${r.displayName || r.code}" permanently?`, okText: "Delete", danger: true })
                   : false;
-                if (ok) act("delete", "Deleted");
+                if (ok) act("delete", "Deleted", btn);
               }
             }, "Delete")
           )
@@ -1623,29 +1915,87 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     if (pList) {
       pList.replaceChildren(...(partners.length ? partners.map(p => {
         const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note", value: p.adminNote || "" });
-        const act = async action => {
+        const act = async (action, btn = null) => {
+          const restore = setBusy(btn, "Saving...");
           try {
             await api(`/partners/${encodeURIComponent(p.id)}/${action}`, "POST", { note: noteInput.value.trim() });
             toast(`Partner ${action}d.`);
             await loadPartners();
-          } catch (e) { toast(e.message, true); }
+            onMarketplaceChange?.();
+          } catch (e) { toast(e.message, true); restore(); }
         };
         const cls = p.status === "APPROVED" ? "badge-approved" : p.status === "REJECTED" ? "badge-rejected" : "badge-pending";
-        return h("article", { class: "card admin-contact-card" },
-          h("div", { class: "admin-contact-top" },
-            h("div", {},
-              h("strong", {}, `${p.shopName || p.name} (${p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover"})`),
-              h("p", { class: "hint" }, `${p.partnerCode ? `Code: ${p.partnerCode} · ` : ""}${p.name} · ${p.area ? `${p.area}, ` : ""}${p.city} · WhatsApp: ${p.whatsapp}${p.operatingHours ? ` · ${p.operatingHours}` : ""}`)
+        const pCoverSrc = mediaSrc(p.shopCoverUrl);
+        const coverStrip = pCoverSrc
+          ? (() => {
+              const box = h("div", { class: "wmad-entity-cover", title: "Click to view shop cover" });
+              const cImg = h("img", { src: pCoverSrc, alt: `${p.shopName || p.name} cover`, loading: "lazy", referrerpolicy: "no-referrer" });
+              cImg.addEventListener("error", () => box.remove());
+              box.addEventListener("click", () => openImagePreview(pCoverSrc, `${p.shopName || p.name} Cover`, p.city || ""));
+              box.append(cImg);
+              return box;
+            })()
+          : null;
+        const primaryMedia = p.shopLogoUrl
+          ? makeLogoThumb(p.shopLogoUrl, p.shopName || p.name, p.city || "")
+          : makeAvatarNode({
+              uid: p.uid || "",
+              path: p.photoPath || "",
+              name: p.name || p.shopName || "Partner",
+              email: p.email || "",
+              photoURL: p.photoURL || "",
+              subtitle: p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover Partner"
+            });
+        return h("article", { class: "card admin-contact-card wmad-entity-card" },
+          coverStrip,
+          h("div", { class: "admin-contact-top wmad-entity-head" },
+            h("div", { class: "wmad-entity-identity" },
+              primaryMedia,
+              h("div", { class: "wmad-entity-title" },
+                h("strong", {}, `${p.shopName || p.name} (${p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover"})`),
+                h("div", { class: "wmad-owner-chip" },
+                  makeAvatarNode({
+                    uid: p.uid || "",
+                    path: p.photoPath || "",
+                    name: p.name || "Partner",
+                    email: p.email || "",
+                    photoURL: p.photoURL || "",
+                    subtitle: p.shopName || "Partner",
+                    sizeClass: "is-sm"
+                  }),
+                  h("span", {}, `${p.name || "Partner"}${p.email ? ` · ${p.email}` : ""}`)
+                )
+              )
             ),
             h("span", { class: `badge ${cls}` }, p.status)
           ),
-          p.address ? h("p", { class: "hint" }, `Address: ${p.address}`) : null,
-          p.message ? h("p", { style: "margin:6px 0;font-size:.9rem" }, p.message) : null,
+          h("div", { class: "wmad-detail-grid" },
+            detailItem("Partner Code", p.partnerCode || "—"),
+            detailItem("Role", p.role === "CITY_PARTNER" ? "City Partner" : "Safe Handover"),
+            detailItem("City / Area", `${p.city || "—"}${p.area ? `, ${p.area}` : ""}`),
+            detailItem("WhatsApp", p.whatsapp || "—"),
+            detailItem("Email", p.email || "—"),
+            detailItem("Hours", p.operatingHours || ""),
+            detailItem("Address", p.address || ""),
+            detailItem("Linked Shop", p.linkedShopName || ""),
+            detailItem("Joined", when(p.createdAt))
+          ),
+          p.message ? h("p", { class: "wmad-entity-desc" }, p.message) : null,
           noteInput,
           h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
-            p.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: () => act("approve") }, "Approve Workspace") : null,
-            p.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => act("reject") }, "Reject") : null,
-            h("button", { class: "btn btn-danger btn-sm", type: "button", onclick: () => act("delete") }, "Delete")
+            p.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", e.currentTarget) }, "Approve Workspace") : null,
+            p.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("reject", e.currentTarget) }, "Reject") : null,
+            h("button", {
+              class: "btn btn-danger btn-sm",
+              type: "button",
+              onclick: async e => {
+                const btn = e.currentTarget;
+                const ok = confirmAction
+                  ? await confirmAction({ title: "Delete Partner", text: `Delete partner "${p.shopName || p.name}" permanently?`, okText: "Delete", danger: true })
+                  : false;
+                if (ok) act("delete", btn);
+              }
+            }, "Delete")
           )
         );
       }) : [h("p", { class: "empty" }, "No partner applications yet.")]));
@@ -1654,19 +2004,31 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, onUserDeci
     const cList = $("#adminCommissionsList");
     if (cList) {
       cList.replaceChildren(...(commissions.length ? commissions.map(c => {
-        const markPaid = async () => {
+        const markPaid = async e => {
+          const restore = setBusy(e.currentTarget, "Saving...");
           try {
             await api(`/commissions/${encodeURIComponent(c.id)}/mark-paid`, "POST", {});
             toast("Commission marked as PAID.");
             await loadPartners();
-          } catch (e) { toast(e.message, true); }
+            onMarketplaceChange?.();
+          } catch (err) { toast(err.message, true); restore(); }
         };
         const cls = c.status === "PAID" || c.status === "APPROVED" ? "badge-approved" : c.status === "CANCELLED" ? "badge-rejected" : "badge-pending";
-        return h("article", { class: "card admin-contact-card" },
-          h("div", { class: "admin-contact-top" },
-            h("div", {},
-              h("strong", {}, `Rs. ${Number(c.amount || 0).toLocaleString()} — ${c.description || c.kind}`),
-              h("p", { class: "hint" }, `Code: ${c.resellerCode || "—"} · Reseller: ${c.resellerName || c.resellerUid} · Payout: ${c.payoutNumber || "—"} · ${when(c.createdAt)}`)
+        return h("article", { class: "card admin-contact-card wmad-entity-card" },
+          h("div", { class: "admin-contact-top wmad-entity-head" },
+            h("div", { class: "wmad-entity-identity" },
+              makeAvatarNode({
+                uid: c.resellerUid || "",
+                path: c.photoPath || "",
+                name: c.resellerName || "Reseller",
+                photoURL: c.photoURL || "",
+                subtitle: `Commission Rs. ${Number(c.amount || 0).toLocaleString()}`,
+                sizeClass: "is-sm"
+              }),
+              h("div", { class: "wmad-entity-title" },
+                h("strong", {}, `Rs. ${Number(c.amount || 0).toLocaleString()} — ${c.description || c.kind}`),
+                h("p", { class: "hint" }, `Code: ${c.resellerCode || "—"} · ${c.resellerName || c.resellerUid} · Payout: ${c.payoutNumber || "—"} · ${when(c.createdAt)}`)
+              )
             ),
             h("span", { class: `badge ${cls}` }, c.status)
           ),

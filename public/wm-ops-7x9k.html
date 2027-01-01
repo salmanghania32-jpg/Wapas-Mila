@@ -17,13 +17,13 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-<link rel="modulepreload" href="/admin.js?v=33">
-<link rel="modulepreload" href="/admin-overview.js?v=2">
+<link rel="modulepreload" href="/admin.js?v=36">
+<link rel="modulepreload" href="/admin-overview.js?v=4">
 <link rel="modulepreload" href="/admin-dashboard-logic.js">
 <link rel="modulepreload" href="/firebase-config.js">
-<link rel="modulepreload" href="/admin-extras.js?v=14">
+<link rel="modulepreload" href="/admin-extras.js?v=16">
 <link rel="modulepreload" href="/admin-payout-queue.js?v=1">
-<link rel="stylesheet" href="/style.css?v=114">
+<link rel="stylesheet" href="/style.css?v=117">
 <title>Private Operations Gate — Wapas Mila</title>
 </head>
 <body class="admin wmad-modern">
@@ -170,12 +170,12 @@
       <span class="admin-tab-label">Orders &amp; Shops</span>
       <span class="admin-tab-count" id="ordersNavBadge" hidden>0</span>
     </button>
-    <button class="tab" data-tab="payments" type="button">
+    <button class="tab" data-tab="payments" data-scroll-target="adminDealsHead" type="button">
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
       <span class="admin-tab-label">Aaj Ki Deals</span>
       <span class="admin-tab-count" id="dealsNavBadge" hidden>0</span>
     </button>
-    <button class="tab" type="button" data-jump-tab="overview" onclick="setTimeout(()=>document.getElementById('wmadQueueCard')?.scrollIntoView({behavior:'smooth'}),80)">
+    <button class="tab" type="button" data-jump-tab="overview" data-scroll-target="wmadQueueCard">
       <svg class="admin-nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
       <span class="admin-tab-label">Approval Queue</span>
       <span class="admin-tab-count" id="queueNavBadge" hidden>0</span>
@@ -338,6 +338,41 @@
 
     <!-- 1. Overview (Shopify-style Emerald & Gold Dashboard) -->
     <section id="tab-overview" class="wmad-overview" hidden>
+      <!-- Quick Auto-Approve Bar (Account + Shop Live) -->
+      <div class="wmad-card wmad-auto-bar" id="wmadAutoApproveBar">
+        <div class="wmad-auto-bar-head">
+          <div>
+            <strong>Auto-Approve (Account &amp; Shop Live)</strong>
+            <small>ON karne par naye accounts aur nayi shops foran approve ho kar Bazaar par live ho jayengi.</small>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm wmad-auto-both-btn" id="btnAutoApproveBoth">Auto-Approve Both: OFF</button>
+        </div>
+        <div class="wmad-auto-bar-switches">
+          <label class="admin-switch-row wmad-auto-chip" for="topAutoApproveUsers">
+            <span class="admin-switch-copy">
+              <strong>Accounts Auto-Approve</strong>
+              <small>New user accounts instant active</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="topAutoUsersStateBadge">OFF</span>
+              <input type="checkbox" id="topAutoApproveUsers" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <label class="admin-switch-row wmad-auto-chip" for="topAutoApproveShops">
+            <span class="admin-switch-copy">
+              <strong>Shops Auto-Approve</strong>
+              <small>New shops instant live on Bazaar</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="topAutoShopsStateBadge">OFF</span>
+              <input type="checkbox" id="topAutoApproveShops" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
+      </div>
+
       <!-- Top 4 Real-Data KPI Cards -->
       <div class="wmad-kpi-grid" id="wmadKpiGrid"></div>
 
@@ -480,6 +515,17 @@
             <span class="admin-switch-control">
               <span class="admin-switch-pill" id="ovAutoPostsStateBadge">OFF</span>
               <input type="checkbox" id="ovAutoApprovePosts" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <label class="admin-switch-row" for="ovAutoApproveShops">
+            <span class="admin-switch-copy">
+              <strong>Auto-approve new shops (Shop Live)</strong>
+              <small>New shops go live on Bazaar right away without waiting for manual admin review.</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="ovAutoShopsStateBadge">OFF</span>
+              <input type="checkbox" id="ovAutoApproveShops" class="admin-switch-input">
               <span class="admin-switch-track" aria-hidden="true"></span>
             </span>
           </label>
@@ -750,7 +796,7 @@
       </div>
       <div id="adminPaymentsList" class="admin-contact-list"></div>
 
-      <div class="admin-contact-head" style="margin-top:28px;padding-top:22px;border-top:1px solid var(--line,#DCE7DF)">
+      <div class="admin-contact-head" id="adminDealsHead" style="margin-top:28px;padding-top:22px;border-top:1px solid var(--line,#DCE7DF)">
         <div>
           <h2>Featured Deals &amp; Sales Queue (24h / 7-Day)</h2>
           <p class="hint">Approve seller-paid promotions to pin them at the <strong>top of Buy &amp; Shop</strong>. Confirm the TID in SadaPay before approving; duplicate TIDs are automatically blocked.</p>
@@ -779,6 +825,19 @@
           <p class="hint">Approve, reject, upgrade to Pro, feature, or remove seller stores submitted from My Shop.</p>
         </div>
         <button class="btn btn-outline btn-sm" id="shopsReloadBtn" type="button">Refresh Shops</button>
+      </div>
+      <div class="admin-auto-approve-box wmad-shops-auto-box">
+        <label class="admin-switch-row" for="shopsAutoApproveToggle">
+          <span class="admin-switch-copy">
+            <strong>Auto-Approve New Shops &amp; Go Live Immediately</strong>
+            <small>When ON, every newly created shop is automatically marked APPROVED and live on Bazaar. Turn OFF for manual review.</small>
+          </span>
+          <span class="admin-switch-control">
+            <span class="admin-switch-pill" id="shopsAutoStateBadge">OFF</span>
+            <input type="checkbox" id="shopsAutoApproveToggle" class="admin-switch-input">
+            <span class="admin-switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
       </div>
       <div class="admin-contact-stats" id="adminShopsStats"></div>
       <div class="toolbar">
@@ -938,6 +997,17 @@
             <span class="admin-switch-control">
               <span class="admin-switch-pill" id="autoPostsStateBadge">OFF</span>
               <input type="checkbox" id="setAutoApprovePosts" class="admin-switch-input">
+              <span class="admin-switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <label class="admin-switch-row" for="setAutoApproveShops">
+            <span class="admin-switch-copy">
+              <strong>Auto-approve new shops (Shop Live)</strong>
+              <small>When ON, newly submitted shops activate immediately and go live on Bazaar. Turn OFF for manual Admin approval.</small>
+            </span>
+            <span class="admin-switch-control">
+              <span class="admin-switch-pill" id="autoShopsStateBadge">OFF</span>
+              <input type="checkbox" id="setAutoApproveShops" class="admin-switch-input">
               <span class="admin-switch-track" aria-hidden="true"></span>
             </span>
           </label>
@@ -1274,6 +1344,6 @@
 </dialog>
 
 <script src="/admin-boot.js?v=1" defer></script>
-<script type="module" src="/admin.js?v=33"></script>
+<script type="module" src="/admin.js?v=36"></script>
 </body>
 </html>

@@ -1517,6 +1517,8 @@ export function registerMarketplaceRoutes(helpers) {
         if (savedLogo.error) return apiError(`Shop logo: ${savedLogo.error}`, 400);
         logoMediaId = savedLogo.mediaId;
       }
+      const publicSettings = await readDocument(db, "website_settings/public").catch(() => null);
+      const autoApproveShops = Boolean(publicSettings?.autoApproveShops === true);
       const shopId = `shop_${randomHex(8)}`;
       const nowMs = Date.now();
       const nowTs = FirestoreTimestamp.fromMillis(nowMs);
@@ -1531,7 +1533,8 @@ export function registerMarketplaceRoutes(helpers) {
         ...cfg,
         planTier: "FREE",
         featured: false,
-        status: "PENDING_ADMIN",
+        status: autoApproveShops ? "APPROVED" : "PENDING_ADMIN",
+        ...(autoApproveShops ? { autoApproved: true, approvedAt: nowTs } : {}),
         productCount: 0,
         ratingAvg: 0,
         ratingCount: 0,
@@ -1541,6 +1544,15 @@ export function registerMarketplaceRoutes(helpers) {
         updatedAt: nowTs
       };
       await db.setDocument(`${SHOPS_COLLECTION}/${shopId}`, record);
+      if (autoApproveShops) {
+        await addNotification(db, {
+          uid,
+          type: "SHOP_APPROVED",
+          title: `Shop Approved: ${name}`,
+          message: "Your shop is now live on Wapas Mila Local Shops! Share it on WhatsApp and add more products anytime."
+        }).catch(() => {});
+        await writeLog(db, { email: "auto-approve-system" }, "SHOP_AUTO_APPROVED", "shop", shopId, name).catch(() => {});
+      }
       return json({ ok: true, shop: serializeShop(shopId, record, true) }, 201);
     } catch (e) {
       cleanError(e, "Create shop");
@@ -4444,8 +4456,23 @@ export function registerMarketplaceRoutes(helpers) {
   register("GET", "/api/admin/shops", "admin", async ({ db }) => {
     try {
       const rows = await db.queryCollection(SHOPS_COLLECTION, { limit: 200 });
-      const shops = rows
-        .map(d => serializeShop(uidFromDocument(d), d.fields, true))
+      const rawShops = rows.map(d => ({ id: uidFromDocument(d), fields: d.fields || {} }));
+      const ownerUids = [...new Set(rawShops.map(s => String(s.fields?.ownerUid || "").trim()).filter(Boolean))];
+      const userMap = new Map();
+      await Promise.all(ownerUids.map(async uid => {
+        const u = await readDocument(db, `users/${uid}`).catch(() => null);
+        if (u) userMap.set(uid, u);
+      }));
+      const shops = rawShops
+        .map(({ id, fields }) => {
+          const owner = userMap.get(String(fields?.ownerUid || "").trim()) || {};
+          return {
+            ...serializeShop(id, fields, true),
+            ownerEmail: fields?.ownerEmail || owner.email || "",
+            ownerPhotoPath: owner.profilePhotoPath || owner.photoPath || "",
+            ownerPhotoURL: owner.photoURL || ""
+          };
+        })
         .sort((a, b) => b.createdAt - a.createdAt);
       return json({ ok: true, shops });
     } catch (e) {
@@ -4555,37 +4582,108 @@ export function registerMarketplaceRoutes(helpers) {
 
   register("GET", "/api/admin/partners", "admin", async ({ db }) => {
     try {
-      const [partRows, resRows, commRows, wRows, setRows] = await Promise.all([
+      const [partRows, resRows, commRows, wRows, setRows, shopRows] = await Promise.all([
         db.queryCollection(PARTNERS_COLLECTION, { limit: 150 }),
         db.queryCollection(RESELLERS_COLLECTION, { limit: 150 }),
         db.queryCollection(COMMISSIONS_COLLECTION, { limit: 350 }),
         db.queryCollection(RESELLER_WITHDRAWALS_COLLECTION, { limit: 150 }),
-        db.queryCollection(SHOP_SETTLEMENTS_COLLECTION, { limit: 200 }).catch(() => [])
+        db.queryCollection(SHOP_SETTLEMENTS_COLLECTION, { limit: 200 }).catch(() => []),
+        db.queryCollection(SHOPS_COLLECTION, { limit: 200 }).catch(() => [])
       ]);
+      const uids = new Set();
+      for (const d of partRows) { const u = String(d.fields?.uid || "").trim(); if (u) uids.add(u); }
+      for (const d of resRows) { const u = String(d.fields?.uid || uidFromDocument(d) || "").trim(); if (u) uids.add(u); }
+      for (const d of wRows) { const u = String(d.fields?.resellerUid || "").trim(); if (u) uids.add(u); }
+      const userMap = new Map();
+      await Promise.all([...uids].map(async uid => {
+        const u = await readDocument(db, `users/${uid}`).catch(() => null);
+        if (u) userMap.set(uid, u);
+      }));
+      const shopById = new Map();
+      const shopByOwner = new Map();
+      for (const d of shopRows) {
+        const sid = uidFromDocument(d);
+        const s = serializeShop(sid, d.fields || {}, true);
+        shopById.set(sid, s);
+        if (s.ownerUid && !shopByOwner.has(s.ownerUid)) shopByOwner.set(s.ownerUid, s);
+      }
       const partners = partRows
-        .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt) }))
+        .map(d => {
+          const pd = d.fields || {};
+          const uid = String(pd.uid || "").trim();
+          const u = userMap.get(uid) || {};
+          const linked = uid ? shopByOwner.get(uid) : null;
+          return {
+            id: uidFromDocument(d),
+            ...pd,
+            email: pd.email || u.email || "",
+            photoPath: pd.photoPath || u.profilePhotoPath || u.photoPath || "",
+            photoURL: pd.photoURL || u.photoURL || "",
+            shopLogoUrl: pd.shopLogoUrl || linked?.logoUrl || "",
+            shopCoverUrl: pd.shopCoverUrl || linked?.coverUrl || "",
+            linkedShopId: linked?.id || "",
+            linkedShopName: linked?.name || "",
+            createdAt: tsMs(pd.createdAt)
+          };
+        })
         .sort((a, b) => b.createdAt - a.createdAt);
       const resellers = resRows
         .map(d => {
           const rd = d.fields || {};
+          const uid = String(rd.uid || uidFromDocument(d) || "").trim();
+          const u = userMap.get(uid) || {};
+          const linked = uid ? shopByOwner.get(uid) : null;
           return {
             id: uidFromDocument(d),
             ...rd,
+            email: rd.email || u.email || "",
+            photoPath: rd.photoPath || u.profilePhotoPath || u.photoPath || "",
+            photoURL: rd.photoURL || u.photoURL || "",
+            shopLogoUrl: linked?.logoUrl || "",
+            linkedShopName: linked?.name || "",
             status: rd.status === "ACTIVE" ? "APPROVED" : (rd.status || "PENDING_ADMIN"),
             createdAt: tsMs(rd.createdAt)
           };
         })
         .sort((a, b) => b.createdAt - a.createdAt);
       const commissions = commRows
-        .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt) }))
+        .map(d => {
+          const cd = d.fields || {};
+          const u = userMap.get(String(cd.resellerUid || "").trim()) || {};
+          return {
+            id: uidFromDocument(d),
+            ...cd,
+            photoPath: u.profilePhotoPath || u.photoPath || "",
+            photoURL: u.photoURL || "",
+            createdAt: tsMs(cd.createdAt)
+          };
+        })
         .sort((a, b) => b.createdAt - a.createdAt);
       const withdrawals = wRows
-        .map(d => ({ id: uidFromDocument(d), ...d.fields, createdAt: tsMs(d.fields?.createdAt), paidAt: tsMs(d.fields?.paidAt) }))
+        .map(d => {
+          const wd = d.fields || {};
+          const u = userMap.get(String(wd.resellerUid || "").trim()) || {};
+          return {
+            id: uidFromDocument(d),
+            ...wd,
+            photoPath: u.profilePhotoPath || u.photoPath || "",
+            photoURL: u.photoURL || "",
+            createdAt: tsMs(wd.createdAt),
+            paidAt: tsMs(wd.paidAt)
+          };
+        })
         .sort((a, b) => b.createdAt - a.createdAt);
       const shopSettlements = setRows
-        .map(d => serializeSettlement(uidFromDocument(d), d.fields))
+        .map(d => {
+          const s = serializeSettlement(uidFromDocument(d), d.fields);
+          const linked = shopById.get(s.shopId);
+          return { ...s, shopLogoUrl: linked?.logoUrl || "" };
+        })
         .sort((a, b) => b.createdAt - a.createdAt);
-      const shopCommissionDues = groupCommissionDuesByShop(commissions, shopSettlements);
+      const shopCommissionDues = groupCommissionDuesByShop(commissions, shopSettlements).map(row => ({
+        ...row,
+        shopLogoUrl: shopById.get(row.shopId)?.logoUrl || ""
+      }));
       return json({ ok: true, partners, resellers, commissions, withdrawals, shopSettlements, shopCommissionDues });
     } catch (e) {
       cleanError(e, "Admin partners");

@@ -193,9 +193,11 @@ export function buildApprovalQueueItems({
       id: String(d?.id || ""),
       kind: "deals",
       kindLabel: "Deal",
-      title: String(d?.title || "Aaj Ki Deal"),
-      subtitle: `${d?.shopName || "Dukaan"}${d?.city ? ` • ${d.city}` : ""}`,
+      title: String(d?.productTitle || d?.title || "Aaj Ki Deal"),
+      subtitle: `${d?.shopName || "Dukaan"}${d?.shopCity || d?.city ? ` • ${d.shopCity || d.city}` : ""}${d?.paymentRef ? ` • TID ${d.paymentRef}` : ""}`,
       photoUrl: d?.imageUrl || d?.productImageUrl || "",
+      photoPath: "",
+      uid: d?.ownerUid || "",
       hasProof: Boolean(d?.hasProof || d?.proofMediaId),
       oldPrice: orig,
       newPrice: deal,
@@ -217,7 +219,9 @@ export function buildApprovalQueueItems({
       kindLabel: "Shop",
       title: String(s?.name || "Nayi Dukaan"),
       subtitle: `${s?.city || "Pakistan"}${s?.category ? ` • ${s.category}` : ""}`,
-      photoUrl: s?.logoUrl || s?.coverUrl || "",
+      photoUrl: s?.logoUrl || s?.coverUrl || s?.ownerPhotoURL || "",
+      photoPath: s?.ownerPhotoPath || "",
+      uid: s?.ownerUid || "",
       hasProof: false,
       oldPrice: 0,
       newPrice: 0,
@@ -237,9 +241,11 @@ export function buildApprovalQueueItems({
       id: String(r?.id || r?.uid || ""),
       kind: "resellers",
       kindLabel: "Reseller",
-      title: String(r?.fullName || r?.name || "Naya Reseller"),
+      title: String(r?.fullName || r?.displayName || r?.name || "Naya Reseller"),
       subtitle: `Reseller${r?.city ? ` • ${r.city}` : ""}${r?.phone ? ` • ${r.phone}` : ""}`,
-      photoUrl: r?.photoURL || "",
+      photoUrl: r?.photoURL || r?.shopLogoUrl || "",
+      photoPath: r?.photoPath || "",
+      uid: r?.uid || r?.id || "",
       hasProof: false,
       oldPrice: 0,
       newPrice: 0,
@@ -259,9 +265,11 @@ export function buildApprovalQueueItems({
       id: String(p?.id || p?.uid || ""),
       kind: "resellers",
       kindLabel: "Partner",
-      title: String(p?.fullName || p?.name || "Naya Partner"),
-      subtitle: `Partner${p?.city ? ` • ${p.city}` : ""}${p?.phone ? ` • ${p.phone}` : ""}`,
-      photoUrl: p?.photoURL || "",
+      title: String(p?.shopName || p?.fullName || p?.name || "Naya Partner"),
+      subtitle: `Partner${p?.city ? ` • ${p.city}` : ""}${p?.whatsapp || p?.phone ? ` • ${p.whatsapp || p.phone}` : ""}`,
+      photoUrl: p?.shopLogoUrl || p?.photoURL || "",
+      photoPath: p?.photoPath || "",
+      uid: p?.uid || "",
       hasProof: false,
       oldPrice: 0,
       newPrice: 0,
@@ -279,13 +287,17 @@ export function buildApprovalQueueItems({
     if (!isPendingStatus(st) && st !== "UNPAID") continue;
     const amountRs = Math.max(0, Math.round(Number(w?.amount || 0)));
     const createdAt = toMs(w?.createdAt);
+    const wMethod = w?.payoutMethod || w?.method || "Wallet";
+    const wNumber = w?.payoutNumber || w?.accountNumber || "";
     items.push({
       id: String(w?.id || ""),
       kind: "withdrawals",
       kindLabel: "Withdrawal",
       title: String(w?.resellerName || w?.fullName || w?.accountTitle || "Withdrawal Request"),
-      subtitle: `${w?.method || "Wallet"}${w?.accountNumber ? ` • ${w.accountNumber}` : ""}`,
-      photoUrl: "",
+      subtitle: `${wMethod}${wNumber ? ` • ${wNumber}` : ""}`,
+      photoUrl: w?.photoURL || "",
+      photoPath: w?.photoPath || "",
+      uid: w?.resellerUid || "",
       hasProof: false,
       oldPrice: 0,
       newPrice: 0,
@@ -461,17 +473,30 @@ export function buildLiveActivityFeed({
   return feed.sort((a, b) => b.ts - a.ts).slice(0, limit);
 }
 
-export function buildTopShopsAndProducts({ reportShops = [], orders = [], deals = [], limit = 5 } = {}) {
+export function buildTopShopsAndProducts({ reportShops = [], orders = [], deals = [], shops = [], limit = 5 } = {}) {
+  const logoById = new Map();
+  const logoByName = new Map();
+  for (const s of shops || []) {
+    const logo = String(s?.logoUrl || s?.coverUrl || "");
+    if (!logo) continue;
+    if (s?.id) logoById.set(String(s.id), logo);
+    if (s?.name) logoByName.set(String(s.name).trim().toLowerCase(), logo);
+  }
   const shopList = (reportShops || [])
-    .map(s => ({
-      id: String(s?.id || s?.shopId || ""),
-      name: String(s?.name || "Dukaan"),
-      city: String(s?.city || ""),
-      category: String(s?.category || ""),
-      orders: Math.max(0, Math.round(Number(s?.deliveredOrders ?? s?.totalOrders ?? s?.orders ?? 0))),
-      sales: Math.max(0, Math.round(Number(s?.totalSales ?? s?.sales ?? 0))),
-      rating: Number(s?.avgRating ?? s?.rating ?? 0)
-    }))
+    .map(s => {
+      const id = String(s?.id || s?.shopId || "");
+      const name = String(s?.name || "Dukaan");
+      return {
+        id,
+        name,
+        logoUrl: String(s?.logoUrl || logoById.get(id) || logoByName.get(name.trim().toLowerCase()) || ""),
+        city: String(s?.city || ""),
+        category: String(s?.category || ""),
+        orders: Math.max(0, Math.round(Number(s?.deliveredOrders ?? s?.totalOrders ?? s?.orders ?? 0))),
+        sales: Math.max(0, Math.round(Number(s?.totalSales ?? s?.sales ?? 0))),
+        rating: Number(s?.avgRating ?? s?.rating ?? 0)
+      };
+    })
     .filter(s => s.name)
     .sort((a, b) => b.sales - a.sales || b.orders - a.orders)
     .slice(0, limit);

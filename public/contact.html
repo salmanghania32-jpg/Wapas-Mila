@@ -64,14 +64,44 @@
       "@type": ["Organization", "LocalBusiness"],
       "@id": "https://wapasmila.store/#organization",
       "name": "Wapas Mila",
+      "alternateName": "wapasmila.store",
       "url": "https://wapasmila.store/",
       "priceRange": "Free",
-      "logo": "https://wapasmila.store/assets/icon-512.png",
+      "knowsAbout": ["E-commerce service", "Online marketplace", "Local Bazaar", "Lost and Found"],
+      "description": "Wapas Mila is Shorkot's local E-commerce service, online marketplace, Rs. 0 commission shop hub, and free Lost & Found recovery platform.",
+      "currenciesAccepted": "PKR",
+      "paymentAccepted": "Cash on Delivery, Easypaisa, JazzCash, SadaPay",
+      "openingHours": "Mo-Su 00:00-23:59",
+      "openingHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday"
+          ],
+          "opens": "00:00",
+          "closes": "23:59"
+        }
+      ],
+      "logo": {
+        "@type": "ImageObject",
+        "@id": "https://wapasmila.store/#logo",
+        "url": "https://wapasmila.store/assets/icon-512.png",
+        "contentUrl": "https://wapasmila.store/assets/icon-512.png",
+        "width": 512,
+        "height": 512,
+        "caption": "Wapas Mila Official Logo"
+      },
       "image": [
         "https://wapasmila.store/assets/og-wapas-mila.png?v=2028",
         "https://wapasmila.store/assets/icon-512.png"
       ],
-      "foundingDate": "2027-11-01",
+      "foundingDate": "2026",
       "founder": {
         "@type": "Person",
         "name": "Salman Ghani"
@@ -88,21 +118,39 @@
         "latitude": 30.8278,
         "longitude": 72.0772
       },
-      "hasMap": "https://www.google.com/maps/search/?api=1&query=Wapas+Mila+Shorkot+Punjab+Pakistan",
+      "hasMap": "https://share.google/iP75DFLyVJe6BPReH",
       "areaServed": [
-        { "@type": "City", "name": "Shorkot" },
+        { "@type": "City", "name": "Shorkot, Pakistan" },
+        { "@type": "AdministrativeArea", "name": "Shorkot Cantonment, Pakistan" },
         { "@type": "Country", "name": "Pakistan" }
       ],
       "telephone": "+923017088369",
       "email": "mailto:salmanghania32@gmail.com",
-      "sameAs": ["https://wa.me/923017088369"],
+      "sameAs": [
+        "https://share.google/iP75DFLyVJe6BPReH",
+        "https://wa.me/923017088369"
+      ],
       "contactPoint": {
         "@type": "ContactPoint",
         "contactType": "customer support",
         "telephone": "+923017088369",
         "email": "salmanghania32@gmail.com",
         "areaServed": "PK",
-        "availableLanguage": ["English", "Urdu"]
+        "availableLanguage": ["English", "Urdu"],
+        "hoursAvailable": {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday"
+          ],
+          "opens": "00:00",
+          "closes": "23:59"
+        }
       }
     },
     {
@@ -172,8 +220,9 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
               </span>
               <div>
-                <small>Headquarters</small>
-                <strong>Shorkot, Punjab, Pakistan</strong>
+                <small>Service Area (Delivery &amp; Online Only)</small>
+                <strong>Shorkot &amp; Shorkot Cantonment, Pakistan</strong>
+                <small>Open 24 hours · <a href="https://share.google/iP75DFLyVJe6BPReH" target="_blank" rel="noopener noreferrer">Google Profile &amp; Maps →</a></small>
               </div>
             </div>
             <div class="wm-contact-meta-card">

@@ -101,7 +101,7 @@ test("fetchDailyOnlineWelcomePhotos falls back gracefully when offline or upstre
   assert.equal(offline.photos.length, 5);
   assert.deepEqual(
     offline.photos.map(p => p.src),
-    FALLBACK_WELCOME_PHOTOS.map(p => p.src)
+    FALLBACK_WELCOME_PHOTOS.slice(0, 5).map(p => p.src)
   );
 });
 
@@ -109,7 +109,7 @@ test("welcome-init.js loads cached daily scenes safely and supports markBroken f
   const source = await readFile(new URL("../public/welcome-init.js", import.meta.url), "utf8");
   const storage = new Map();
   const todayKey = new Date().toISOString().slice(0, 10);
-  storage.set("wm_daily_welcome_v1", JSON.stringify({
+  storage.set("wm_daily_welcome_v2", JSON.stringify({
     dateKey: todayKey,
     source: "online-daily",
     photos: [

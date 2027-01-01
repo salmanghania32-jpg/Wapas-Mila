@@ -1123,6 +1123,7 @@ register("GET", "/api/admin/settings", "admin", async ({ db }) => {
         maintenanceMode: s.maintenanceMode === true,
         autoApproveUsers: s.autoApproveUsers === true,
         autoApprovePosts: s.autoApprovePosts === true,
+        autoApproveShops: s.autoApproveShops === true,
         allPakistanEnabled: isAllPakistanEnabled(s),
         announcement: String(s.announcement || ""),
         countries: s.countries && typeof s.countries === "object" ? s.countries : { Pakistan: true }
@@ -1141,6 +1142,7 @@ register("PUT", "/api/admin/settings", "admin", async ({ body, admin, db }) => {
     if (typeof body.maintenanceMode === "boolean") update.maintenanceMode = body.maintenanceMode;
     if (typeof body.autoApproveUsers === "boolean") update.autoApproveUsers = body.autoApproveUsers;
     if (typeof body.autoApprovePosts === "boolean") update.autoApprovePosts = body.autoApprovePosts;
+    if (typeof body.autoApproveShops === "boolean") update.autoApproveShops = body.autoApproveShops;
     if (typeof body.allPakistanEnabled === "boolean") update.allPakistanEnabled = body.allPakistanEnabled;
     if (body.announcement !== undefined) update.announcement = String(body.announcement).slice(0, 200);
     if (body.countries && typeof body.countries === "object" && !Array.isArray(body.countries)) {
@@ -1158,6 +1160,7 @@ register("PUT", "/api/admin/settings", "admin", async ({ body, admin, db }) => {
         registrationOpen: update.registrationOpen,
         autoApproveUsers: update.autoApproveUsers,
         autoApprovePosts: update.autoApprovePosts,
+        autoApproveShops: update.autoApproveShops,
         countries: update.countries
       }).slice(0, 280));
     return json({ ok: true });

@@ -978,6 +978,7 @@ app.get("/api/admin/settings", requireAdmin, async (_req, res) => {
         maintenanceMode: s.maintenanceMode === true,
         autoApproveUsers: s.autoApproveUsers === true,
         autoApprovePosts: s.autoApprovePosts === true,
+        autoApproveShops: s.autoApproveShops === true,
         allPakistanEnabled: isAllPakistanEnabled(s),
         announcement: String(s.announcement || ""),
         countries: s.countries && typeof s.countries === "object" ? s.countries : { [COUNTRY]: true }
@@ -997,6 +998,7 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
     if (typeof b.maintenanceMode === "boolean") update.maintenanceMode = b.maintenanceMode;
     if (typeof b.autoApproveUsers === "boolean") update.autoApproveUsers = b.autoApproveUsers;
     if (typeof b.autoApprovePosts === "boolean") update.autoApprovePosts = b.autoApprovePosts;
+    if (typeof b.autoApproveShops === "boolean") update.autoApproveShops = b.autoApproveShops;
     if (typeof b.allPakistanEnabled === "boolean") update.allPakistanEnabled = b.allPakistanEnabled;
     if (typeof b.announcement === "string") update.announcement = b.announcement.slice(0, 200);
     if (b.countries && typeof b.countries === "object") {
@@ -1012,6 +1014,7 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
       registrationOpen: update.registrationOpen,
       autoApproveUsers: update.autoApproveUsers,
       autoApprovePosts: update.autoApprovePosts,
+      autoApproveShops: update.autoApproveShops,
       countries: update.countries
     }).slice(0, 280));
     res.json({ ok: true });
@@ -6262,6 +6265,8 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
       if (savedLogo.error) return res.status(400).json({ error: `Shop logo: ${savedLogo.error}` });
       logoMediaId = savedLogo.mediaId;
     }
+    const settingsSnap = await adminDb.doc("website_settings/public").get().catch(() => null);
+    const autoApproveShops = Boolean(settingsSnap?.exists && settingsSnap.data()?.autoApproveShops === true);
     const shopId = `shop_${randomBytes(8).toString("hex")}`;
     const now = Timestamp.now();
     const record = {
@@ -6275,7 +6280,8 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
       ...cfg,
       planTier: "FREE",
       featured: false,
-      status: "PENDING_ADMIN",
+      status: autoApproveShops ? "APPROVED" : "PENDING_ADMIN",
+      ...(autoApproveShops ? { autoApproved: true, approvedAt: now } : {}),
       productCount: 0,
       ratingAvg: 0,
       ratingCount: 0,
@@ -6285,6 +6291,15 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
       updatedAt: now
     };
     await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).set(record);
+    if (autoApproveShops) {
+      await addNotification({
+        uid,
+        type: "SHOP_APPROVED",
+        title: `Shop Approved: ${name}`,
+        message: "Your shop is now live on Wapas Mila Local Shops! Share it on WhatsApp and add more products anytime."
+      }).catch(() => {});
+      await writeLog({ email: "auto-approve-system" }, "SHOP_AUTO_APPROVED", "shop", shopId, name).catch(() => {});
+    }
     res.status(201).json({ ok: true, shop: serializeShop(shopId, record, true) });
   } catch (e) {
     console.error("create shop error:", e);
@@ -7699,8 +7714,23 @@ app.post("/api/partner/withdrawals", withdrawLimiter, requireSignedIn, async (re
 app.get("/api/admin/shops", requireAdmin, async (_req, res) => {
   try {
     const snap = await adminDb.collection(SHOPS_COLLECTION).limit(200).get();
-    const shops = snap.docs
-      .map(d => serializeShop(d.id, d.data(), true))
+    const rawShops = snap.docs.map(d => ({ id: d.id, data: d.data() }));
+    const ownerUids = [...new Set(rawShops.map(s => String(s.data?.ownerUid || "").trim()).filter(Boolean))];
+    const userMap = new Map();
+    await Promise.all(ownerUids.map(async uid => {
+      const uSnap = await adminDb.doc(`users/${uid}`).get().catch(() => null);
+      if (uSnap?.exists) userMap.set(uid, uSnap.data() || {});
+    }));
+    const shops = rawShops
+      .map(({ id, data }) => {
+        const owner = userMap.get(String(data?.ownerUid || "").trim()) || {};
+        return {
+          ...serializeShop(id, data, true),
+          ownerEmail: data?.ownerEmail || owner.email || "",
+          ownerPhotoPath: owner.profilePhotoPath || owner.photoPath || "",
+          ownerPhotoURL: owner.photoURL || ""
+        };
+      })
       .sort((a, b) => b.createdAt - a.createdAt);
     res.json({ ok: true, shops });
   } catch (e) {
@@ -7810,32 +7840,107 @@ app.post("/api/admin/shops/:shopId/:action", requireAdmin, async (req, res) => {
 
 app.get("/api/admin/partners", requireAdmin, async (_req, res) => {
   try {
-    const [partSnap, resSnap, commSnap, wSnap, setSnap] = await Promise.all([
+    const [partSnap, resSnap, commSnap, wSnap, setSnap, shopSnap] = await Promise.all([
       adminDb.collection(PARTNERS_COLLECTION).limit(150).get(),
       adminDb.collection(RESELLERS_COLLECTION).limit(150).get(),
       adminDb.collection(COMMISSIONS_COLLECTION).limit(350).get(),
       adminDb.collection(RESELLER_WITHDRAWALS_COLLECTION).limit(150).get(),
-      adminDb.collection(SHOP_SETTLEMENTS_COLLECTION).limit(200).get().catch(() => ({ docs: [] }))
+      adminDb.collection(SHOP_SETTLEMENTS_COLLECTION).limit(200).get().catch(() => ({ docs: [] })),
+      adminDb.collection(SHOPS_COLLECTION).limit(200).get().catch(() => ({ docs: [] }))
     ]);
+    const uids = new Set();
+    for (const d of partSnap.docs) { const u = String(d.data()?.uid || "").trim(); if (u) uids.add(u); }
+    for (const d of resSnap.docs) { const u = String(d.data()?.uid || d.id || "").trim(); if (u) uids.add(u); }
+    for (const d of wSnap.docs) { const u = String(d.data()?.resellerUid || "").trim(); if (u) uids.add(u); }
+    const userMap = new Map();
+    await Promise.all([...uids].map(async uid => {
+      const uSnap = await adminDb.doc(`users/${uid}`).get().catch(() => null);
+      if (uSnap?.exists) userMap.set(uid, uSnap.data() || {});
+    }));
+    const shopById = new Map();
+    const shopByOwner = new Map();
+    for (const d of shopSnap.docs) {
+      const s = serializeShop(d.id, d.data(), true);
+      shopById.set(d.id, s);
+      if (s.ownerUid && !shopByOwner.has(s.ownerUid)) shopByOwner.set(s.ownerUid, s);
+    }
     const partners = partSnap.docs
-      .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) }))
+      .map(d => {
+        const pd = d.data() || {};
+        const uid = String(pd.uid || "").trim();
+        const u = userMap.get(uid) || {};
+        const linked = uid ? shopByOwner.get(uid) : null;
+        return {
+          id: d.id,
+          ...pd,
+          email: pd.email || u.email || "",
+          photoPath: pd.photoPath || u.profilePhotoPath || u.photoPath || "",
+          photoURL: pd.photoURL || u.photoURL || "",
+          shopLogoUrl: pd.shopLogoUrl || linked?.logoUrl || "",
+          shopCoverUrl: pd.shopCoverUrl || linked?.coverUrl || "",
+          linkedShopId: linked?.id || "",
+          linkedShopName: linked?.name || "",
+          createdAt: toMs(pd.createdAt)
+        };
+      })
       .sort((a, b) => b.createdAt - a.createdAt);
     const resellers = resSnap.docs
       .map(d => {
-        const rd = d.data();
-        return { id: d.id, ...rd, status: rd.status === "ACTIVE" ? "APPROVED" : (rd.status || "PENDING_ADMIN"), createdAt: toMs(rd.createdAt) };
+        const rd = d.data() || {};
+        const uid = String(rd.uid || d.id || "").trim();
+        const u = userMap.get(uid) || {};
+        const linked = uid ? shopByOwner.get(uid) : null;
+        return {
+          id: d.id,
+          ...rd,
+          email: rd.email || u.email || "",
+          photoPath: rd.photoPath || u.profilePhotoPath || u.photoPath || "",
+          photoURL: rd.photoURL || u.photoURL || "",
+          shopLogoUrl: linked?.logoUrl || "",
+          linkedShopName: linked?.name || "",
+          status: rd.status === "ACTIVE" ? "APPROVED" : (rd.status || "PENDING_ADMIN"),
+          createdAt: toMs(rd.createdAt)
+        };
       })
       .sort((a, b) => b.createdAt - a.createdAt);
     const commissions = commSnap.docs
-      .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt) }))
+      .map(d => {
+        const cd = d.data() || {};
+        const u = userMap.get(String(cd.resellerUid || "").trim()) || {};
+        return {
+          id: d.id,
+          ...cd,
+          photoPath: u.profilePhotoPath || u.photoPath || "",
+          photoURL: u.photoURL || "",
+          createdAt: toMs(cd.createdAt)
+        };
+      })
       .sort((a, b) => b.createdAt - a.createdAt);
     const withdrawals = wSnap.docs
-      .map(d => ({ id: d.id, ...d.data(), createdAt: toMs(d.data().createdAt), paidAt: toMs(d.data().paidAt) }))
+      .map(d => {
+        const wd = d.data() || {};
+        const u = userMap.get(String(wd.resellerUid || "").trim()) || {};
+        return {
+          id: d.id,
+          ...wd,
+          photoPath: u.profilePhotoPath || u.photoPath || "",
+          photoURL: u.photoURL || "",
+          createdAt: toMs(wd.createdAt),
+          paidAt: toMs(wd.paidAt)
+        };
+      })
       .sort((a, b) => b.createdAt - a.createdAt);
     const shopSettlements = setSnap.docs
-      .map(d => serializeSettlement(d.id, d.data()))
+      .map(d => {
+        const s = serializeSettlement(d.id, d.data());
+        const linked = shopById.get(s.shopId);
+        return { ...s, shopLogoUrl: linked?.logoUrl || "" };
+      })
       .sort((a, b) => b.createdAt - a.createdAt);
-    const shopCommissionDues = groupCommissionDuesByShop(commissions, shopSettlements);
+    const shopCommissionDues = groupCommissionDuesByShop(commissions, shopSettlements).map(row => ({
+      ...row,
+      shopLogoUrl: shopById.get(row.shopId)?.logoUrl || ""
+    }));
     res.json({ ok: true, partners, resellers, commissions, withdrawals, shopSettlements, shopCommissionDues });
   } catch (e) {
     console.error("admin partners error:", e);

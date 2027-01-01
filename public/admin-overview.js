@@ -238,12 +238,73 @@ function renderOrderDonutChart(host, breakdown, h) {
   );
 }
 
-export function createAdminOverview({ api, h, toast, openTab, confirmAction, askReason, getLostData, onAfterAction }) {
+export function createAdminOverview({ api, h, toast, apiBase = "", getToken, renderAvatarEl, openTab, confirmAction, askReason, getLostData, onAfterAction }) {
   let state = {
     tab: "all",
     search: "",
     lastPayload: null
   };
+  const dealProofUrls = new Map();
+
+  const mediaSrc = url => {
+    const raw = String(url || "").trim();
+    if (!raw) return "";
+    if (raw.startsWith("/") && apiBase) return `${apiBase}${raw}`;
+    return raw;
+  };
+
+  function openLightbox(url, title = "Preview", subtitle = "") {
+    if (!url) return;
+    const closeDlg = dlg => {
+      dlg?.close();
+      dlg?.remove();
+    };
+    const dlg = h("dialog", { class: "chat-review-dialog wmad-lightbox-dlg" },
+      h("div", { class: "wmad-lightbox-head" },
+        h("div", {},
+          h("h3", {}, title),
+          subtitle ? h("p", { class: "hint" }, subtitle) : null
+        ),
+        h("button", {
+          class: "btn btn-outline btn-sm",
+          type: "button",
+          onclick: e => closeDlg(e.currentTarget.closest("dialog"))
+        }, "Close")
+      ),
+      h("div", { class: "wmad-lightbox-body" },
+        h("img", { src: url, alt: title, referrerpolicy: "no-referrer" })
+      )
+    );
+    dlg.addEventListener("click", ev => {
+      if (ev.target === dlg) closeDlg(dlg);
+    });
+    dlg.addEventListener("cancel", () => dlg.remove());
+    document.body.appendChild(dlg);
+    dlg.showModal();
+  }
+
+  async function openDealProof(item, btn) {
+    if (!item?.id) return;
+    const prevText = btn?.textContent || "";
+    if (btn) { btn.disabled = true; btn.textContent = "Loading..."; }
+    try {
+      let url = dealProofUrls.get(item.id);
+      if (!url) {
+        const token = getToken ? await getToken() : "";
+        const res = await fetch(`${apiBase}/api/admin/deals/${encodeURIComponent(item.id)}/proof`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        if (!res.ok) throw new Error("Receipt screenshot load nahi ho saka.");
+        url = URL.createObjectURL(await res.blob());
+        dealProofUrls.set(item.id, url);
+      }
+      openLightbox(url, `${item.title} — Payment Receipt`, item.subtitle || "");
+    } catch (e) {
+      toast(e?.message || "Payment receipt load nahi ho saka.", true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText || "Receipt"; }
+    }
+  }
 
   async function executeQueueAction(item, action, btn) {
     const label = action === "approve" ? "Approve" : "Reject";
@@ -252,7 +313,7 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
       const reason = await askReason?.({
         title: `${item.kindLabel} Reject Karo`,
         hint: `"${item.title}" ko reject karne ki wajah likhein (optional).`,
-        confirmLabel: "Reject Karo",
+        submitText: "Reject Karo",
         danger: true
       });
       if (reason === null || reason === undefined) return;
@@ -261,7 +322,7 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
       const ok = await confirmAction?.({
         title: "Withdrawal Approve / Paid Karo",
         text: `${item.title} ko ${formatRs(item.amountRs)} bhej diya gaya?`,
-        confirmLabel: "Haan, Approve Karo"
+        okText: "Haan, Approve Karo"
       });
       if (!ok) return;
     }
@@ -279,8 +340,8 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
           : `/resellers/${encodeURIComponent(item.id)}/${action}`;
         await api(path, "POST", { note });
       } else if (item.kind === "withdrawals") {
-        const wAction = action === "approve" ? "paid" : "reject";
-        await api(`/withdrawals/${encodeURIComponent(item.id)}/${wAction}`, "POST", { note });
+        const wAction = action === "approve" ? "mark-paid" : "reject";
+        await api(`/withdrawals/${encodeURIComponent(item.id)}/${wAction}`, "POST", { txRef: note, note });
       } else if (item.kind === "lost") {
         await api(`/posts/${encodeURIComponent(item.id)}/${action}`, "POST", { reason: note });
       }
@@ -431,11 +492,35 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
     }
 
     filtered.slice(0, 12).forEach(item => {
-      const thumb = item.photoUrl
-        ? h("img", { src: item.photoUrl, alt: item.title, loading: "lazy", referrerpolicy: "no-referrer" })
-        : h("span", { class: `wmad-q-ico is-${item.kind}` },
-            item.kind === "deals" ? "🔥" : item.kind === "shops" ? "🏪" : item.kind === "withdrawals" ? "💳" : item.kind === "lost" ? "🔎" : "👤"
-          );
+      const iconText = item.kind === "deals" ? "🔥" : item.kind === "shops" ? "🏪" : item.kind === "withdrawals" ? "💳" : item.kind === "lost" ? "🔎" : "👤";
+      const makeFallbackIcon = () => h("span", { class: `wmad-q-ico is-${item.kind}` }, iconText);
+      const src = mediaSrc(item.photoUrl);
+      let thumb;
+      if ((item.kind === "resellers" || item.kind === "withdrawals") && !item.raw?.shopLogoUrl && renderAvatarEl && (item.photoPath || item.uid || src)) {
+        const av = h("span", { class: "wmad-q-avatar", title: item.title });
+        renderAvatarEl(av, {
+          uid: item.uid || "",
+          path: item.photoPath || "",
+          name: item.title,
+          email: item.raw?.email || "",
+          photoURL: src
+        });
+        thumb = av;
+      } else if (src) {
+        const img = h("img", {
+          src,
+          alt: item.title,
+          loading: "lazy",
+          referrerpolicy: "no-referrer",
+          class: "wmad-q-thumb-img",
+          title: "Click to enlarge"
+        });
+        img.addEventListener("error", () => img.replaceWith(makeFallbackIcon()));
+        img.addEventListener("click", () => openLightbox(src, item.title, item.subtitle));
+        thumb = img;
+      } else {
+        thumb = makeFallbackIcon();
+      }
 
       const priceCol = item.kind === "deals" && item.newPrice > 0
         ? h("div", { class: "wmad-q-price" },
@@ -446,6 +531,11 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
         : item.kind === "withdrawals" && item.amountRs > 0
           ? h("div", { class: "wmad-q-price" }, h("strong", {}, formatRs(item.amountRs)))
           : h("div", { class: "wmad-q-price is-tag" }, h("span", { class: "wmad-q-kind" }, item.kindLabel));
+
+      const proofBtn = item.kind === "deals" && item.hasProof
+        ? h("button", { type: "button", class: "wmad-btn-proof", title: "View payment screenshot" }, "Receipt")
+        : null;
+      if (proofBtn) proofBtn.addEventListener("click", () => openDealProof(item, proofBtn));
 
       const approveBtn = h("button", { type: "button", class: "wmad-btn-approve" }, "✓ Approve");
       const rejectBtn = h("button", { type: "button", class: "wmad-btn-reject" }, "✕ Reject");
@@ -466,7 +556,7 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
         ),
         priceCol,
         h("span", { class: `wmad-prio is-${item.priority.toLowerCase()}` }, item.priority),
-        h("div", { class: "wmad-q-actions" }, approveBtn, rejectBtn, deleteBtn)
+        h("div", { class: "wmad-q-actions" }, proofBtn, approveBtn, rejectBtn, deleteBtn)
       ));
     });
   }
@@ -503,9 +593,19 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
         shopsEl.append(h("p", { class: "wmad-list-empty" }, "Abhi koi shop sale record nahi hai."));
       } else {
         topShops.forEach(s => {
+          const logoSrc = mediaSrc(s.logoUrl);
+          let avatarNode;
+          if (logoSrc) {
+            const img = h("img", { src: logoSrc, alt: s.name, class: "wmad-top-img", referrerpolicy: "no-referrer", title: "Click to enlarge" });
+            img.addEventListener("error", () => img.replaceWith(h("span", { class: "wmad-top-avatar" }, s.name.slice(0, 1).toUpperCase())));
+            img.addEventListener("click", () => openLightbox(logoSrc, s.name, s.city || "Shop Logo"));
+            avatarNode = img;
+          } else {
+            avatarNode = h("span", { class: "wmad-top-avatar" }, s.name.slice(0, 1).toUpperCase());
+          }
           shopsEl.append(h("div", { class: "wmad-top-row" },
             h("div", { class: "wmad-top-name" },
-              h("span", { class: "wmad-top-avatar" }, s.name.slice(0, 1).toUpperCase()),
+              avatarNode,
               h("div", {},
                 h("strong", {}, s.name),
                 h("small", {}, `${s.city || "Pakistan"} • ${s.orders} order`)
@@ -571,11 +671,18 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
         ? h("button", { type: "button", class: "wmad-deal-del-btn", title: "Delete deal" }, "Delete")
         : null;
       if (delBtn) delBtn.addEventListener("click", () => executeDealDelete(d.id, d.title || d.productTitle || "Deal", delBtn));
+      const imgSrc = mediaSrc(d.imageUrl);
+      const thumbNode = imgSrc
+        ? (() => {
+            const img = h("img", { src: imgSrc, alt: d.title || "Deal", referrerpolicy: "no-referrer", class: "wmad-click-zoom", title: "Click to enlarge" });
+            img.addEventListener("click", () => openLightbox(imgSrc, d.title || d.productTitle || "Deal", d.shopName || "Wapas Mila Bazaar"));
+            img.addEventListener("error", () => img.replaceWith(h("span", { class: "wmad-deal-ico" }, "🔥")));
+            return img;
+          })()
+        : h("span", { class: "wmad-deal-ico" }, "🔥");
       host.append(h("article", { class: "wmad-deal-card" },
         h("div", { class: "wmad-deal-top" },
-          d.imageUrl
-            ? h("img", { src: d.imageUrl, alt: d.title || "Deal", referrerpolicy: "no-referrer" })
-            : h("span", { class: "wmad-deal-ico" }, "🔥"),
+          thumbNode,
           h("div", { class: "wmad-deal-copy" },
             h("strong", {}, d.title || d.productTitle || "Deal"),
             h("small", {}, d.shopName || "Wapas Mila Bazaar")
@@ -641,7 +748,8 @@ export function createAdminOverview({ api, h, toast, openTab, confirmAction, ask
     });
     const top = buildTopShopsAndProducts({
       reportShops: payload.report?.shops || [],
-      deals: payload.deals
+      deals: payload.deals,
+      shops: payload.shops
     });
 
     renderKpis(kpis);

@@ -287,7 +287,7 @@ test("pending members and anonymous visitors are blocked server-side from every 
   const world = buildWorld();
   seedReturnableItem(world.db);
   const memberRoutes = [
-    ["GET", "/api/public/posts"], ["GET", "/api/public/posts/post-ret"], ["GET", "/api/me/dashboard"],
+    ["GET", "/api/me/dashboard"],
     ["GET", "/api/me/chats"], ["GET", "/api/me/rewards"], ["GET", "/api/me/returned-items"],
     ["GET", "/api/saved-searches"], ["POST", "/api/chats", { postId: "post-ret" }],
     ["POST", "/api/chats/chat-post-ret/messages", { text: "hello" }], ["POST", "/api/chats/chat-post-ret/read", {}],
@@ -299,10 +299,14 @@ test("pending members and anonymous visitors are blocked server-side from every 
     const anonymous = await call(world, method, path, null, body);
     assert.equal(anonymous.status, 401, `anonymous must be refused on ${method} ${path} (got ${anonymous.status})`);
   }
+  const publicListing = await call(world, "GET", "/api/public/posts", null);
+  assert.equal(publicListing.status, 200);
+  assert.equal(publicListing.body.posts[0].ownerId, undefined, "public listing must not expose ownerId");
+  assert.equal(publicListing.body.posts[0].ownerEmail, undefined, "public listing must not expose ownerEmail");
   assert.equal(world.db.get("chats/chat-post-ret").unread, undefined, "a refused request must change nothing");
 });
 
-test("approved members can use the (now server-gated) item listing", async () => {
+test("approved members can use the privacy-safe item listing", async () => {
   const world = buildWorld();
   seedReturnableItem(world.db);
   const listing = await call(world, "GET", "/api/public/posts", "stranger");

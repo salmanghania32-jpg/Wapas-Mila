@@ -2,8 +2,8 @@
 // to the secure server, which verifies it and (on success) sets a time-limited admin claim.
 // All changes go through the server; Firestore rules only allow admin READS here.
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
-import { createAdminExtras } from "./admin-extras.js?v=14";
-import { createAdminOverview } from "./admin-overview.js?v=2";
+import { createAdminExtras } from "./admin-extras.js?v=16";
+import { createAdminOverview } from "./admin-overview.js?v=4";
 import { createAdminPayoutQueue } from "./admin-payout-queue.js?v=1";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult,
@@ -160,13 +160,16 @@ function setAdminBtnBusy(btn, busyText) {
   };
 }
 
-async function api(path, method = "GET", body) {
+async function api(path, method = "GET", body, _retried = false) {
   if (!currentUser) throw new Error("Please sign in first.");
-  const token = await currentUser.getIdToken();
+  const token = await currentUser.getIdToken(_retried);
   const r = await fetch(`${API_BASE}/api/admin${path}`, {
     method, headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: body ? JSON.stringify(body) : undefined
   });
+  if (r.status === 401 && !_retried) {
+    return api(path, method, body, true);
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
   return data;
@@ -175,16 +178,21 @@ async function api(path, method = "GET", body) {
 const extras = createAdminExtras({
   api, h, toast, apiBase: API_BASE,
   getToken: () => currentUser.getIdToken(),
+  renderAvatarEl,
   onUserDecision: (u, action, btn) => userAction(u, action, btn),
   confirmAction: opts => adminConfirm(opts),
   askReason: opts => askReason(opts),
-  onReturnedChange: () => scheduleBackgroundRefresh([() => loadStats(), () => loadPosts(), () => loadAdminHeroes(), () => loadLogs(), () => adminOverview.load()])
+  onReturnedChange: () => scheduleBackgroundRefresh([() => loadStats(), () => loadPosts(), () => loadAdminHeroes(), () => loadLogs(), () => adminOverview.load()]),
+  onMarketplaceChange: () => scheduleBackgroundRefresh([() => loadLogs(), () => adminOverview.load(), () => payoutQueue.load?.()])
 });
 
 const adminOverview = createAdminOverview({
   api,
   h,
   toast,
+  apiBase: API_BASE,
+  getToken: () => currentUser.getIdToken(),
+  renderAvatarEl,
   openTab: name => openAdminTab(name),
   confirmAction: opts => adminConfirm(opts),
   askReason: opts => askReason(opts),
@@ -589,12 +597,14 @@ if (settingsBadgeObserver) {
   });
 }
 
-function openAdminTab(tabName) {
+function openAdminTab(tabName, sourceBtn = null, scrollTargetId = "") {
   const section = document.getElementById("tab-" + tabName);
   if (!section) return;
   const isSettingsSub = SETTINGS_SUB_TABS.has(tabName);
   const sidebarKey = isSettingsSub ? "settings-hub" : tabName;
-  const btn = document.querySelector(`.sidebar .tab[data-tab="${sidebarKey}"]`);
+  const btn = (sourceBtn && sourceBtn.matches?.(".sidebar .tab"))
+    ? sourceBtn
+    : document.querySelector(`.sidebar .tab[data-tab="${sidebarKey}"]`);
   document.querySelectorAll(".sidebar .tab").forEach(b => b.classList.remove("active"));
   if (btn) btn.classList.add("active");
   document.querySelectorAll(".admin-main > section").forEach(s => { s.hidden = s !== section; });
@@ -609,22 +619,28 @@ function openAdminTab(tabName) {
   if ($("#adminMobileTitle")) $("#adminMobileTitle").textContent = titleText.replace(/^\d+\.\s*/, "");
   const chooser = document.getElementById("adminModeChooser");
   if (chooser) chooser.hidden = true;
-  if (tabName === "shops" || tabName === "partners" || tabName === "payments") {
+  if (tabName === "shops" || tabName === "partners" || tabName === "payments" || tabName === "payout-queue") {
     if (typeof activeAdminMode !== "undefined" && activeAdminMode !== "shops") setAdminMode("shops", false);
   } else if (["overview", "users", "approvals", "lost", "found", "returned", "reports"].includes(tabName)) {
     if (typeof activeAdminMode !== "undefined" && activeAdminMode !== "lf") setAdminMode("lf", false);
   }
   closeAdminMenu();
-  window.scrollTo({ top: 0, behavior: "instant" });
+  if (scrollTargetId) {
+    setTimeout(() => {
+      document.getElementById(scrollTargetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  } else {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
 }
 
 $("#adminBackToSettingsBtn")?.addEventListener("click", () => openAdminTab("settings-hub"));
 
 document.querySelectorAll(".sidebar .tab[data-tab]").forEach(btn => btn.addEventListener("click", () => {
-  openAdminTab(btn.dataset.tab);
+  openAdminTab(btn.dataset.tab, btn, btn.dataset.scrollTarget || "");
 }));
 document.querySelectorAll("[data-jump-tab]").forEach(btn => btn.addEventListener("click", () => {
-  openAdminTab(btn.dataset.jumpTab);
+  openAdminTab(btn.dataset.jumpTab, btn, btn.dataset.scrollTarget || "");
 }));
 
 let activeAdminMode = "lf";
@@ -1880,17 +1896,28 @@ function syncAllPakistanUI() {
 
 // ---------- settings ----------
 let countryMap = {};
-function setAutoApproveUI(usersOn, postsOn) {
-  if ($("#setAutoApproveUsers")) $("#setAutoApproveUsers").checked = Boolean(usersOn);
-  if ($("#ovAutoApproveUsers")) $("#ovAutoApproveUsers").checked = Boolean(usersOn);
-  if ($("#setAutoApprovePosts")) $("#setAutoApprovePosts").checked = Boolean(postsOn);
-  if ($("#ovAutoApprovePosts")) $("#ovAutoApprovePosts").checked = Boolean(postsOn);
+const AUTO_USERS_SELECTORS = ["#setAutoApproveUsers", "#ovAutoApproveUsers", "#topAutoApproveUsers"];
+const AUTO_POSTS_SELECTORS = ["#setAutoApprovePosts", "#ovAutoApprovePosts"];
+const AUTO_SHOPS_SELECTORS = ["#setAutoApproveShops", "#ovAutoApproveShops", "#topAutoApproveShops", "#shopsAutoApproveToggle"];
+let lastAutoApproveState = { users: false, posts: false, shops: false };
+function setAutoApproveGroup(selectors, on) {
+  for (const sel of selectors) {
+    const el = $(sel);
+    if (el) el.checked = Boolean(on);
+  }
+}
+function setAutoApproveUI(usersOn, postsOn, shopsOn = false) {
+  lastAutoApproveState = { users: Boolean(usersOn), posts: Boolean(postsOn), shops: Boolean(shopsOn) };
+  setAutoApproveGroup(AUTO_USERS_SELECTORS, lastAutoApproveState.users);
+  setAutoApproveGroup(AUTO_POSTS_SELECTORS, lastAutoApproveState.posts);
+  setAutoApproveGroup(AUTO_SHOPS_SELECTORS, lastAutoApproveState.shops);
   syncAutoApproveBadges();
 }
 function syncAutoApproveBadges() {
-  const usersOn = ($("#ovAutoApproveUsers")?.checked ?? $("#setAutoApproveUsers")?.checked) === true;
-  const postsOn = ($("#ovAutoApprovePosts")?.checked ?? $("#setAutoApprovePosts")?.checked) === true;
-  for (const id of ["#autoUsersStateBadge", "#ovAutoUsersStateBadge"]) {
+  const usersOn = lastAutoApproveState.users;
+  const postsOn = lastAutoApproveState.posts;
+  const shopsOn = lastAutoApproveState.shops;
+  for (const id of ["#autoUsersStateBadge", "#ovAutoUsersStateBadge", "#topAutoUsersStateBadge"]) {
     const b = $(id);
     if (b) {
       b.textContent = usersOn ? "ON" : "OFF";
@@ -1904,13 +1931,28 @@ function syncAutoApproveBadges() {
       b.classList.toggle("is-on", postsOn);
     }
   }
+  for (const id of ["#autoShopsStateBadge", "#ovAutoShopsStateBadge", "#topAutoShopsStateBadge", "#shopsAutoStateBadge"]) {
+    const b = $(id);
+    if (b) {
+      b.textContent = shopsOn ? "ON" : "OFF";
+      b.classList.toggle("is-on", shopsOn);
+    }
+  }
+  const bothBtn = $("#btnAutoApproveBoth");
+  if (bothBtn) {
+    const bothOn = usersOn && shopsOn;
+    bothBtn.textContent = bothOn ? "Auto-Approve Both: ON" : "Auto-Approve Both: OFF";
+    bothBtn.classList.toggle("is-on", bothOn);
+    bothBtn.setAttribute("aria-pressed", String(bothOn));
+  }
 }
 function collectWebsiteSettingsPayload() {
   return {
     registrationOpen: $("#setReg").checked,
     maintenanceMode: $("#setMaintenance").checked,
-    autoApproveUsers: ($("#setAutoApproveUsers")?.checked ?? $("#ovAutoApproveUsers")?.checked) === true,
-    autoApprovePosts: ($("#setAutoApprovePosts")?.checked ?? $("#ovAutoApprovePosts")?.checked) === true,
+    autoApproveUsers: lastAutoApproveState.users,
+    autoApprovePosts: lastAutoApproveState.posts,
+    autoApproveShops: lastAutoApproveState.shops,
     allPakistanEnabled: allPakistanSetting,
     countries: countryMap,
     announcement: $("#setNote").value
@@ -1935,7 +1977,7 @@ async function loadSettings() {
   $("#setReg").checked = s.registrationOpen !== false;
   $("#setMaintenance").checked = s.maintenanceMode === true;
   allPakistanSetting = isAllPakistanEnabled(s);
-  setAutoApproveUI(s.autoApproveUsers === true, s.autoApprovePosts === true);
+  setAutoApproveUI(s.autoApproveUsers === true, s.autoApprovePosts === true, s.autoApproveShops === true);
   $("#setNote").value = s.announcement || "";
   countryMap = { ...(s.countries || { [COUNTRY]: true }) };
   renderCountries();
@@ -1955,35 +1997,60 @@ $("#addCountry").addEventListener("click", () => {
   countryMap[n] = false; $("#newCountry").value = ""; renderCountries();
 });
 [
-  { sel: "#setAutoApproveUsers", pair: "#ovAutoApproveUsers", kind: "users" },
-  { sel: "#ovAutoApproveUsers", pair: "#setAutoApproveUsers", kind: "users" },
-  { sel: "#setAutoApprovePosts", pair: "#ovAutoApprovePosts", kind: "posts" },
-  { sel: "#ovAutoApprovePosts", pair: "#setAutoApprovePosts", kind: "posts" }
-].forEach(({ sel, pair, kind }) => {
-  $(sel)?.addEventListener("change", async () => {
-    const el = $(sel);
-    const pairEl = $(pair);
-    const nextState = el.checked;
-    if (pairEl) pairEl.checked = nextState;
-    syncAutoApproveBadges();
-    el.disabled = true;
-    if (pairEl) pairEl.disabled = true;
-    try {
-      await persistWebsiteSettings(
-        kind === "users"
-          ? `User auto-approve turned ${nextState ? "ON" : "OFF"}`
-          : `Post auto-approve turned ${nextState ? "ON" : "OFF"}`
-      );
-    } catch (e) {
-      el.checked = !nextState;
-      if (pairEl) pairEl.checked = !nextState;
+  { kind: "users", selectors: AUTO_USERS_SELECTORS, label: "Account auto-approve" },
+  { kind: "posts", selectors: AUTO_POSTS_SELECTORS, label: "Post auto-approve" },
+  { kind: "shops", selectors: AUTO_SHOPS_SELECTORS, label: "Shop auto-approve (Live)" }
+].forEach(({ kind, selectors, label }) => {
+  selectors.forEach(sel => {
+    $(sel)?.addEventListener("change", async () => {
+      const el = $(sel);
+      const nextState = el.checked;
+      const prevState = lastAutoApproveState[kind];
+      lastAutoApproveState = { ...lastAutoApproveState, [kind]: nextState };
+      setAutoApproveGroup(selectors, nextState);
       syncAutoApproveBadges();
-      toast(e.message, true);
-    } finally {
-      el.disabled = false;
-      if (pairEl) pairEl.disabled = false;
-    }
+      selectors.forEach(s => { const node = $(s); if (node) node.disabled = true; });
+      try {
+        await persistWebsiteSettings(`${label} turned ${nextState ? "ON" : "OFF"}`);
+      } catch (e) {
+        lastAutoApproveState = { ...lastAutoApproveState, [kind]: prevState };
+        setAutoApproveGroup(selectors, prevState);
+        syncAutoApproveBadges();
+        toast(e.message, true);
+      } finally {
+        selectors.forEach(s => { const node = $(s); if (node) node.disabled = false; });
+      }
+    });
   });
+});
+$("#btnAutoApproveBoth")?.addEventListener("click", async () => {
+  const btn = $("#btnAutoApproveBoth");
+  const nextState = !(lastAutoApproveState.users && lastAutoApproveState.shops);
+  const prevUsers = lastAutoApproveState.users;
+  const prevShops = lastAutoApproveState.shops;
+  const allTargets = [...AUTO_USERS_SELECTORS, ...AUTO_SHOPS_SELECTORS];
+  lastAutoApproveState = { ...lastAutoApproveState, users: nextState, shops: nextState };
+  setAutoApproveGroup(AUTO_USERS_SELECTORS, nextState);
+  setAutoApproveGroup(AUTO_SHOPS_SELECTORS, nextState);
+  syncAutoApproveBadges();
+  btn.disabled = true;
+  allTargets.forEach(s => { const node = $(s); if (node) node.disabled = true; });
+  try {
+    await persistWebsiteSettings(
+      nextState
+        ? "Account & Shop auto-approve turned ON (new shops go live immediately)"
+        : "Account & Shop auto-approve turned OFF (manual review mode)"
+    );
+  } catch (e) {
+    lastAutoApproveState = { ...lastAutoApproveState, users: prevUsers, shops: prevShops };
+    setAutoApproveGroup(AUTO_USERS_SELECTORS, prevUsers);
+    setAutoApproveGroup(AUTO_SHOPS_SELECTORS, prevShops);
+    syncAutoApproveBadges();
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    allTargets.forEach(s => { const node = $(s); if (node) node.disabled = false; });
+  }
 });
 $("#saveSettings").addEventListener("click", async () => {
   const btn = $("#saveSettings");

@@ -28325,4 +28325,517 @@ body[data-auth-portal="earn"] .auth-kicker {
   color: #15803D;
 }
 
+/* Admin Dashboard: Quick Auto-Approve Bar (Account + Shop Live) */
+body.admin .wmad-auto-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  background: linear-gradient(170deg, #ffffff 0%, #f2fbf5 100%);
+  border: 1px solid #c5dfd0;
+}
+body.admin .wmad-auto-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+body.admin .wmad-auto-bar-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+body.admin .wmad-auto-bar-head strong {
+  font-size: 0.98rem;
+  color: #0b2d1a;
+}
+body.admin .wmad-auto-bar-head small {
+  font-size: 0.8rem;
+  color: #426350;
+}
+body.admin .btn.wmad-auto-both-btn {
+  background: #edf2ef;
+  background-image: none;
+  color: #1c3a29;
+  border: 1px solid #b8d3c3;
+  box-shadow: none;
+  font-weight: 700;
+  white-space: nowrap;
+  padding: 8px 14px;
+  border-radius: 999px;
+}
+body.admin .btn.wmad-auto-both-btn:hover {
+  background: #e1ebe5;
+  background-image: none;
+  color: #112a1c;
+}
+body.admin .btn.wmad-auto-both-btn.is-on {
+  background: #0f6b3a;
+  background-image: none;
+  color: #ffffff;
+  border-color: #0b522c;
+}
+body.admin .btn.wmad-auto-both-btn.is-on:hover {
+  background: #0b5a30;
+  background-image: none;
+  color: #ffffff;
+}
+body.admin .wmad-auto-bar-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+}
+body.admin .wmad-auto-chip {
+  padding: 10px 14px;
+  margin: 0;
+}
+body.admin .wmad-shops-auto-box {
+  padding: 12px 16px;
+  margin: 12px 0 16px;
+}
+
+/* Admin entity cards, logos, avatars, inline payment proofs & lightbox */
+body.admin .wmad-entity-card {
+  overflow: hidden;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #d6e5dc;
+  border-radius: 16px;
+  background: #ffffff;
+}
+body.admin .wmad-entity-cover {
+  margin: -16px -16px 2px;
+  height: 112px;
+  overflow: hidden;
+  background: #edf2ef;
+  border-bottom: 1px solid #d6e5dc;
+  cursor: zoom-in;
+}
+body.admin .wmad-entity-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.2s ease;
+}
+body.admin .wmad-entity-cover:hover img {
+  transform: scale(1.02);
+}
+body.admin .wmad-entity-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+body.admin .wmad-entity-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+body.admin .wmad-entity-title {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+body.admin .wmad-entity-title strong {
+  color: #0b2d1a;
+  font-size: 1rem;
+  line-height: 1.3;
+  word-break: break-word;
+}
+body.admin .wmad-entity-title .hint {
+  margin: 0;
+}
+body.admin .wmad-entity-logo {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+  border-radius: 14px;
+  border: 1px solid #d6e5dc;
+  background: #edf2ef;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+body.admin .wmad-entity-logo.is-img {
+  cursor: zoom-in;
+}
+body.admin .wmad-entity-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+body.admin .wmad-entity-logo.is-monogram {
+  background: #e6f2eb;
+  color: #0f6b3a;
+  font-weight: 800;
+  font-size: 0.98rem;
+  letter-spacing: 0.03em;
+}
+body.admin .wmad-entity-logo.is-xs {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 7px;
+  font-size: 0.65rem;
+}
+body.admin .wmad-entity-avatar {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  border-radius: 999px;
+  border: 2px solid #d6e5dc;
+  background: #e6f2eb;
+  color: #0f6b3a;
+  font-weight: 800;
+  font-size: 0.95rem;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+body.admin .wmad-entity-avatar.is-sm {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  font-size: 0.68rem;
+  border-width: 1px;
+}
+body.admin .wmad-entity-avatar img,
+body.admin .wmad-q-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+body.admin .wmad-q-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  background: #e6f2eb;
+  color: #0f6b3a;
+  font-weight: 800;
+  font-size: 0.85rem;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+body.admin .wmad-q-thumb-img,
+body.admin .wmad-top-img,
+body.admin .wmad-click-zoom {
+  cursor: zoom-in;
+}
+body.admin .wmad-owner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: #365242;
+  font-weight: 600;
+  flex-wrap: wrap;
+}
+body.admin .wmad-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+body.admin .wmad-detail-cell {
+  background: #f5f9f6;
+  border: 1px solid #e1ece5;
+  border-radius: 10px;
+  padding: 7px 10px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+body.admin .wmad-detail-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+  color: #557061;
+}
+body.admin .wmad-detail-val {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #132e1e;
+  word-break: break-word;
+}
+body.admin .wmad-pay-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+body.admin .wmad-pay-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #edf6f0;
+  border: 1px solid #cce2d5;
+  color: #173f29;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+body.admin .wmad-pay-chip b {
+  color: #0f6b3a;
+}
+body.admin .wmad-entity-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #2c4336;
+  background: #f8fbf9;
+  border-left: 3px solid #0f6b3a;
+  padding: 8px 10px;
+  border-radius: 0 8px 8px 0;
+}
+body.admin .wmad-proof-layout {
+  display: grid;
+  grid-template-columns: minmax(170px, 210px) 1fr;
+  gap: 14px;
+  align-items: start;
+}
+body.admin .wmad-deal-media-grid {
+  display: grid;
+  grid-template-columns: minmax(140px, 165px) minmax(150px, 185px) 1fr;
+  gap: 12px;
+  align-items: start;
+}
+body.admin .wmad-proof-thumb-box {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #d6e5dc;
+  border-radius: 12px;
+  background: #f7faf8;
+}
+body.admin .wmad-proof-thumb-box.is-receipt {
+  border-color: #9ecbb0;
+  background: #eff7f2;
+}
+body.admin .wmad-proof-thumb-box.is-missing {
+  border-style: dashed;
+  background: #fafafa;
+}
+body.admin .wmad-media-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #2f5841;
+}
+body.admin .wmad-proof-frame {
+  width: 100%;
+  min-height: 132px;
+  max-height: 196px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #e9f1ec;
+  display: grid;
+  place-items: center;
+}
+body.admin .wmad-proof-frame .wm-pay-admin-thumb {
+  width: 100%;
+  height: 158px;
+  object-fit: cover;
+  display: block;
+  border-radius: 9px;
+  border: 0;
+}
+body.admin .wmad-proof-status {
+  padding: 12px;
+  text-align: center;
+  font-size: 0.78rem;
+}
+body.admin .wmad-btn-proof {
+  border: 1px solid #0f6b3a;
+  background: #edf6f0;
+  color: #0f6b3a;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+body.admin .wmad-btn-proof:hover {
+  background: #dff0e5;
+}
+body.admin .wmad-top-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid #d6e5dc;
+  flex: 0 0 34px;
+}
+dialog.wmad-lightbox-dlg {
+  width: min(92vw, 760px);
+  max-height: 92vh;
+  padding: 16px;
+  border: 1px solid #d6e5dc;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0b2d1a;
+  box-shadow: 0 24px 60px rgba(8, 32, 18, 0.28);
+}
+dialog.wmad-lightbox-dlg::backdrop {
+  background: rgba(8, 28, 16, 0.62);
+}
+.wmad-lightbox-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.wmad-lightbox-head h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  color: #0b2d1a;
+}
+.wmad-lightbox-head .hint {
+  margin: 3px 0 0;
+}
+.wmad-lightbox-body {
+  background: #f2f6f3;
+  border-radius: 12px;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+  max-height: 74vh;
+  overflow: auto;
+}
+.wmad-lightbox-body img {
+  max-width: 100%;
+  max-height: 70vh;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  display: block;
+}
+@media (max-width: 900px) {
+  body.admin .wmad-proof-layout,
+  body.admin .wmad-deal-media-grid {
+    grid-template-columns: 1fr;
+  }
+  body.admin .wmad-proof-frame .wm-pay-admin-thumb {
+    height: 190px;
+  }
+  body.admin .wmad-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  body.admin .wmad-detail-grid {
+    grid-template-columns: 1fr;
+  }
+  body.admin .wmad-entity-cover {
+    height: 92px;
+  }
+}
+
+/* Crisp status badges, admin note inputs & filter bars on marketplace cards */
+body.admin .wmad-entity-card .admin-contact-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+body.admin .wmad-entity-card .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  background: #edf2ef;
+  color: #244232;
+  border: 1px solid #cfe0d6;
+  white-space: nowrap;
+}
+body.admin .wmad-entity-card .badge-approved,
+body.admin .wmad-entity-card .badge-APPROVED {
+  background: #e6f6ed;
+  color: #0b5d31;
+  border-color: #b4dfc6;
+}
+body.admin .wmad-entity-card .badge-pending,
+body.admin .wmad-entity-card .badge-PENDING,
+body.admin .wmad-entity-card .badge-PENDING_ADMIN {
+  background: #fff5df;
+  color: #8a5600;
+  border-color: #f0d290;
+}
+body.admin .wmad-entity-card .badge-rejected,
+body.admin .wmad-entity-card .badge-REJECTED {
+  background: #fdeceb;
+  color: #b42318;
+  border-color: #f3c1bd;
+}
+body.admin .wmad-entity-card .wm-pay-admin-note {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 10px 0 8px;
+  padding: 9px 12px;
+  border: 1px solid #c9dcd0;
+  border-radius: 10px;
+  background: #fbfdfb;
+  color: #132e1e;
+  font-size: 0.86rem;
+  outline: none;
+}
+body.admin .wmad-entity-card .wm-pay-admin-note:focus {
+  border-color: #0f6b3a;
+  box-shadow: 0 0 0 3px rgba(15, 107, 58, 0.12);
+  background: #ffffff;
+}
+body.admin .wmad-entity-card .admin-contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+body.admin #tab-payments .admin-filter-row,
+body.admin #tab-shops .admin-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+body.admin #paymentsSearchInput,
+body.admin #adminDealsSearchInput,
+body.admin #adminShopsSearchInput {
+  min-width: 240px;
+  flex: 1 1 260px;
+  max-width: 360px;
+  padding: 8px 12px;
+  border: 1px solid #c9dcd0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #132e1e;
+  font-size: 0.86rem;
+}
+body.admin #paymentsStatusFilter,
+body.admin #adminDealsStatusFilter,
+body.admin #adminShopsStatusFilter {
+  padding: 8px 12px;
+  border: 1px solid #c9dcd0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #132e1e;
+  font-size: 0.86rem;
+}
+
 

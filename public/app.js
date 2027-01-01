@@ -168,9 +168,9 @@ function updateHomeAuthViews(user, profile, isAdm) {
     subtitle = user.email || "";
     badgeClass = "badge-APPROVED";
     badgeLabel = "VERIFIED";
-    primaryHref = "lost-found.html";
-    primaryLabel = "Browse Lost & Found";
-    if (sideLogin) { sideLogin.href = "lost-found.html"; sideLogin.querySelector("span").textContent = "Browse Board"; }
+    primaryHref = "shops.html";
+    primaryLabel = "Open Bazaar";
+    if (sideLogin) sideLogin.hidden = true;
     if (sideSignup) sideSignup.hidden = true;
   } else if (!profile) {
     title = "Complete Your Registration";
@@ -385,9 +385,6 @@ function buildNav(user) {
       } else if (p && p.status === "PENDING") {
         linkText = "Approval Status";
         linkHref = "pending.html";
-      } else if (isAdm) {
-        linkText = "Browse Board";
-        linkHref = "lost-found.html";
       }
       if (linkText && linkHref) {
         const dashLink = document.createElement("a");
