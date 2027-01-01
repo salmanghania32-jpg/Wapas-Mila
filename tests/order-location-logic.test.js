@@ -6,7 +6,8 @@ import {
   mapsDirectionsUrl,
   formatLocationAccuracy,
   formatLocationCoords,
-  requestBrowserLocation
+  requestBrowserLocation,
+  requestExactGpsLocation
 } from "../public/order-location-logic.js";
 
 test("normalizeDeliveryLocation validates and rounds valid coordinates", () => {
@@ -101,4 +102,101 @@ test("requestBrowserLocation reports unsupported browsers cleanly", async () => 
     () => requestBrowserLocation({}),
     err => err.code === "UNSUPPORTED"
   );
+});
+
+test("requestExactGpsLocation picks lowest-accuracy watchPosition fix and uses enableHighAccuracy + maximumAge 0", async () => {
+  let receivedOpts = null;
+  let clearedId = null;
+  const progress = [];
+  const fakeNav = {
+    geolocation: {
+      watchPosition(onSuccess, _onError, opts) {
+        receivedOpts = opts;
+        setTimeout(() => onSuccess({ coords: { latitude: 31.45, longitude: 73.13, accuracy: 420 } }), 5);
+        setTimeout(() => onSuccess({ coords: { latitude: 30.8291, longitude: 72.0789, accuracy: 22 } }), 15);
+        return 77;
+      },
+      clearWatch(id) {
+        clearedId = id;
+      }
+    }
+  };
+  const loc = await requestExactGpsLocation(fakeNav, {
+    maxWaitMs: 1200,
+    targetAccuracyMeters: 80,
+    onProgress: p => progress.push(p.accuracy)
+  });
+  assert.equal(receivedOpts.enableHighAccuracy, true);
+  assert.equal(receivedOpts.maximumAge, 0);
+  assert.equal(clearedId, 77);
+  assert.deepEqual(progress, [420, 22]);
+  assert.deepEqual(loc, { lat: 30.8291, lng: 72.0789, accuracy: 22 });
+});
+
+test("requestExactGpsLocation rejects coarse cell-tower/ISP readings (>500m) with LOW_ACCURACY", async () => {
+  let clearedId = null;
+  const fakeNav = {
+    geolocation: {
+      watchPosition(onSuccess) {
+        setTimeout(() => onSuccess({ coords: { latitude: 31.4504, longitude: 73.135, accuracy: 15000 } }), 5);
+        return 91;
+      },
+      clearWatch(id) {
+        clearedId = id;
+      }
+    }
+  };
+  await assert.rejects(
+    () => requestExactGpsLocation(fakeNav, { maxWaitMs: 1000, maxAccuracyMeters: 500 }),
+    err => err.code === "LOW_ACCURACY" && /exact gps/i.test(err.message)
+  );
+  assert.equal(clearedId, 91);
+});
+
+test("requestExactGpsLocation rejects permission denied immediately and clears watch", async () => {
+  let clearedId = null;
+  const fakeNav = {
+    geolocation: {
+      watchPosition(_onSuccess, onError) {
+        setTimeout(() => onError({ code: 1 }), 5);
+        return 55;
+      },
+      clearWatch(id) {
+        clearedId = id;
+      }
+    }
+  };
+  await assert.rejects(
+    () => requestExactGpsLocation(fakeNav, { maxWaitMs: 2000 }),
+    err => err.code === 1 && /permission/i.test(err.message)
+  );
+  assert.equal(clearedId, 55);
+});
+
+test("requestExactGpsLocation enforces accuracy limit in getCurrentPosition fallback", async () => {
+  const calls = [];
+  const coarseNav = {
+    geolocation: {
+      getCurrentPosition(onSuccess, _onError, opts) {
+        calls.push(opts);
+        onSuccess({ coords: { latitude: 31.45, longitude: 73.13, accuracy: 4500 } });
+      }
+    }
+  };
+  await assert.rejects(
+    () => requestExactGpsLocation(coarseNav, { maxAccuracyMeters: 500 }),
+    err => err.code === "LOW_ACCURACY"
+  );
+  assert.equal(calls[0].enableHighAccuracy, true);
+  assert.equal(calls[0].maximumAge, 0);
+
+  const exactNav = {
+    geolocation: {
+      getCurrentPosition(onSuccess) {
+        onSuccess({ coords: { latitude: 30.8291, longitude: 72.0789, accuracy: 18 } });
+      }
+    }
+  };
+  const loc = await requestExactGpsLocation(exactNav, { maxAccuracyMeters: 500 });
+  assert.deepEqual(loc, { lat: 30.8291, lng: 72.0789, accuracy: 18 });
 });

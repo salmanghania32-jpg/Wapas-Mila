@@ -18,7 +18,8 @@ import {
   mapsPinUrl,
   mapsDirectionsUrl,
   formatLocationAccuracy,
-  formatLocationCoords
+  formatLocationCoords,
+  requestExactGpsLocation
 } from "./order-location-logic.js";
 import { resolveResellerToggleState } from "./manual-payout-ledger-logic.js";
 import {
@@ -49,6 +50,7 @@ let sadaPayCopyNumber = "03017088369";
 
 let shopCoverDataUrl = "";
 let shopRemoveCover = false;
+let shopPinnedLocation = null;
 
 let prodImgDataUrl = "";
 let prodRemoveImg = false;
@@ -1544,6 +1546,8 @@ function fillShopForm(shop) {
   syncCategoryPills(catVal);
   if ($("#smShopCity")) $("#smShopCity").value = shop?.city || "";
   if ($("#smShopArea")) $("#smShopArea").value = shop?.area || "";
+  shopPinnedLocation = normalizeDeliveryLocation(shop?.shopLocation || null);
+  syncShopPinUI(shopPinnedLocation ? "ready" : "idle");
   if ($("#smShopWhatsapp")) $("#smShopWhatsapp").value = shop?.whatsapp || "";
   if ($("#smShopTiming")) $("#smShopTiming").value = shop?.timing || "9:00 AM – 9:00 PM";
   if ($("#smShopDesc")) $("#smShopDesc").value = shop?.description || "";
@@ -2654,6 +2658,71 @@ $("#smLockRefreshBtn")?.addEventListener("click", async () => {
   }
 });
 
+function syncShopPinUI(mode = "idle", message = "") {
+  const picker = $("#smShopLocPicker");
+  const btn = $("#smShopPinBtn");
+  const btnTxt = $("#smShopPinBtnText");
+  const mapLink = $("#smShopPinMapLink");
+  const clearBtn = $("#smShopPinClearBtn");
+  const status = $("#smShopPinStatus");
+  if (!picker || !btn || !status) return;
+  picker.classList.remove("is-ready", "is-loading", "is-error");
+  if (mode === "loading") {
+    picker.classList.add("is-loading");
+    btn.disabled = true;
+    if (btnTxt) btnTxt.textContent = "Exact GPS mil raha...";
+    if (mapLink) mapLink.hidden = true;
+    if (clearBtn) clearBtn.hidden = true;
+    status.textContent = message || "Exact mobile GPS lock ho raha hai (galat/area location ignore hoti hai)...";
+    return;
+  }
+  btn.disabled = false;
+  const loc = normalizeDeliveryLocation(shopPinnedLocation);
+  if (mode === "ready" && loc) {
+    picker.classList.add("is-ready");
+    if (btnTxt) btnTxt.textContent = "Dobara Pin Lagao";
+    if (mapLink) { mapLink.href = mapsPinUrl(loc); mapLink.hidden = false; }
+    if (clearBtn) clearBtn.hidden = false;
+    const acc = formatLocationAccuracy(loc);
+    status.textContent = `✓ Dukaan ki pin save hai: ${formatLocationCoords(loc)}${acc ? ` · ${acc}` : ""}`;
+    return;
+  }
+  if (btnTxt) btnTxt.textContent = "Meri Dukaan Ki Pin Lagao";
+  if (mapLink) mapLink.hidden = true;
+  if (clearBtn) clearBtn.hidden = true;
+  if (mode === "error") {
+    picker.classList.add("is-error");
+    status.textContent = message || "Location nahi mil saki. GPS/browser permission on karein aur dobara try karein.";
+  } else {
+    status.textContent = message || "Optional: dukaan ki GPS pin lagayein taake qareeb walay buyers ko aap ki dukaan sab se upar dikhe.";
+  }
+}
+
+$("#smShopPinBtn")?.addEventListener("click", async () => {
+  syncShopPinUI("loading");
+  try {
+    const loc = await requestExactGpsLocation(navigator, {
+      onProgress: (p) => {
+        if (p && p.accuracy !== null) {
+          const hint = p.accuracy > 500
+            ? `Abhi signal kamzor hai (±${p.accuracy} m) — exact GPS ka intezar...`
+            : `Exact GPS lock ho raha hai (±${p.accuracy} m)...`;
+          syncShopPinUI("loading", hint);
+        }
+      }
+    });
+    shopPinnedLocation = loc;
+    syncShopPinUI("ready");
+  } catch (err) {
+    syncShopPinUI("error", err?.message || "Exact GPS nahi mil saka. Upar mobile Location ON kar ke dobara pin lagayein.");
+  }
+});
+
+$("#smShopPinClearBtn")?.addEventListener("click", () => {
+  shopPinnedLocation = null;
+  syncShopPinUI("idle");
+});
+
 $("#smShopForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (selectedShopId && !guardApprovedAction(true)) return;
@@ -2689,6 +2758,7 @@ $("#smShopForm")?.addEventListener("submit", async e => {
     customCategory,
     city,
     area: $("#smShopArea")?.value.trim() || "",
+    shopLocation: normalizeDeliveryLocation(shopPinnedLocation),
     whatsapp,
     timing: $("#smShopTiming")?.value.trim() || "9:00 AM – 9:00 PM",
     description: $("#smShopDesc")?.value.trim() || "",

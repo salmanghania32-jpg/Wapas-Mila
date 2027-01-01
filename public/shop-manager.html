@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=122">
+<link rel="stylesheet" href="style.css?v=126">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -562,6 +562,27 @@
             </div>
           </div>
 
+          <!-- 3b. Dukaan Ki Location Pin (Nazdeeki buyers ke liye) -->
+          <div class="sc-field-card sc-pin-card">
+            <span class="sc-field-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5.4 8 12 8 12s8-6.6 8-12a8 8 0 0 0-8-8Z"/></svg>
+            </span>
+            <div class="sc-field-body">
+              <label>Dukaan Ki Location Pin <span class="sc-opt">(Nazdeeki buyers ke liye)</span></label>
+              <div class="wm-loc-picker" id="smShopLocPicker">
+                <div class="wm-loc-actions">
+                  <button type="button" class="wm-loc-btn" id="smShopPinBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                    <span id="smShopPinBtnText">Meri Dukaan Ki Pin Lagao</span>
+                  </button>
+                  <a class="wm-loc-link" id="smShopPinMapLink" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" hidden>Map Dekho ↗</a>
+                  <button type="button" class="wm-loc-clear" id="smShopPinClearBtn" hidden>Hatao</button>
+                </div>
+                <p class="wm-loc-status" id="smShopPinStatus" role="status" aria-live="polite">Optional: dukaan ki GPS pin lagayein taake qareeb walay buyers ko aap ki dukaan sab se upar dikhe.</p>
+              </div>
+            </div>
+          </div>
+
           <!-- 4. WhatsApp Number -->
           <div class="sc-field-card sc-wa-card">
             <span class="sc-field-ico" aria-hidden="true">
@@ -648,23 +669,37 @@
             </div>
           </div>
 
-          <!-- Compact Optional Details Accordion (so form has everything while staying ultra easy) -->
-          <details class="sc-extra-acc" id="scCreateExtraAcc">
-            <summary>
-              <span>⚙ Timing &amp; Delivery Details <em>(Optional)</em></span>
-              <span class="sc-pd-chev" aria-hidden="true">▾</span>
-            </summary>
-            <div class="sc-extra-body">
-              <div class="wm-form-2col wm-mobile-2col">
-                <div class="field"><label for="smShopTiming">Dukaan Timing</label><input id="smShopTiming" maxlength="80" placeholder="9 AM – 9 PM" value="9:00 AM – 9:00 PM"></div>
-                <div class="field"><label for="smShopDeliveryFee">Delivery Fee (Rs.)</label><input id="smShopDeliveryFee" type="number" min="0" max="20000" value="150" placeholder="0 = Free"></div>
-              </div>
-              <div class="wm-form-2col wm-mobile-2col">
-                <div class="field"><label for="smShopFreeDeliveryMin">Free Delivery Above (Rs.)</label><input id="smShopFreeDeliveryMin" type="number" min="0" max="1000000" value="3000" placeholder="0 = No limit"></div>
-                <div class="field"><label for="smShopDesc">Short Description</label><input id="smShopDesc" maxlength="600" placeholder="Kya bechte ho? Delivery info..."></div>
+          <!-- Always-Visible Timing & Delivery Card (clearly shown in My Shop form) -->
+          <section class="sc-delivery-card" id="scCreateExtraAcc" aria-labelledby="scDelCardTitle">
+            <div class="sc-del-head">
+              <span class="sc-del-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              </span>
+              <div>
+                <h3 id="scDelCardTitle">Dukaan Timing &amp; Delivery Charges</h3>
+                <small>Customers ko yeh timing aur delivery charges checkout par nazar aayenge.</small>
               </div>
             </div>
-          </details>
+            <div class="sc-del-grid">
+              <div class="field">
+                <label for="smShopTiming">Dukaan Timing</label>
+                <input id="smShopTiming" maxlength="80" placeholder="e.g. 9 AM – 9 PM" value="9:00 AM – 9:00 PM">
+              </div>
+              <div class="field">
+                <label for="smShopDeliveryFee">Delivery Fee (Rs.)</label>
+                <input id="smShopDeliveryFee" type="number" min="0" max="20000" value="150" placeholder="0 = Free Delivery">
+              </div>
+              <div class="field">
+                <label for="smShopFreeDeliveryMin">Free Delivery Above (Rs.)</label>
+                <input id="smShopFreeDeliveryMin" type="number" min="0" max="1000000" value="3000" placeholder="0 = Koi hadd nahi">
+              </div>
+              <div class="field">
+                <label for="smShopDesc">Short Description</label>
+                <input id="smShopDesc" maxlength="600" placeholder="Kya bechte ho? Delivery info...">
+              </div>
+            </div>
+            <p class="sc-del-hint">Tip: <strong>Delivery Fee = 0</strong> rakhne se aap ki dukaan par <strong>FREE Delivery</strong> show hogi.</p>
+          </section>
 
           <p class="sc-soft-tip" id="scSoftTip">
             <span aria-hidden="true">💡</span>
@@ -1316,7 +1351,7 @@
 </dialog>
 
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shop-manager.js?v=18"></script>
+<script type="module" src="shop-manager.js?v=20"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

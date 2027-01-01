@@ -11,7 +11,9 @@ import {
   mapsPinUrl,
   formatLocationAccuracy,
   formatLocationCoords,
-  requestBrowserLocation
+  requestBrowserLocation,
+  requestExactGpsLocation,
+  MAX_EXACT_GPS_ACCURACY_METERS
 } from "./order-location-logic.js";
 import {
   extractSelectableVariantGroups,
@@ -20,6 +22,14 @@ import {
   formatVariantSummary,
   getProductGalleryUrls
 } from "./product-specs-logic.js";
+import {
+  normalizeShopLocation,
+  extractAvailableCities,
+  enrichShopWithDistance,
+  enrichProductWithDistance,
+  sortShopsByNearest,
+  buildNearbyStatusText
+} from "./nearby-logic.js";
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -37,6 +47,42 @@ let dealsTimerHandle = null;
 let showAllProds = false;
 let showAllShops = false;
 let productsRenderLimit = 12;
+
+const BUYER_LOC_STORAGE_KEY = "wm_buyer_loc_v1";
+const BUYER_CITY_STORAGE_KEY = "wm_buyer_city_v1";
+let buyerLocation = null;
+let buyerLocSource = "gps";
+let buyerCityHint = "";
+let buyerLocLoading = false;
+let buyerLocProgressMsg = "";
+let buyerShowCityPick = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(BUYER_LOC_STORAGE_KEY) || "null");
+  const norm = normalizeShopLocation(saved);
+  const isRealExactGps = Boolean(
+    saved?.source === "gps" &&
+    norm &&
+    norm.accuracy !== null &&
+    norm.accuracy <= MAX_EXACT_GPS_ACCURACY_METERS
+  );
+  if (isRealExactGps) {
+    buyerLocation = norm;
+    buyerLocSource = "gps";
+  } else if (saved) {
+    // Purge legacy IP-based "auto" (e.g., Faisalabad instead of Shorkot) or coarse readings.
+    localStorage.removeItem(BUYER_LOC_STORAGE_KEY);
+    if (saved.source === "auto") {
+      localStorage.removeItem(BUYER_CITY_STORAGE_KEY);
+    }
+  }
+} catch { /* ignore */ }
+try {
+  const savedCity = String(localStorage.getItem(BUYER_CITY_STORAGE_KEY) || "").trim().slice(0, 60);
+  if (!buyerLocation && savedCity) {
+    buyerCityHint = savedCity;
+    buyerLocSource = "city";
+  }
+} catch { /* ignore */ }
 
 const FREE_DELIVERY_THRESHOLD = 3000;
 const STANDARD_DELIVERY_FEE = 150;
@@ -372,7 +418,15 @@ function renderProductCard(prod) {
       h("h3", { class: `bz-prod-title${!outOfStock ? " is-clickable" : ""}`, text: prod.title, onclick: openCardCheckout }),
       specLine ? h("p", { class: "bz-prod-specs", text: specLine }) : null,
       h("p", { class: "bz-prod-shop", text: prod.shopName || "Verified Dukaan" }),
-      h("p", { class: "bz-prod-city", text: `${prod.shopCity || "Pakistan"}${prod.shopVerified !== false ? " ✓" : ""}` }),
+      h("div", { class: "bz-prod-loc-row" },
+        h("span", { class: "bz-prod-city", text: `${prod.shopCity || "Pakistan"}${prod.shopVerified !== false ? " ✓" : ""}` }),
+        prod.distanceLabel
+          ? h("span", {
+              class: `bz-near-badge${prod.isNearby ? "" : " is-far"}`,
+              text: prod.isNearby ? `Nazdeek · ${prod.distanceLabel}` : prod.distanceLabel
+            })
+          : (prod.isCityMatch ? h("span", { class: "bz-near-badge is-city", text: "Aap Ka Shehar" }) : null)
+      ),
       h("div", { class: "bz-prod-price" },
         h("strong", { text: fmtRs(prod.price) }),
         prod.originalPrice > prod.price ? h("s", { text: fmtRs(prod.originalPrice) }) : null
@@ -410,7 +464,15 @@ function renderShopRow(shop) {
       h("strong", { text: shop.name }),
       shop.verified !== false ? h("span", { class: "bz-vtick", "aria-label": "Verified", text: "✓" }) : null
     ),
-    h("span", { class: "bz-shop-rating", text: ratingText }),
+    h("div", { class: "bz-shop-rating-row" },
+      h("span", { class: "bz-shop-rating", text: ratingText }),
+      shop.distanceLabel
+        ? h("span", {
+            class: `bz-near-badge${shop.isNearby ? "" : " is-far"}`,
+            text: shop.isNearby ? `Nazdeek · ${shop.distanceLabel}` : shop.distanceLabel
+          })
+        : (shop.isCityMatch ? h("span", { class: "bz-near-badge is-city", text: "Aap Ka Shehar" }) : null)
+    ),
     h("div", { class: "bz-shop-status-line" },
       h("span", { class: `bz-open-pill${isOpen ? "" : " is-closed"}`, text: isOpen ? "● Dukaan Khuli hai" : "● Dukaan Band hai" }),
       shop.timing ? h("small", { text: shop.timing }) : null
@@ -434,7 +496,7 @@ function syncActiveChips() {
     chips.push(h("button", { type: "button", class: "bz-active-chip", onclick: onRemove }, `${label} ×`));
   };
   if (filterState.sort !== "best") {
-    const labels = { price_asc: "Kam Rate", price_desc: "Bara Rate", bestseller: "Zyada Sale", discount: "Zyada % OFF", rating: "Best Rating", newest: "Naye" };
+    const labels = { nearest: "Kareeb Shop", price_asc: "Kam Rate", price_desc: "Bara Rate", bestseller: "Zyada Sale", discount: "Zyada % OFF", rating: "Best Rating", newest: "Naye" };
     addChip(labels[filterState.sort] || filterState.sort, () => { filterState.sort = "best"; applyAndRender(); });
   }
   if (filterState.category) {
@@ -488,8 +550,219 @@ function syncFilterControlsUI() {
   if ($("#bzSearchClearBtn")) $("#bzSearchClearBtn").hidden = !filterState.search;
 }
 
+function renderNearbyCityChips() {
+  const chipsBox = $("#bzNearbyCityChips");
+  if (!chipsBox) return;
+  const cities = extractAvailableCities(allShopsCache, 8);
+  if (!cities.length) {
+    chipsBox.hidden = true;
+    chipsBox.replaceChildren();
+    return;
+  }
+  chipsBox.hidden = false;
+  chipsBox.replaceChildren(
+    ...cities.map(cityName =>
+      h("button", {
+        type: "button",
+        class: `bz-nb-city-chip${buyerCityHint.toLowerCase() === cityName.toLowerCase() ? " is-active" : ""}`,
+        onclick: () => selectBuyerCity(cityName)
+      }, cityName)
+    )
+  );
+}
+
+function selectBuyerCity(cityName) {
+  const clean = String(cityName || "").trim().slice(0, 60);
+  if (!clean) return;
+  buyerCityHint = clean;
+  buyerLocation = null;
+  buyerLocSource = "city";
+  buyerShowCityPick = false;
+  try {
+    localStorage.removeItem(BUYER_LOC_STORAGE_KEY);
+    localStorage.setItem(BUYER_CITY_STORAGE_KEY, clean);
+  } catch { /* ignore */ }
+  filterState.city = "";
+  filterState.sort = "nearest";
+  syncNearbyBannerUI();
+  applyAndRender();
+}
+
+function syncNearbyBannerUI() {
+  const banner = $("#bzNearbyBanner");
+  const title = $("#bzNearbyTitle");
+  const desc = $("#bzNearbyDesc");
+  const enableBtn = $("#bzNearbyEnableBtn");
+  const retryBtn = $("#bzNearbyRetryBtn");
+  const offBtn = $("#bzNearbyOffBtn");
+  const chipsBox = $("#bzNearbyCityChips");
+  if (!banner) return;
+
+  banner.classList.remove("is-active", "is-loading", "is-error", "is-city-pick");
+  if (chipsBox) chipsBox.hidden = true;
+
+  if (buyerLocLoading) {
+    banner.classList.add("is-loading");
+    if (title) title.textContent = "Exact GPS Lock Ho Raha Hai...";
+    if (desc) desc.textContent = buyerLocProgressMsg || "Sirf exact mobile GPS liya ja raha hai — galat/area location ignore hoti hai.";
+    if (enableBtn) { enableBtn.hidden = false; enableBtn.disabled = true; enableBtn.textContent = "GPS Lock..."; }
+    if (retryBtn) retryBtn.hidden = true;
+    if (offBtn) offBtn.hidden = true;
+    return;
+  }
+
+  if (enableBtn) { enableBtn.disabled = false; enableBtn.textContent = "Exact GPS On Karo"; }
+
+  if (buyerLocation && buyerLocSource === "gps") {
+    banner.classList.add("is-active");
+    const accBadge = buyerLocation.accuracy !== null ? ` (±${buyerLocation.accuracy} m)` : "";
+    if (title) title.textContent = `✓ Exact GPS On${accBadge}`;
+    if (desc) desc.textContent = buildNearbyStatusText(buyerLocation, allShopsCache, undefined, { source: "gps" });
+    if (enableBtn) enableBtn.hidden = true;
+    if (retryBtn) { retryBtn.hidden = false; retryBtn.textContent = "Dobara Check"; }
+    if (offBtn) offBtn.hidden = false;
+    return;
+  }
+
+  if (buyerCityHint) {
+    banner.classList.add("is-active");
+    if (title) title.textContent = `✓ Kareeb Shop Upar Hain — ${buyerCityHint}`;
+    if (desc) desc.textContent = buildNearbyStatusText(null, allShopsCache, undefined, { buyerCity: buyerCityHint, source: "city" });
+    if (enableBtn) enableBtn.hidden = true;
+    if (retryBtn) { retryBtn.hidden = false; retryBtn.textContent = "Exact GPS"; }
+    if (offBtn) offBtn.hidden = false;
+    return;
+  }
+
+  if (buyerShowCityPick) {
+    banner.classList.add("is-city-pick");
+    if (title) title.textContent = "Exact GPS Abhi Nahi Mila";
+    if (desc) desc.textContent = "Galat shehar bachane ke liye auto-IP band hai. Upar mobile Location ON kar ke Exact GPS dabayein, ya apna shehar 1 tap me chunein.";
+    if (enableBtn) enableBtn.hidden = true;
+    if (retryBtn) { retryBtn.hidden = false; retryBtn.textContent = "Exact GPS"; }
+    if (offBtn) offBtn.hidden = true;
+    renderNearbyCityChips();
+    return;
+  }
+
+  if (title) title.textContent = "Location On Karo — Kareeb Shop Dekho";
+  if (desc) desc.textContent = buildNearbyStatusText(null, allShopsCache);
+  if (enableBtn) enableBtn.hidden = false;
+  if (retryBtn) retryBtn.hidden = true;
+  if (offBtn) offBtn.hidden = true;
+}
+
+function saveExactBuyerGps(norm, { switchSort = false } = {}) {
+  buyerLocation = norm;
+  buyerLocSource = "gps";
+  buyerCityHint = "";
+  buyerShowCityPick = false;
+  try {
+    localStorage.setItem(BUYER_LOC_STORAGE_KEY, JSON.stringify({ ...norm, source: "gps", city: "" }));
+    localStorage.removeItem(BUYER_CITY_STORAGE_KEY);
+  } catch { /* ignore */ }
+  filterState.city = "";
+  if (switchSort || filterState.sort === "best") filterState.sort = "nearest";
+  loadDeals();
+}
+
+async function trySilentBrowserGps() {
+  try {
+    const loc = await requestExactGpsLocation(navigator);
+    const norm = normalizeShopLocation(loc);
+    if (!norm) return false;
+    saveExactBuyerGps(norm);
+    syncNearbyBannerUI();
+    applyAndRender();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function watchGeoPermissionChanges() {
+  try {
+    if (!navigator.permissions?.query) return;
+    const status = await navigator.permissions.query({ name: "geolocation" });
+    const handleGranted = () => {
+      if (status.state === "granted" && (!buyerLocation || buyerLocSource !== "gps")) {
+        trySilentBrowserGps();
+      }
+    };
+    handleGranted();
+    if (typeof status.addEventListener === "function") {
+      status.addEventListener("change", handleGranted);
+    } else {
+      status.onchange = handleGranted;
+    }
+  } catch { /* ignore unsupported permissions API */ }
+}
+
+async function enableBuyerLocation({ switchSort = true, silent = false } = {}) {
+  if (buyerLocLoading) return;
+  if (!silent) {
+    buyerLocLoading = true;
+    buyerLocProgressMsg = "";
+    buyerShowCityPick = false;
+    syncNearbyBannerUI();
+  }
+  try {
+    const loc = await requestExactGpsLocation(navigator, {
+      onProgress: (p) => {
+        if (silent || !p || p.accuracy === null) return;
+        buyerLocProgressMsg = p.accuracy > MAX_EXACT_GPS_ACCURACY_METERS
+          ? `Signal kamzor hai (±${p.accuracy} m) — exact GPS ka intezar...`
+          : `Exact GPS lock ho raha hai (±${p.accuracy} m)...`;
+        syncNearbyBannerUI();
+      }
+    });
+    const norm = normalizeShopLocation(loc);
+    if (norm) {
+      saveExactBuyerGps(norm, { switchSort });
+      return;
+    }
+    if (!silent) buyerShowCityPick = true;
+  } catch {
+    // Never fall back to IP-based location (avoids wrong cities like Faisalabad for Shorkot).
+    if (!silent) {
+      buyerShowCityPick = true;
+    }
+  } finally {
+    buyerLocLoading = false;
+    buyerLocProgressMsg = "";
+    syncNearbyBannerUI();
+    applyAndRender();
+  }
+}
+
+function disableBuyerLocation() {
+  buyerLocation = null;
+  buyerCityHint = "";
+  buyerLocSource = "gps";
+  buyerLocLoading = false;
+  buyerLocProgressMsg = "";
+  buyerShowCityPick = false;
+  try {
+    localStorage.removeItem(BUYER_LOC_STORAGE_KEY);
+    localStorage.removeItem(BUYER_CITY_STORAGE_KEY);
+  } catch { /* ignore */ }
+  if (filterState.sort === "nearest") filterState.sort = "best";
+  syncNearbyBannerUI();
+  applyAndRender();
+}
+
+function buildShopMap() {
+  const shopMap = new Map();
+  for (const s of allShopsCache) {
+    if (s && s.id) shopMap.set(s.id, s);
+  }
+  return shopMap;
+}
+
 function getFilteredProducts() {
-  return filterAndSortProducts(allProductsCache, allShopsCache, filterState);
+  const shopMap = buildShopMap();
+  const enrichedProds = allProductsCache.map(p => enrichProductWithDistance(p, buyerLocation, shopMap, undefined, buyerCityHint));
+  return filterAndSortProducts(enrichedProds, allShopsCache, filterState);
 }
 
 function applyAndRender() {
@@ -535,7 +808,11 @@ function applyAndRender() {
       if (qLow && !`${s.name} ${s.category} ${s.city} ${s.area}`.toLowerCase().includes(qLow)) return false;
       return true;
     });
-    const list = showAllShops ? matchingShops : matchingShops.slice(0, 6);
+    const enrichedShops = matchingShops.map(s => enrichShopWithDistance(s, buyerLocation, undefined, buyerCityHint));
+    const orderedShops = (buyerLocation || buyerCityHint || filterState.sort === "nearest")
+      ? sortShopsByNearest(enrichedShops, buyerLocation, undefined, buyerCityHint)
+      : enrichedShops;
+    const list = showAllShops ? orderedShops : orderedShops.slice(0, 12);
     if (!list.length) {
       shopsGrid.replaceChildren(
         h("div", { class: "bz-empty-card" },
@@ -581,14 +858,16 @@ async function loadMarketplace() {
     allShopsCache = Array.isArray(shopsRes.shops) ? shopsRes.shops : [];
     allProductsCache = Array.isArray(prodsRes.products) ? prodsRes.products : [];
 
-    // Default city: prefer Shorkot ONLY if shops exist there, else show all cities so buyers immediately see real products!
-    const shorkotHasShops = allShopsCache.some(s => String(s.city || "").toLowerCase().includes("shorkot"));
-    if (!filterState.city && shorkotHasShops) {
-      filterState.city = "Shorkot";
-    } else if (!shorkotHasShops && filterState.city === "Shorkot") {
-      filterState.city = "";
+    // Keep ALL shops & products visible by default (no hidden city filter).
+    // If buyer previously enabled location or city, automatically rank nearest shops first.
+    if ((buyerLocation || buyerCityHint) && filterState.sort === "best" && !new URLSearchParams(location.search).get("sort")) {
+      filterState.sort = "nearest";
     }
+    syncNearbyBannerUI();
     applyAndRender();
+
+    // Auto-detect granted exact browser GPS & listen for permission changes (no wrong IP guessing!)
+    watchGeoPermissionChanges();
   } catch {
     showMsg("Bazaar load nahi ho saka. Dobara refresh karein.", "error");
   }
@@ -1112,10 +1391,36 @@ $$("[data-cat-key]").forEach(btn => {
   });
 });
 
+// Nearby Location Banner Events
+$("#bzNearbyEnableBtn")?.addEventListener("click", () => enableBuyerLocation({ switchSort: true }));
+$("#bzNearbyRetryBtn")?.addEventListener("click", () => enableBuyerLocation({ switchSort: true }));
+$("#bzNearbyOffBtn")?.addEventListener("click", () => disableBuyerLocation());
+
+// When user flips Phone Location ON from top notification shade and returns to app, auto-upgrade silently!
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && (!buyerLocation || buyerLocSource !== "gps") && !buyerLocLoading) {
+    try {
+      if (navigator.permissions?.query) {
+        navigator.permissions.query({ name: "geolocation" }).then(st => {
+          if (st.state === "granted") trySilentBrowserGps();
+        }).catch(() => {});
+      }
+    } catch { /* ignore */ }
+  }
+});
+
 // Quick Sort Strip
 $$("[data-sort]").forEach(btn => {
   btn.addEventListener("click", () => {
-    filterState.sort = btn.dataset.sort || "best";
+    const sortVal = btn.dataset.sort || "best";
+    if (sortVal === "nearest") {
+      filterState.city = "";
+      if (!buyerLocation && !buyerCityHint) {
+        enableBuyerLocation({ switchSort: true });
+        return;
+      }
+    }
+    filterState.sort = sortVal;
     applyAndRender();
   });
 });
@@ -1155,7 +1460,19 @@ $("#bzFilterDialog")?.addEventListener("click", e => {
   if (e.target === $("#bzFilterDialog")) $("#bzFilterDialog").close();
 });
 $$("[data-fd-sort]").forEach(btn => {
-  btn.addEventListener("click", () => { filterState.sort = btn.dataset.fdSort || "best"; applyAndRender(); });
+  btn.addEventListener("click", () => {
+    const sortVal = btn.dataset.fdSort || "best";
+    if (sortVal === "nearest") {
+      filterState.city = "";
+      if (!buyerLocation && !buyerCityHint) {
+        $("#bzFilterDialog")?.close();
+        enableBuyerLocation({ switchSort: true });
+        return;
+      }
+    }
+    filterState.sort = sortVal;
+    applyAndRender();
+  });
 });
 $$("#bzFdPricePresets [data-pmin]").forEach(btn => {
   btn.addEventListener("click", () => {

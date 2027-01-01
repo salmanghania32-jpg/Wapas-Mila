@@ -158,6 +158,19 @@ export function filterAndSortProducts(products, shops = [], filters = {}) {
     if (sortBy === "newest") {
       return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
     }
+    if (sortBy === "nearest") {
+      const hasA = typeof a.distanceKm === "number" && Number.isFinite(a.distanceKm);
+      const hasB = typeof b.distanceKm === "number" && Number.isFinite(b.distanceKm);
+      if (hasA && hasB && a.distanceKm !== b.distanceKm) {
+        return a.distanceKm - b.distanceKm;
+      }
+      if (hasA && !hasB) return -1;
+      if (!hasA && hasB) return 1;
+      if (Boolean(a.isCityMatch) !== Boolean(b.isCityMatch)) {
+        return a.isCityMatch ? -1 : 1;
+      }
+      return bestScore(b, shopMap) - bestScore(a, shopMap);
+    }
     // "best" default: verified, in-stock, photo, sales, discount, rating
     return bestScore(b, shopMap) - bestScore(a, shopMap);
   });

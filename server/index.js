@@ -5905,7 +5905,8 @@ function attachShopToProduct(pd, sd) {
     shopJazzcashTitle: cfg.jazzcashTitle,
     shopBankName: cfg.bankName,
     shopBankAccountTitle: cfg.bankAccountTitle,
-    shopBankAccountNumber: cfg.bankAccountNumber
+    shopBankAccountNumber: cfg.bankAccountNumber,
+    shopLocation: normalizeDeliveryLocation(sd.shopLocation)
   };
 }
 
@@ -5920,6 +5921,7 @@ function serializeShop(id, d, includePrivate = false) {
     customCategory: String(d.customCategory || "").slice(0, 60),
     city: d.city || "",
     area: d.area || "",
+    shopLocation: normalizeDeliveryLocation(d.shopLocation),
     whatsapp: d.whatsapp || "",
     timing: d.timing || "",
     description: d.description || "",
@@ -6015,6 +6017,7 @@ function serializeProduct(id, d) {
     shopId: d.shopId || "",
     shopName: d.shopName || "",
     shopCity: d.shopCity || "",
+    shopLocation: normalizeDeliveryLocation(d.shopLocation),
     shopWhatsapp: d.shopWhatsapp || "",
     shopVerified: Boolean(d.shopVerified),
     shopDeliveryFee: cleanMoneySetting(d.shopDeliveryFee, STANDARD_DELIVERY_FEE, 20000),
@@ -6112,6 +6115,74 @@ app.get("/api/public/media/:mediaId", async (req, res) => {
   } catch (e) {
     console.error("public media error:", e);
     res.status(500).send("Unavailable");
+  }
+});
+
+// Privacy-safe automatic buyer location fallback (no GPS popup required)
+function isPrivateClientIp(ip) {
+  const s = String(ip || "").trim().toLowerCase();
+  if (!s) return true;
+  if (s === "::1" || s === "127.0.0.1" || s === "localhost") return true;
+  if (s.startsWith("::ffff:")) return isPrivateClientIp(s.slice(7));
+  if (/^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(s)) return true;
+  if (s.startsWith("fc") || s.startsWith("fd") || s.startsWith("fe80:")) return true;
+  return false;
+}
+
+app.get("/api/public/geo", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    // 1) Free zero-latency CDN / proxy geo headers
+    const headerLat = req.get("cf-iplatitude") || req.get("x-vercel-ip-latitude") || "";
+    const headerLng = req.get("cf-iplongitude") || req.get("x-vercel-ip-longitude") || "";
+    const headerCity = req.get("cf-ipcity") || req.get("x-vercel-ip-city") || req.get("x-appengine-city") || "";
+    const headerRegion = req.get("cf-region") || req.get("x-vercel-ip-country-region") || req.get("x-appengine-region") || "";
+    let loc = normalizeDeliveryLocation({ lat: headerLat, lng: headerLng });
+    if (!loc) {
+      const appEngineLL = String(req.get("x-appengine-citylatlong") || "");
+      const parts = appEngineLL.split(",");
+      if (parts.length === 2) loc = normalizeDeliveryLocation({ lat: parts[0], lng: parts[1] });
+    }
+    const cleanCity = headerCity && headerCity !== "?" ? String(headerCity).slice(0, 60) : "";
+    if (loc || cleanCity) {
+      return res.json({
+        ok: true,
+        lat: loc ? loc.lat : null,
+        lng: loc ? loc.lng : null,
+        city: cleanCity,
+        region: String(headerRegion || "").slice(0, 60),
+        source: "auto"
+      });
+    }
+
+    // 2) Fast HTTPS IP lookup fallback for non-Cloudflare hosts (never stores or logs IP)
+    const fwd = String(req.get("x-forwarded-for") || "").split(",")[0].trim();
+    const rawIp = fwd || String(req.socket?.remoteAddress || "").trim();
+    if (!isPrivateClientIp(rawIp)) {
+      const resp = await fetch(`https://ipwho.is/${encodeURIComponent(rawIp)}`, {
+        signal: AbortSignal.timeout(2500)
+      });
+      if (resp.ok) {
+        const data = await resp.json().catch(() => null);
+        if (data && data.success !== false) {
+          const ipLoc = normalizeDeliveryLocation({ lat: data.latitude, lng: data.longitude });
+          const ipCity = String(data.city || "").trim().slice(0, 60);
+          if (ipLoc || ipCity) {
+            return res.json({
+              ok: true,
+              lat: ipLoc ? ipLoc.lat : null,
+              lng: ipLoc ? ipLoc.lng : null,
+              city: ipCity,
+              region: String(data.region || "").trim().slice(0, 60),
+              source: "auto"
+            });
+          }
+        }
+      }
+    }
+    return res.json({ ok: false, source: "none" });
+  } catch {
+    return res.json({ ok: false, source: "none" });
   }
 });
 
@@ -6294,6 +6365,7 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
     const timing = cleanText(req.body?.timing, 0, 80) || "9:00 AM – 9:00 PM";
     const description = cleanText(req.body?.description, 0, 600) || "";
     const isHandoverPoint = Boolean(req.body?.isHandoverPoint);
+    const shopLocation = normalizeDeliveryLocation(req.body?.shopLocation);
     const referralCodeUsed = normalizeReferralCode(req.body?.referralCode);
     const cfg = extractShopCheckoutConfig({
       deliveryFee: req.body?.deliveryFee,
@@ -6336,6 +6408,7 @@ app.post("/api/shops", requireSignedIn, async (req, res) => {
       coverMediaId,
       logoMediaId,
       isHandoverPoint,
+      ...(shopLocation ? { shopLocation } : {}),
       ...cfg,
       planTier: "FREE",
       featured: false,
@@ -6391,6 +6464,9 @@ app.put("/api/shops/:shopId", requireSignedIn, async (req, res) => {
     const timing = cleanText(req.body?.timing, 0, 80) || "9:00 AM – 9:00 PM";
     const description = cleanText(req.body?.description, 0, 600) || "";
     const isHandoverPoint = Boolean(req.body?.isHandoverPoint);
+    const shopLocation = req.body?.shopLocation !== undefined
+      ? normalizeDeliveryLocation(req.body.shopLocation)
+      : normalizeDeliveryLocation(current.shopLocation);
     if (!name) return res.status(400).json({ error: "Please enter a valid Shop Name (2 to 80 characters)." });
     if (!city) return res.status(400).json({ error: "Please enter your City name." });
     if (!whatsapp) {
@@ -6430,6 +6506,7 @@ app.put("/api/shops/:shopId", requireSignedIn, async (req, res) => {
     });
     const patch = {
       name, category, customCategory, city, area, whatsapp, timing, description, isHandoverPoint,
+      shopLocation: shopLocation || null,
       ...cfg,
       coverMediaId, logoMediaId, updatedAt: Timestamp.now()
     };

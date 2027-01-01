@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=122">
+<link rel="stylesheet" href="style.css?v=126">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0D7A43">
 <meta name="application-name" content="Wapas Mila">
@@ -140,8 +140,8 @@
       <label class="bz-city-pill" aria-label="Shehar chuno">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
         <select id="bzCitySelect">
-          <option value="">Sab Shehar</option>
-          <option value="Shorkot" selected>Shorkot</option>
+          <option value="" selected>Sab Shehar</option>
+          <option value="Shorkot">Shorkot</option>
           <option value="Jhang">Jhang</option>
           <option value="Faisalabad">Faisalabad</option>
           <option value="Lahore">Lahore</option>
@@ -163,6 +163,23 @@
 
 <main class="bz-main">
   <div id="mktAlert" class="alert" hidden role="status"></div>
+
+  <!-- Top Nearby Location Banner -->
+  <section class="bz-nearby-banner" id="bzNearbyBanner" aria-label="Nazdeeki shops dhoondo">
+    <div class="bz-nb-ico" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+    </div>
+    <div class="bz-nb-copy">
+      <strong id="bzNearbyTitle">Location On Karo — Kareeb Shop Dekho</strong>
+      <span id="bzNearbyDesc">Sab se qareeb dukaanen aur un ke products upar dekho — baqi sab bhi show honge.</span>
+    </div>
+    <div class="bz-nb-actions">
+      <button type="button" class="bz-nb-btn" id="bzNearbyEnableBtn">Location On Karo</button>
+      <button type="button" class="bz-nb-ghost" id="bzNearbyRetryBtn" hidden>Auto Check</button>
+      <button type="button" class="bz-nb-ghost" id="bzNearbyOffBtn" hidden>Band Karo</button>
+    </div>
+    <div class="bz-nb-chips" id="bzNearbyCityChips" hidden aria-label="Apna shehar chuno"></div>
+  </section>
 
   <!-- Round Categories Row (Kiryana, Mobile, Kapray, Jootay, Khana, Sab) -->
   <section class="bz-cats-wrap" aria-label="Categories">
@@ -210,6 +227,7 @@
   <section class="bz-sort-strip" aria-label="Tarteeb aur Filter">
     <div class="bz-sort-scroll" id="bzSortRow">
       <button type="button" class="bz-sort-pill is-active" data-sort="best">Sab Best</button>
+      <button type="button" class="bz-sort-pill" data-sort="nearest" id="bzNearSortBtn">📍 Kareeb Shop</button>
       <button type="button" class="bz-sort-pill" data-sort="price_asc">Kam Rate ↑</button>
       <button type="button" class="bz-sort-pill" data-sort="bestseller">Zyada Sale 🔥</button>
       <button type="button" class="bz-sort-pill" data-sort="discount">Zyada % OFF</button>
@@ -302,6 +320,7 @@
       <h3>Tarteeb (Sort By)</h3>
       <div class="bz-chip-grid" id="bzFdSortGrid">
         <button type="button" class="bz-opt-chip is-active" data-fd-sort="best">Sab Se Best</button>
+        <button type="button" class="bz-opt-chip" data-fd-sort="nearest">📍 Kareeb Shop</button>
         <button type="button" class="bz-opt-chip" data-fd-sort="price_asc">Kam Rate Se Zyada</button>
         <button type="button" class="bz-opt-chip" data-fd-sort="bestseller">Zyada Sale 🔥</button>
         <button type="button" class="bz-opt-chip" data-fd-sort="discount">Zyada % OFF</button>
@@ -556,7 +575,7 @@
 </footer>
 
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shops.js?v=16"></script>
+<script type="module" src="shops.js?v=19"></script>
 <script type="module" src="pwa.js?v=2"></script>
 <script type="module" src="feedback-widget.js?v=1"></script>
 </body>

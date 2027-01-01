@@ -624,7 +624,8 @@ function attachShopToProduct(pd, sd) {
     shopJazzcashTitle: cfg.jazzcashTitle,
     shopBankName: cfg.bankName,
     shopBankAccountTitle: cfg.bankAccountTitle,
-    shopBankAccountNumber: cfg.bankAccountNumber
+    shopBankAccountNumber: cfg.bankAccountNumber,
+    shopLocation: normalizeDeliveryLocation(sd.shopLocation)
   };
 }
 
@@ -677,6 +678,7 @@ export function registerMarketplaceRoutes(helpers) {
       customCategory: String(d.customCategory || "").slice(0, 60),
       city: d.city || "",
       area: d.area || "",
+      shopLocation: normalizeDeliveryLocation(d.shopLocation),
       whatsapp: d.whatsapp || "",
       timing: d.timing || "",
       description: d.description || "",
@@ -767,6 +769,7 @@ export function registerMarketplaceRoutes(helpers) {
       shopId: d.shopId || "",
       shopName: d.shopName || "",
       shopCity: d.shopCity || "",
+      shopLocation: normalizeDeliveryLocation(d.shopLocation),
       shopWhatsapp: d.shopWhatsapp || "",
       shopVerified: Boolean(d.shopVerified),
       shopDeliveryFee: cleanMoneySetting(d.shopDeliveryFee, STANDARD_DELIVERY_FEE, 20000),
@@ -1240,6 +1243,32 @@ export function registerMarketplaceRoutes(helpers) {
     }
   });
 
+  // Privacy-safe automatic buyer location fallback using Cloudflare request.cf
+  register("GET", "/api/public/geo", "public", async ({ request }) => {
+    try {
+      const cf = request?.cf || {};
+      const loc = normalizeDeliveryLocation({
+        lat: cf.latitude ?? request?.headers?.get?.("cf-iplatitude"),
+        lng: cf.longitude ?? request?.headers?.get?.("cf-iplongitude")
+      });
+      const city = String(cf.city || request?.headers?.get?.("cf-ipcity") || "").trim().slice(0, 60);
+      const region = String(cf.region || request?.headers?.get?.("cf-region") || "").trim().slice(0, 60);
+      if (loc || city) {
+        return json({
+          ok: true,
+          lat: loc ? loc.lat : null,
+          lng: loc ? loc.lng : null,
+          city,
+          region,
+          source: "auto"
+        });
+      }
+      return json({ ok: false, source: "none" });
+    } catch {
+      return json({ ok: false, source: "none" });
+    }
+  });
+
   register("GET", "/api/public/shops", "public", async ({ url, db }) => {
     try {
       const city = String(url.searchParams.get("city") || "").trim().toLowerCase();
@@ -1544,6 +1573,7 @@ export function registerMarketplaceRoutes(helpers) {
       const timing = text(body?.timing, 0, 80) || "9:00 AM – 9:00 PM";
       const description = text(body?.description, 0, 600) || "";
       const isHandoverPoint = Boolean(body?.isHandoverPoint);
+      const shopLocation = normalizeDeliveryLocation(body?.shopLocation);
       const referralCodeUsed = normalizeReferralCode(body?.referralCode);
       const cfg = extractShopCheckoutConfig({
         deliveryFee: body?.deliveryFee,
@@ -1587,6 +1617,7 @@ export function registerMarketplaceRoutes(helpers) {
         coverMediaId,
         logoMediaId,
         isHandoverPoint,
+        ...(shopLocation ? { shopLocation } : {}),
         ...cfg,
         planTier: "FREE",
         featured: false,
@@ -1638,6 +1669,9 @@ export function registerMarketplaceRoutes(helpers) {
       const timing = text(body?.timing, 0, 80) || "9:00 AM – 9:00 PM";
       const description = text(body?.description, 0, 600) || "";
       const isHandoverPoint = Boolean(body?.isHandoverPoint);
+      const shopLocation = body?.shopLocation !== undefined
+        ? normalizeDeliveryLocation(body.shopLocation)
+        : normalizeDeliveryLocation(current.shopLocation);
       if (!name) return apiError("Please enter a valid Shop Name (2 to 80 characters).", 400);
       if (!city) return apiError("Please enter your City name.", 400);
       if (!whatsapp) return apiError("Please enter a valid Pakistani WhatsApp number (e.g. 03001234567).", 400);
@@ -1676,6 +1710,7 @@ export function registerMarketplaceRoutes(helpers) {
       });
       const patch = {
         name, category, customCategory, city, area, whatsapp, timing, description, isHandoverPoint,
+        shopLocation: shopLocation || null,
         ...cfg,
         coverMediaId, logoMediaId, updatedAt: FirestoreTimestamp.fromMillis(Date.now())
       };
