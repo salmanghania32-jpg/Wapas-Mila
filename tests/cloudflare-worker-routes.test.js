@@ -295,6 +295,21 @@ class MemoryAdapter {
         status: "APPROVED"
       });
     }
+    if (path === "shop_pro_requests/pro-req-1") {
+      return document(path, {
+        shopId: "shop-1",
+        shopName: "Lahore Mobile Hub",
+        ownerUid: "member-1",
+        billingCycle: "MONTHLY",
+        planLabel: "Monthly Pro",
+        amountPkr: 500,
+        durationDays: 30,
+        paymentMethod: "SadaPay",
+        tid: "SP998877",
+        status: "PENDING_ADMIN",
+        createdAt: FirestoreTimestamp.now()
+      });
+    }
     if (path === "featured_deals/deal-1") {
       return document(path, {
         ownerUid: "member-1",
@@ -663,6 +678,7 @@ function samplePath(route) {
     if (name === "mediaId") return "media-1";
     if (name === "linkId") return "link-1";
     if (name === "dealId") return "deal-1";
+    if (name === "requestId") return "pro-req-1";
     if (name === "orderId") return "ord-1";
     if (name === "reviewId") return "rev-1";
     if (name === "index") return "0";
@@ -717,7 +733,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 177);
+  assert.equal(apiRouteInventory.length, 180);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",

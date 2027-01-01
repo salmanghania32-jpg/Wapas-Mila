@@ -1541,17 +1541,70 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
 
   // ---------- Local Shops & Stores Management ----------
   let shopsCache = [];
+  let proRequestsCache = [];
   let shopsFiltersWired = false;
 
+  function renderAdminProRequests() {
+    const wrap = $("#adminProRequestsWrap");
+    const list = $("#adminProRequestsList");
+    if (!wrap || !list) return;
+    if (!proRequestsCache.length) {
+      wrap.hidden = true;
+      list.replaceChildren();
+      return;
+    }
+    wrap.hidden = false;
+    list.replaceChildren(...proRequestsCache.map(reqItem => {
+      const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note / reason", value: reqItem.adminNote || "" });
+      const act = async (action, label, btn) => {
+        const restore = setBusy(btn, "Saving...");
+        try {
+          await api(`/pro-plan-requests/${encodeURIComponent(reqItem.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+          toast(`${label}: ${reqItem.shopName}`);
+          await loadShops();
+          onMarketplaceChange?.();
+        } catch (e) { toast(e.message, true); restore(); }
+      };
+      const badgeCls = reqItem.status === "APPROVED" ? "badge-approved" : reqItem.status === "REJECTED" ? "badge-rejected" : "badge-pending";
+      return h("article", { class: "card admin-contact-card" },
+        h("div", { class: "admin-contact-top" },
+          h("div", {},
+            h("strong", {}, `${reqItem.shopName} — ${reqItem.planLabel || reqItem.billingCycle}`),
+            h("p", { class: "hint", style: "margin:2px 0 0" }, `${reqItem.ownerName || "Owner"}${reqItem.ownerEmail ? ` · ${reqItem.ownerEmail}` : ""}${reqItem.shopCity ? ` · ${reqItem.shopCity}` : ""}`)
+          ),
+          h("div", { class: "admin-contact-badges" },
+            h("span", { class: "badge badge-approved" }, `Rs. ${Number(reqItem.amountPkr || 0).toLocaleString()}`),
+            h("span", { class: `badge ${badgeCls}` }, reqItem.status)
+          )
+        ),
+        h("div", { class: "wmad-detail-grid" },
+          detailItem("Plan", `${reqItem.billingCycle} (${reqItem.durationDays} din)`),
+          detailItem("Method", reqItem.paymentMethod || "SadaPay"),
+          detailItem("TID", reqItem.tid || "—"),
+          detailItem("Sender Phone", reqItem.senderPhone || "—"),
+          detailItem("Submitted", when(reqItem.createdAt))
+        ),
+        reqItem.status === "PENDING_ADMIN" ? noteInput : null,
+        reqItem.status === "PENDING_ADMIN" ? h("div", { class: "admin-contact-actions", style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
+          h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", `PRO Active (${reqItem.durationDays}d)`, e.currentTarget) }, `Approve (${reqItem.durationDays} din PRO)`),
+          h("button", { class: "btn btn-danger btn-sm", type: "button", onclick: e => act("reject", "Rejected", e.currentTarget) }, "Reject")
+        ) : null
+      );
+    }));
+  }
+
   function renderAdminShops() {
+    renderAdminProRequests();
     const list = $("#adminShopsList");
     const stats = $("#adminShopsStats");
     const badge = $("#shopsTabBadge");
     if (!list) return;
+    const pendingProReqs = proRequestsCache.filter(r => r.status === "PENDING_ADMIN").length;
     const pending = shopsCache.filter(s => s.status === "PENDING_ADMIN").length;
     const approved = shopsCache.filter(s => s.status === "APPROVED").length;
     const pro = shopsCache.filter(s => s.planTier === "PRO").length;
-    if (badge) { badge.hidden = !pending; badge.textContent = String(pending); }
+    const totalPending = pending + pendingProReqs;
+    if (badge) { badge.hidden = !totalPending; badge.textContent = String(totalPending); }
     if (stats) {
       stats.replaceChildren(
         h("div", { class: "admin-contact-stat" }, h("b", {}, String(shopsCache.length)), h("span", {}, "Total Shops")),
@@ -1576,10 +1629,10 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
     }
     list.replaceChildren(...filtered.map(shop => {
       const noteInput = h("input", { type: "text", class: "wm-pay-admin-note", placeholder: "Optional admin note / reason", value: shop.adminNote || "" });
-      const act = async (action, label, btn = null) => {
+      const act = async (action, label, btn = null, extraBody = {}) => {
         const restore = setBusy(btn, "Saving...");
         try {
-          await api(`/shops/${encodeURIComponent(shop.id)}/${action}`, "POST", { note: noteInput.value.trim() });
+          await api(`/shops/${encodeURIComponent(shop.id)}/${action}`, "POST", { note: noteInput.value.trim(), ...extraBody });
           toast(`${label}: ${shop.name}`);
           await loadShops();
           onMarketplaceChange?.();
@@ -1621,7 +1674,9 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
           ),
           h("div", { class: "admin-contact-badges" },
             shop.isHandoverPoint ? h("span", { class: "badge badge-approved" }, "HANDOVER POINT") : null,
-            shop.planTier === "PRO" ? h("span", { class: "badge badge-approved" }, "PRO") : h("span", { class: "badge" }, "FREE"),
+            shop.planTier === "PRO"
+              ? h("span", { class: "badge badge-approved" }, shop.planDaysLeft ? `PRO (${shop.planDaysLeft}d)` : "PRO")
+              : (shop.planExpired ? h("span", { class: "badge badge-rejected" }, "PRO EXPIRED") : h("span", { class: "badge" }, "FREE")),
             shop.featured ? h("span", { class: "badge badge-approved" }, "FEATURED") : null,
             h("span", { class: `badge ${cls}` }, shop.status)
           )
@@ -1631,9 +1686,10 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
           detailItem("City / Area", `${shop.city || "—"}${shop.area ? `, ${shop.area}` : ""}`),
           detailItem("WhatsApp", shop.whatsapp || "—"),
           detailItem("Timing", shop.timing || "—"),
-          detailItem("Products", String(shop.productCount || 0)),
+          detailItem("Products", `${Number(shop.productCount || 0)} / ${Number(shop.maxProducts || 20)}`),
           detailItem("Rating", ratingLabel),
           detailItem("Delivery", `Rs. ${Number(shop.deliveryFee || 0).toLocaleString()} (Free >= Rs. ${Number(shop.freeDeliveryMin || 0).toLocaleString()})`),
+          detailItem("Plan Expiry", shop.planExpiresAt ? when(shop.planExpiresAt) : "—"),
           detailItem("Referral Code", shop.referralCodeUsed || ""),
           detailItem("Joined", when(shop.createdAt))
         ),
@@ -1644,8 +1700,11 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
           shop.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", "Approved", e.currentTarget) }, "Approve") : null,
           shop.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("reject", "Rejected", e.currentTarget) }, "Reject") : null,
           shop.planTier !== "PRO"
-            ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("pro", "Upgraded to PRO", e.currentTarget) }, "Mark Pro")
+            ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("pro", "PRO Monthly (30d)", e.currentTarget, { billingCycle: "MONTHLY" }) }, "Mark Pro (30d)")
             : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("free", "Set to FREE", e.currentTarget) }, "Set Free"),
+          shop.planTier !== "PRO"
+            ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("pro", "PRO Yearly (365d)", e.currentTarget, { billingCycle: "YEARLY" }) }, "Mark Pro (1 Yr)")
+            : null,
           !shop.featured
             ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("feature", "Featured", e.currentTarget) }, "Feature")
             : h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("unfeature", "Unfeatured", e.currentTarget) }, "Unfeature"),
@@ -1675,8 +1734,12 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
         try { await loadShops(); toast("Shops refreshed."); } catch (e) { toast(e.message, true); } finally { restore(); }
       });
     }
-    const data = await api("/shops");
+    const [data, proData] = await Promise.all([
+      api("/shops"),
+      api("/pro-plan-requests").catch(() => ({ requests: [] }))
+    ]);
     shopsCache = Array.isArray(data.shops) ? data.shops : [];
+    proRequestsCache = Array.isArray(proData.requests) ? proData.requests : [];
     renderAdminShops();
   }
 

@@ -17,6 +17,14 @@ import { verifyCode } from "./codeHash.js";
 import { currentMonthKey, sanitizeFirstName, sanitizeCity, escapeCnicAndPhone, normalizeHeroRecord } from "../public/hero-wall-logic.js";
 import { shouldHoldPayoutOnWalletChange, evaluateReferralFraud } from "../public/partner-security-logic.js";
 import { normalizeDeliveryLocation } from "../public/order-location-logic.js";
+import {
+  PRO_PLANS,
+  normalizeBillingCycle,
+  getEffectivePlanState,
+  canAddNewProduct,
+  computeProPlanExpiryMs,
+  validateProPlanRequestInput
+} from "../public/pro-plan-logic.js";
 import { computeShopCommissionSummary, groupCommissionDuesByShop, validateSettlementInput } from "../public/commission-settlement-logic.js";
 import {
   MANUAL_PAYOUT_ACCOUNT,
@@ -5756,6 +5764,7 @@ app.post("/api/admin/payment-requests/:id/:action", requireAdmin, async (req, re
 const SHOPS_COLLECTION = "shops";
 const SHOP_PRODUCTS_COLLECTION = "shop_products";
 const SHOP_MEDIA_COLLECTION = "shop_media";
+const SHOP_PRO_REQUESTS_COLLECTION = "shop_pro_requests";
 const PARTNERS_COLLECTION = "partners";
 const RESELLERS_COLLECTION = "resellers";
 const COMMISSIONS_COLLECTION = "referral_commissions";
@@ -5931,7 +5940,18 @@ function serializeShop(id, d, includePrivate = false) {
     logoUrl: d.logoMediaId ? `/api/public/media/${d.logoMediaId}` : "",
     isHandoverPoint: Boolean(d.isHandoverPoint),
     isOpen: d.isOpen !== false,
-    planTier: d.planTier || "FREE",
+    ...(() => {
+      const plan = getEffectivePlanState(d);
+      return {
+        planTier: plan.planTier,
+        rawPlanTier: plan.rawPlanTier,
+        planBillingCycle: plan.billingCycle,
+        planExpiresAt: plan.planExpiresAtMs || 0,
+        planDaysLeft: plan.daysLeft,
+        planExpired: plan.isExpired,
+        maxProducts: plan.maxProducts
+      };
+    })(),
     featured: Boolean(d.featured),
     verified: d.status === "APPROVED",
     status: d.status || "PENDING_ADMIN",
@@ -6339,10 +6359,36 @@ app.get("/api/my/shops", requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
     const snap = await adminDb.collection(SHOPS_COLLECTION).where("ownerUid", "==", uid).limit(20).get();
+    const pendingSnap = await adminDb.collection(SHOP_PRO_REQUESTS_COLLECTION)
+      .where("ownerUid", "==", uid)
+      .where("status", "==", "PENDING_ADMIN")
+      .limit(20)
+      .get()
+      .catch(() => ({ docs: [] }));
+    const pendingByShop = new Map();
+    for (const pd of pendingSnap.docs) {
+      const p = pd.data() || {};
+      if (p.shopId && !pendingByShop.has(p.shopId)) {
+        pendingByShop.set(p.shopId, {
+          id: pd.id,
+          billingCycle: p.billingCycle || "MONTHLY",
+          planLabel: p.planLabel || "Monthly Pro",
+          amountPkr: Number(p.amountPkr) || 0,
+          durationDays: Number(p.durationDays) || 30,
+          paymentMethod: p.paymentMethod || "SadaPay",
+          tid: p.tid || "",
+          status: p.status || "PENDING_ADMIN",
+          createdAt: toMs(p.createdAt)
+        });
+      }
+    }
     const shops = snap.docs
-      .map(d => serializeShop(d.id, d.data(), true))
+      .map(d => ({
+        ...serializeShop(d.id, d.data(), true),
+        pendingProRequest: pendingByShop.get(d.id) || null
+      }))
       .sort((a, b) => b.createdAt - a.createdAt);
-    res.json({ ok: true, shops, categories: [...SHOP_CATEGORIES] });
+    res.json({ ok: true, shops, categories: [...SHOP_CATEGORIES], proPlans: PRO_PLANS, manualAccount: MANUAL_PAYOUT_ACCOUNT });
   } catch (e) {
     console.error("my shops error:", e);
     res.status(500).json({ error: "Could not load your shops." });
@@ -6604,9 +6650,25 @@ app.post("/api/shops/:shopId/products", requireSignedIn, async (req, res) => {
       return res.status(403).json({ error: "Aap ki dukaan abhi Admin approval ke intezar mein hai. Approval ke baad dashboard khulega." });
     }
     const existingProds = await adminDb.collection(SHOP_PRODUCTS_COLLECTION).where("shopId", "==", shopId).limit(105).get();
-    const maxAllowed = shopData.planTier === "PRO" ? 100 : 20;
-    if (existingProds.size >= maxAllowed) {
-      return res.status(400).json({ error: `Plan limit reached (${maxAllowed} products). Upgrade to Verified Pro for up to 100 products.` });
+    const planState = getEffectivePlanState(shopData);
+    if (planState.rawPlanTier === "PRO" && planState.isExpired) {
+      await shopRef.update({
+        planTier: "FREE",
+        planExpiredAt: Timestamp.now(),
+        updatedAt: Timestamp.now()
+      }).catch(() => {});
+    }
+    const addCheck = canAddNewProduct(shopData, existingProds.size);
+    if (!addCheck.allowed) {
+      return res.status(402).json({
+        error: addCheck.message,
+        code: addCheck.code,
+        planTier: addCheck.planTier,
+        planExpired: addCheck.isExpired,
+        maxProducts: addCheck.maxProducts,
+        proPlans: PRO_PLANS,
+        manualAccount: MANUAL_PAYOUT_ACCOUNT
+      });
     }
     const title = cleanText(req.body?.title, 2, 100);
     const price = Math.round(Number(req.body?.price) || 0);
@@ -7945,9 +8007,16 @@ app.post("/api/admin/shops/:shopId/:action", requireAdmin, async (req, res) => {
     if (action === "approve") patch = { ...patch, status: "APPROVED", adminNote };
     else if (action === "reject") patch = { ...patch, status: "REJECTED", adminNote };
     else if (action === "pro") {
-      const currExpMs = toMs(shopData.planExpiresAt);
-      const baseMs = currExpMs > Date.now() ? currExpMs : Date.now();
-      patch = { ...patch, planTier: "PRO", status: "APPROVED", planExpiresAt: Timestamp.fromMillis(baseMs + PARTNER_MONTH_MS) };
+      const billingCycle = normalizeBillingCycle(req.body?.billingCycle || "MONTHLY");
+      const newExpMs = computeProPlanExpiryMs(shopData.planExpiresAt, billingCycle);
+      patch = {
+        ...patch,
+        planTier: "PRO",
+        planBillingCycle: billingCycle,
+        planExpiredAt: null,
+        status: "APPROVED",
+        planExpiresAt: Timestamp.fromMillis(newExpMs)
+      };
     } else if (action === "free") patch = { ...patch, planTier: "FREE" };
     else if (action === "feature") patch = { ...patch, featured: true, status: "APPROVED" };
     else if (action === "unfeature") patch = { ...patch, featured: false };
@@ -8012,6 +8081,219 @@ app.post("/api/admin/shops/:shopId/:action", requireAdmin, async (req, res) => {
   } catch (e) {
     console.error("admin shop action error:", e);
     res.status(500).json({ error: "Could not update shop." });
+  }
+});
+
+// Member: submit Monthly (Rs.500/30d) or Yearly (Rs.5000/365d) PRO plan upgrade request
+app.post("/api/shops/:shopId/pro-plan/request", requireSignedIn, async (req, res) => {
+  try {
+    const shopId = String(req.params.shopId || "");
+    if (!postIdPattern.test(shopId)) return res.status(400).json({ error: "Invalid shop id." });
+    const shopSnap = await adminDb.doc(`${SHOPS_COLLECTION}/${shopId}`).get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shopData = shopSnap.data() || {};
+    if (shopData.ownerUid !== req.authUser.uid) {
+      return res.status(403).json({ error: "Sirf apni dukaan ke liye PRO plan request bhej sakte hain." });
+    }
+    if (String(shopData.status || "").toUpperCase() !== "APPROVED") {
+      return res.status(403).json({ error: "Pehle Admin se dukaan approve hone ka intezar karein." });
+    }
+    const parsed = validateProPlanRequestInput(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const val = parsed.value;
+
+    const [dupTidSnap, pendingSnap] = await Promise.all([
+      adminDb.collection(SHOP_PRO_REQUESTS_COLLECTION).where("tid", "==", val.tid).limit(1).get(),
+      adminDb.collection(SHOP_PRO_REQUESTS_COLLECTION).where("shopId", "==", shopId).where("status", "==", "PENDING_ADMIN").limit(1).get()
+    ]);
+    if (!dupTidSnap.empty) {
+      return res.status(409).json({ error: "Yeh TID pehle istemal ho chuka hai. Naya sahi Payment TID likhein." });
+    }
+    if (!pendingSnap.empty) {
+      return res.status(409).json({ error: "Aap ki ek PRO request pehle hi Admin approval ke intezar mein hai." });
+    }
+
+    const reqId = `pro_${randomBytes(8).toString("hex")}`;
+    const now = Timestamp.now();
+    const record = {
+      shopId,
+      shopName: String(shopData.name || "Dukaan").slice(0, 100),
+      shopCity: String(shopData.city || "").slice(0, 60),
+      ownerUid: req.authUser.uid,
+      ownerName: String(req.authUser.displayName || shopData.ownerName || "").slice(0, 100),
+      ownerEmail: String(req.authUser.email || "").slice(0, 254),
+      billingCycle: val.billingCycle,
+      planLabel: val.planLabel,
+      amountPkr: val.amountPkr,
+      durationDays: val.durationDays,
+      paymentMethod: val.paymentMethod,
+      tid: val.tid,
+      senderName: val.senderName,
+      senderPhone: val.senderPhone,
+      note: val.note,
+      status: "PENDING_ADMIN",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now
+    };
+    await adminDb.doc(`${SHOP_PRO_REQUESTS_COLLECTION}/${reqId}`).set(record);
+    await notifyAdminSecurityAlert({
+      type: "ADMIN_PRO_REQUEST",
+      title: `PRO Plan Request: ${record.shopName}`,
+      message: `${val.planLabel} (Rs. ${val.amountPkr}) · ${val.paymentMethod} TID ${val.tid}`
+    });
+    res.status(201).json({
+      ok: true,
+      request: {
+        id: reqId,
+        billingCycle: record.billingCycle,
+        planLabel: record.planLabel,
+        amountPkr: record.amountPkr,
+        durationDays: record.durationDays,
+        paymentMethod: record.paymentMethod,
+        tid: record.tid,
+        status: record.status,
+        createdAt: toMs(now)
+      }
+    });
+  } catch (e) {
+    console.error("pro plan request error:", e);
+    res.status(500).json({ error: "PRO plan request submit nahi ho saki." });
+  }
+});
+
+// Admin: list & approve/reject PRO plan upgrade requests
+app.get("/api/admin/pro-plan-requests", requireAdmin, async (_req, res) => {
+  try {
+    const snap = await adminDb.collection(SHOP_PRO_REQUESTS_COLLECTION).limit(150).get();
+    const requests = snap.docs
+      .map(d => {
+        const x = d.data() || {};
+        return {
+          id: d.id,
+          shopId: x.shopId || "",
+          shopName: x.shopName || "Dukaan",
+          shopCity: x.shopCity || "",
+          ownerUid: x.ownerUid || "",
+          ownerName: x.ownerName || "",
+          ownerEmail: x.ownerEmail || "",
+          billingCycle: x.billingCycle || "MONTHLY",
+          planLabel: x.planLabel || "Monthly Pro",
+          amountPkr: Number(x.amountPkr) || 0,
+          durationDays: Number(x.durationDays) || 30,
+          paymentMethod: x.paymentMethod || "SadaPay",
+          tid: x.tid || "",
+          senderName: x.senderName || "",
+          senderPhone: x.senderPhone || "",
+          note: x.note || "",
+          status: x.status || "PENDING_ADMIN",
+          adminNote: x.adminNote || "",
+          createdAt: toMs(x.createdAt),
+          reviewedAt: toMs(x.reviewedAt)
+        };
+      })
+      .sort((a, b) => {
+        const pa = a.status === "PENDING_ADMIN" ? 0 : 1;
+        const pb = b.status === "PENDING_ADMIN" ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        return b.createdAt - a.createdAt;
+      });
+    res.json({ ok: true, requests });
+  } catch (e) {
+    console.error("admin pro plan requests error:", e);
+    res.status(500).json({ error: "Could not load PRO plan requests." });
+  }
+});
+
+app.post("/api/admin/pro-plan-requests/:requestId/:action", requireAdmin, async (req, res) => {
+  try {
+    const requestId = String(req.params.requestId || "");
+    const action = String(req.params.action || "").toLowerCase();
+    if (!postIdPattern.test(requestId)) return res.status(400).json({ error: "Invalid request id." });
+    if (action !== "approve" && action !== "reject") return res.status(400).json({ error: "Invalid action." });
+    const reqRef = adminDb.doc(`${SHOP_PRO_REQUESTS_COLLECTION}/${requestId}`);
+    const reqSnap = await reqRef.get();
+    if (!reqSnap.exists) return res.status(404).json({ error: "PRO plan request not found." });
+    const reqData = reqSnap.data() || {};
+    if (reqData.status !== "PENDING_ADMIN") {
+      return res.status(409).json({ error: "This request has already been reviewed." });
+    }
+    const adminNote = cleanText(req.body?.note, 0, 250) || "";
+    const now = Timestamp.now();
+
+    if (action === "reject") {
+      await reqRef.update({ status: "REJECTED", adminNote, reviewedAt: now, updatedAt: now });
+      if (reqData.ownerUid) {
+        await adminDb.collection("notifications").add({
+          uid: reqData.ownerUid,
+          type: "SHOP_PRO",
+          title: `PRO Request Rejected: ${reqData.shopName}`,
+          message: `Aap ki ${reqData.planLabel} request verify nahi ho saki.${adminNote ? ` Wajah: ${adminNote}` : ""}`,
+          read: false,
+          createdAt: now
+        }).catch(() => {});
+      }
+      await writeLog(req.admin, "PRO_REQUEST_REJECT", "pro_request", requestId, `${reqData.shopName} ${reqData.tid}`);
+      return res.json({ ok: true, status: "REJECTED" });
+    }
+
+    const shopRef = adminDb.doc(`${SHOPS_COLLECTION}/${reqData.shopId}`);
+    const shopSnap = await shopRef.get();
+    if (!shopSnap.exists) return res.status(404).json({ error: "Shop not found." });
+    const shopData = shopSnap.data() || {};
+    const billingCycle = normalizeBillingCycle(reqData.billingCycle);
+    const newExpMs = computeProPlanExpiryMs(shopData.planExpiresAt, billingCycle);
+    const shopPatch = {
+      planTier: "PRO",
+      planBillingCycle: billingCycle,
+      planExpiredAt: null,
+      status: "APPROVED",
+      planExpiresAt: Timestamp.fromMillis(newExpMs),
+      updatedAt: now
+    };
+    await shopRef.update(shopPatch);
+    await reqRef.update({
+      status: "APPROVED",
+      adminNote,
+      reviewedAt: now,
+      updatedAt: now,
+      grantedExpiresAt: Timestamp.fromMillis(newExpMs)
+    });
+
+    await createShopReferralCommission({
+      shopId: reqData.shopId,
+      shopData: { ...shopData, ...shopPatch },
+      kind: "PRO_UPGRADE",
+      amount: 150,
+      description: `${reqData.planLabel} referral bonus (${reqData.shopName})`
+    }).catch(() => {});
+    const cycleKey = new Date().toISOString().slice(0, 7).replace("-", "");
+    await creditPartnerCommission({
+      commId: `pcom_shop_${reqData.shopId}_${cycleKey}`,
+      partnerCode: shopData.referralCodeUsed,
+      excludeUid: shopData.ownerUid,
+      kind: "SHOP_MONTHLY",
+      amount: PARTNER_SHOP_MONTHLY_BONUS,
+      status: "APPROVED",
+      description: `PRO plan bonus: ${reqData.shopName}`,
+      shopId: reqData.shopId,
+      shopName: reqData.shopName
+    }).catch(() => {});
+    if (reqData.ownerUid) {
+      await adminDb.collection("notifications").add({
+        uid: reqData.ownerUid,
+        type: "SHOP_PRO",
+        title: `PRO Plan Active: ${reqData.shopName}`,
+        message: `Mubarak! Aap ka ${reqData.planLabel} (${reqData.durationDays} din) active ho gaya hai — ab 100 products add kar sakte hain.`,
+        read: false,
+        createdAt: now
+      }).catch(() => {});
+    }
+    await writeLog(req.admin, "PRO_REQUEST_APPROVE", "pro_request", requestId, `${reqData.shopName} ${billingCycle} Rs.${reqData.amountPkr}`);
+    res.json({ ok: true, status: "APPROVED", planExpiresAt: newExpMs, shop: serializeShop(reqData.shopId, { ...shopData, ...shopPatch }, true) });
+  } catch (e) {
+    console.error("admin pro plan request action error:", e);
+    res.status(500).json({ error: "Could not review PRO plan request." });
   }
 });
 

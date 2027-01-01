@@ -15,6 +15,14 @@ import {
 } from "../public/partner-security-logic.js";
 import { normalizeDeliveryLocation } from "../public/order-location-logic.js";
 import {
+  PRO_PLANS,
+  normalizeBillingCycle,
+  getEffectivePlanState,
+  canAddNewProduct,
+  computeProPlanExpiryMs,
+  validateProPlanRequestInput
+} from "../public/pro-plan-logic.js";
+import {
   computeShopCommissionSummary,
   groupCommissionDuesByShop,
   validateSettlementInput
@@ -55,6 +63,7 @@ import {
 } from "../public/admin-report-logic.js";
 
 const SHOPS_COLLECTION = "shops";
+const SHOP_PRO_REQUESTS_COLLECTION = "shop_pro_requests";
 const SHOP_PRODUCTS_COLLECTION = "shop_products";
 const SHOP_MEDIA_COLLECTION = "shop_media";
 const SHOP_ORDERS_COLLECTION = "shop_orders";
@@ -688,7 +697,18 @@ export function registerMarketplaceRoutes(helpers) {
       logoUrl: d.logoMediaId ? `/api/public/media/${d.logoMediaId}` : "",
       isHandoverPoint: Boolean(d.isHandoverPoint),
       isOpen: d.isOpen !== false,
-      planTier: d.planTier || "FREE",
+      ...(() => {
+        const plan = getEffectivePlanState(d);
+        return {
+          planTier: plan.planTier,
+          rawPlanTier: plan.rawPlanTier,
+          planBillingCycle: plan.billingCycle,
+          planExpiresAt: plan.planExpiresAtMs || 0,
+          planDaysLeft: plan.daysLeft,
+          planExpired: plan.isExpired,
+          maxProducts: plan.maxProducts
+        };
+      })(),
       featured: Boolean(d.featured),
       verified: d.status === "APPROVED",
       status: d.status || "PENDING_ADMIN",
@@ -1544,10 +1564,37 @@ export function registerMarketplaceRoutes(helpers) {
         filters: [fieldFilter("ownerUid", authUser.uid)],
         limit: 20
       });
+      const pendingRows = await db.queryCollection(SHOP_PRO_REQUESTS_COLLECTION, {
+        filters: [fieldFilter("ownerUid", authUser.uid), fieldFilter("status", "PENDING_ADMIN")],
+        limit: 20
+      }).catch(() => []);
+      const pendingByShop = new Map();
+      for (const pd of pendingRows) {
+        const p = pd.fields || {};
+        if (p.shopId && !pendingByShop.has(p.shopId)) {
+          pendingByShop.set(p.shopId, {
+            id: uidFromDocument(pd),
+            billingCycle: p.billingCycle || "MONTHLY",
+            planLabel: p.planLabel || "Monthly Pro",
+            amountPkr: Number(p.amountPkr) || 0,
+            durationDays: Number(p.durationDays) || 30,
+            paymentMethod: p.paymentMethod || "SadaPay",
+            tid: p.tid || "",
+            status: p.status || "PENDING_ADMIN",
+            createdAt: tsMs(p.createdAt)
+          });
+        }
+      }
       const shops = rows
-        .map(d => serializeShop(uidFromDocument(d), d.fields, true))
+        .map(d => {
+          const sid = uidFromDocument(d);
+          return {
+            ...serializeShop(sid, d.fields, true),
+            pendingProRequest: pendingByShop.get(sid) || null
+          };
+        })
         .sort((a, b) => b.createdAt - a.createdAt);
-      return json({ ok: true, shops, categories: [...SHOP_CATEGORIES] });
+      return json({ ok: true, shops, categories: [...SHOP_CATEGORIES], proPlans: PRO_PLANS, manualAccount: MANUAL_PAYOUT_ACCOUNT });
     } catch (e) {
       cleanError(e, "My shops");
       return apiError("Could not load your shops.");
@@ -1803,9 +1850,26 @@ export function registerMarketplaceRoutes(helpers) {
         filters: [fieldFilter("shopId", shopId)],
         limit: 105
       });
-      const maxAllowed = shopData.planTier === "PRO" ? 100 : 20;
-      if (existingProds.length >= maxAllowed) {
-        return apiError(`Plan limit reached (${maxAllowed} products). Upgrade to Verified Pro for up to 100 products.`, 400);
+      const planState = getEffectivePlanState(shopData);
+      if (planState.rawPlanTier === "PRO" && planState.isExpired) {
+        const expNow = FirestoreTimestamp.fromMillis(Date.now());
+        await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, {
+          planTier: "FREE",
+          planExpiredAt: expNow,
+          updatedAt: expNow
+        }).catch(() => {});
+      }
+      const addCheck = canAddNewProduct(shopData, existingProds.length);
+      if (!addCheck.allowed) {
+        return json({
+          error: addCheck.message,
+          code: addCheck.code,
+          planTier: addCheck.planTier,
+          planExpired: addCheck.isExpired,
+          maxProducts: addCheck.maxProducts,
+          proPlans: PRO_PLANS,
+          manualAccount: MANUAL_PAYOUT_ACCOUNT
+        }, 402);
       }
       const title = text(body?.title, 2, 100);
       const price = Math.round(Number(body?.price) || 0);
@@ -4645,9 +4709,16 @@ export function registerMarketplaceRoutes(helpers) {
       if (action === "approve") patch = { ...patch, status: "APPROVED", adminNote };
       else if (action === "reject") patch = { ...patch, status: "REJECTED", adminNote };
       else if (action === "pro") {
-        const currExpMs = tsMs(shopData.planExpiresAt);
-        const baseMs = currExpMs > Date.now() ? currExpMs : Date.now();
-        patch = { ...patch, planTier: "PRO", status: "APPROVED", planExpiresAt: FirestoreTimestamp.fromMillis(baseMs + PARTNER_MONTH_MS) };
+        const billingCycle = normalizeBillingCycle(body?.billingCycle || "MONTHLY");
+        const newExpMs = computeProPlanExpiryMs(shopData.planExpiresAt, billingCycle);
+        patch = {
+          ...patch,
+          planTier: "PRO",
+          planBillingCycle: billingCycle,
+          planExpiredAt: null,
+          status: "APPROVED",
+          planExpiresAt: FirestoreTimestamp.fromMillis(newExpMs)
+        };
       } else if (action === "free") patch = { ...patch, planTier: "FREE" };
       else if (action === "feature") patch = { ...patch, featured: true, status: "APPROVED" };
       else if (action === "unfeature") patch = { ...patch, featured: false };
@@ -4709,6 +4780,211 @@ export function registerMarketplaceRoutes(helpers) {
     } catch (e) {
       cleanError(e, "Admin shop action");
       return apiError("Could not update shop.");
+    }
+  });
+
+  register("POST", "/api/shops/:shopId/pro-plan/request", "auth", async ({ authUser, params, body, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      if (shopData.ownerUid !== authUser.uid) {
+        return apiError("Sirf apni dukaan ke liye PRO plan request bhej sakte hain.", 403);
+      }
+      if (String(shopData.status || "").toUpperCase() !== "APPROVED") {
+        return apiError("Pehle Admin se dukaan approve hone ka intezar karein.", 403);
+      }
+      const parsed = validateProPlanRequestInput(body);
+      if (!parsed.ok) return apiError(parsed.error, 400);
+      const val = parsed.value;
+
+      const [dupTidRows, pendingRows] = await Promise.all([
+        db.queryCollection(SHOP_PRO_REQUESTS_COLLECTION, { filters: [fieldFilter("tid", val.tid)], limit: 1 }),
+        db.queryCollection(SHOP_PRO_REQUESTS_COLLECTION, {
+          filters: [fieldFilter("shopId", shopId), fieldFilter("status", "PENDING_ADMIN")],
+          limit: 1
+        })
+      ]);
+      if (dupTidRows.length) {
+        return apiError("Yeh TID pehle istemal ho chuka hai. Naya sahi Payment TID likhein.", 409);
+      }
+      if (pendingRows.length) {
+        return apiError("Aap ki ek PRO request pehle hi Admin approval ke intezar mein hai.", 409);
+      }
+
+      const reqId = `pro_${randomHex(8)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const record = {
+        shopId,
+        shopName: String(shopData.name || "Dukaan").slice(0, 100),
+        shopCity: String(shopData.city || "").slice(0, 60),
+        ownerUid: authUser.uid,
+        ownerName: String(authUser.displayName || shopData.ownerName || "").slice(0, 100),
+        ownerEmail: String(authUser.email || "").slice(0, 254),
+        billingCycle: val.billingCycle,
+        planLabel: val.planLabel,
+        amountPkr: val.amountPkr,
+        durationDays: val.durationDays,
+        paymentMethod: val.paymentMethod,
+        tid: val.tid,
+        senderName: val.senderName,
+        senderPhone: val.senderPhone,
+        note: val.note,
+        status: "PENDING_ADMIN",
+        adminNote: "",
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${SHOP_PRO_REQUESTS_COLLECTION}/${reqId}`, record);
+      await notifyAdminSecurityAlert(db, {
+        type: "ADMIN_PRO_REQUEST",
+        title: `PRO Plan Request: ${record.shopName}`,
+        message: `${val.planLabel} (Rs. ${val.amountPkr}) · ${val.paymentMethod} TID ${val.tid}`
+      }).catch(() => {});
+      return json({
+        ok: true,
+        request: {
+          id: reqId,
+          billingCycle: record.billingCycle,
+          planLabel: record.planLabel,
+          amountPkr: record.amountPkr,
+          durationDays: record.durationDays,
+          paymentMethod: record.paymentMethod,
+          tid: record.tid,
+          status: record.status,
+          createdAt: tsMs(nowTs)
+        }
+      }, 201);
+    } catch (e) {
+      cleanError(e, "Pro plan request");
+      return apiError("PRO plan request submit nahi ho saki.");
+    }
+  });
+
+  register("GET", "/api/admin/pro-plan-requests", "admin", async ({ db }) => {
+    try {
+      const rows = await db.queryCollection(SHOP_PRO_REQUESTS_COLLECTION, { limit: 150 });
+      const requests = rows
+        .map(d => {
+          const x = d.fields || {};
+          return {
+            id: uidFromDocument(d),
+            shopId: x.shopId || "",
+            shopName: x.shopName || "Dukaan",
+            shopCity: x.shopCity || "",
+            ownerUid: x.ownerUid || "",
+            ownerName: x.ownerName || "",
+            ownerEmail: x.ownerEmail || "",
+            billingCycle: x.billingCycle || "MONTHLY",
+            planLabel: x.planLabel || "Monthly Pro",
+            amountPkr: Number(x.amountPkr) || 0,
+            durationDays: Number(x.durationDays) || 30,
+            paymentMethod: x.paymentMethod || "SadaPay",
+            tid: x.tid || "",
+            senderName: x.senderName || "",
+            senderPhone: x.senderPhone || "",
+            note: x.note || "",
+            status: x.status || "PENDING_ADMIN",
+            adminNote: x.adminNote || "",
+            createdAt: tsMs(x.createdAt),
+            reviewedAt: tsMs(x.reviewedAt)
+          };
+        })
+        .sort((a, b) => {
+          const pa = a.status === "PENDING_ADMIN" ? 0 : 1;
+          const pb = b.status === "PENDING_ADMIN" ? 0 : 1;
+          if (pa !== pb) return pa - pb;
+          return b.createdAt - a.createdAt;
+        });
+      return json({ ok: true, requests });
+    } catch (e) {
+      cleanError(e, "Admin pro plan requests");
+      return apiError("Could not load PRO plan requests.");
+    }
+  });
+
+  register("POST", "/api/admin/pro-plan-requests/:requestId/:action", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const requestId = String(params.requestId || "");
+      const action = String(params.action || "").toLowerCase();
+      if (!POST_ID.test(requestId)) return apiError("Invalid request id.", 400);
+      if (action !== "approve" && action !== "reject") return apiError("Invalid action.", 400);
+      const reqData = await readDocument(db, `${SHOP_PRO_REQUESTS_COLLECTION}/${requestId}`);
+      if (!reqData) return apiError("PRO plan request not found.", 404);
+      if (reqData.status !== "PENDING_ADMIN") return apiError("This request has already been reviewed.", 409);
+      const adminNote = text(body?.note, 0, 250) || "";
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+
+      if (action === "reject") {
+        await db.updateDocument(`${SHOP_PRO_REQUESTS_COLLECTION}/${requestId}`, {
+          status: "REJECTED", adminNote, reviewedAt: nowTs, updatedAt: nowTs
+        });
+        if (reqData.ownerUid) {
+          await addNotification(db, {
+            uid: reqData.ownerUid,
+            type: "SHOP_PRO",
+            title: `PRO Request Rejected: ${reqData.shopName}`,
+            message: `Aap ki ${reqData.planLabel} request verify nahi ho saki.${adminNote ? ` Wajah: ${adminNote}` : ""}`
+          }).catch(() => {});
+        }
+        await writeLog(db, admin, "PRO_REQUEST_REJECT", "pro_request", requestId, `${reqData.shopName} ${reqData.tid}`);
+        return json({ ok: true, status: "REJECTED" });
+      }
+
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${reqData.shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      const billingCycle = normalizeBillingCycle(reqData.billingCycle);
+      const newExpMs = computeProPlanExpiryMs(shopData.planExpiresAt, billingCycle);
+      const shopPatch = {
+        planTier: "PRO",
+        planBillingCycle: billingCycle,
+        planExpiredAt: null,
+        status: "APPROVED",
+        planExpiresAt: FirestoreTimestamp.fromMillis(newExpMs),
+        updatedAt: nowTs
+      };
+      await db.updateDocument(`${SHOPS_COLLECTION}/${reqData.shopId}`, shopPatch);
+      await db.updateDocument(`${SHOP_PRO_REQUESTS_COLLECTION}/${requestId}`, {
+        status: "APPROVED",
+        adminNote,
+        reviewedAt: nowTs,
+        updatedAt: nowTs,
+        grantedExpiresAt: FirestoreTimestamp.fromMillis(newExpMs)
+      });
+
+      await createShopReferralCommission(db, {
+        shopId: reqData.shopId,
+        shopData: { ...shopData, ...shopPatch },
+        kind: "PRO_UPGRADE",
+        amount: 150,
+        description: `${reqData.planLabel} referral bonus (${reqData.shopName})`
+      }).catch(() => {});
+      const cycleKey = new Date().toISOString().slice(0, 7).replace("-", "");
+      await creditPartnerCommission(db, {
+        commId: `pcom_shop_${reqData.shopId}_${cycleKey}`,
+        partnerCode: shopData.referralCodeUsed,
+        excludeUid: shopData.ownerUid,
+        kind: "SHOP_MONTHLY",
+        amount: PARTNER_SHOP_MONTHLY_BONUS,
+        status: "APPROVED",
+        description: `PRO plan bonus: ${reqData.shopName}`,
+        shopId: reqData.shopId,
+        shopName: reqData.shopName
+      }).catch(() => {});
+      if (reqData.ownerUid) {
+        await addNotification(db, {
+          uid: reqData.ownerUid,
+          type: "SHOP_PRO",
+          title: `PRO Plan Active: ${reqData.shopName}`,
+          message: `Mubarak! Aap ka ${reqData.planLabel} (${reqData.durationDays} din) active ho gaya hai — ab 100 products add kar sakte hain.`
+        }).catch(() => {});
+      }
+      await writeLog(db, admin, "PRO_REQUEST_APPROVE", "pro_request", requestId, `${reqData.shopName} ${billingCycle} Rs.${reqData.amountPkr}`);
+      return json({ ok: true, status: "APPROVED", planExpiresAt: newExpMs, shop: serializeShop(reqData.shopId, { ...shopData, ...shopPatch }, true) });
+    } catch (e) {
+      cleanError(e, "Admin pro plan request action");
+      return apiError("Could not review PRO plan request.");
     }
   });
 

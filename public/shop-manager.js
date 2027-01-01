@@ -21,7 +21,16 @@ import {
   formatLocationCoords,
   requestExactGpsLocation
 } from "./order-location-logic.js";
-import { resolveResellerToggleState } from "./manual-payout-ledger-logic.js";
+import {
+  MANUAL_PAYOUT_ACCOUNT,
+  resolveResellerToggleState
+} from "./manual-payout-ledger-logic.js";
+import {
+  PRO_PLANS,
+  getEffectivePlanState,
+  canAddNewProduct,
+  formatPlanExpiryShort
+} from "./pro-plan-logic.js";
 import {
   detectCategoryFromTitle,
   getSpecSchemaForCategory,
@@ -216,7 +225,10 @@ async function apiAuth(path, method = "GET", body) {
     data = {};
   }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status}). Please try again.`);
+    const err = new Error(data.error || `Request failed (${res.status}). Please try again.`);
+    err.status = res.status;
+    err.code = data.code || "";
+    throw err;
   }
   return data;
 }
@@ -1474,7 +1486,12 @@ function postJsonWithUploadProgress(path, payload, token, onProgress) {
       let data = {};
       try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch { data = {}; }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new Error(data.error || `Upload failed (${xhr.status}).`));
+      else {
+        const err = new Error(data.error || `Upload failed (${xhr.status}).`);
+        err.status = xhr.status;
+        err.code = data.code || "";
+        reject(err);
+      }
     };
     xhr.onerror = () => reject(new Error("Internet error — dobara try karein."));
     xhr.send(JSON.stringify(payload));
@@ -1888,8 +1905,13 @@ function renderProducts() {
   if (!grid) return;
   syncDealProductOptions();
   const active = shopsCache.find(s => s.id === selectedShopId);
-  const cap = active?.planTier === "PRO" ? 100 : 20;
-  $("#smProdCountLabel").textContent = `${productsCache.length} / ${cap} products (${active?.planTier || "FREE"} plan)`;
+  const plan = getEffectivePlanState(active);
+  const cap = plan.maxProducts;
+  const planLabel = plan.isProActive
+    ? (plan.daysLeft ? `PRO · ${plan.daysLeft} din baqi` : "PRO plan")
+    : (plan.isExpired ? "PRO Khatam · FREE" : "FREE plan");
+  $("#smProdCountLabel").textContent = `${productsCache.length} / ${cap} products (${planLabel})`;
+  renderProPlanBar(active, plan);
   if ($("#smNavProdCount")) $("#smNavProdCount").textContent = String(productsCache.length);
   syncShopBottomNavCounts(productsCache.length, ordersCache.length);
   renderMeriDukaanDashboard();
@@ -2532,6 +2554,7 @@ document.querySelectorAll("[data-order-filter]").forEach(btn => {
 });
 
 $("#smQuickAddProdBtn")?.addEventListener("click", () => {
+  if (!ensureCanAddProductOrPrompt()) return;
   setDashTab("products");
   resetProdForm();
   $("#smProdForm").hidden = false;
@@ -2849,6 +2872,7 @@ $("#smDeleteShopBtn")?.addEventListener("click", async () => {
 });
 
 $("#smAddProdToggleBtn")?.addEventListener("click", () => {
+  if (!ensureCanAddProductOrPrompt()) return;
   resetProdForm();
   $("#smProdForm").hidden = false;
   $("#smProdTitle").focus();
@@ -2930,6 +2954,7 @@ $("#smProdForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (!selectedShopId || !guardApprovedAction(true)) return;
   const editId = $("#smProdEditId").value.trim();
+  if (!editId && !ensureCanAddProductOrPrompt()) return;
   const hasExistingPhoto1 = Boolean(editId && !prodRemoveImg && !$("#smProdImgPreview").hidden && $("#smProdImgPreview").getAttribute("src"));
   if (!prodImgDataUrl && !hasExistingPhoto1) {
     showMsg("Photo 1 (Lazmi) upload karna zaroori hai. Photo 2 aur 3 optional hain.", "error", true);
@@ -2973,7 +2998,11 @@ $("#smProdForm")?.addEventListener("submit", async e => {
     renderProducts();
     loadAnalytics(selectedShopId);
   } catch (err) {
-    showMsg(err.message, "error", true);
+    if (err?.status === 402 || err?.code === "PRO_REQUIRED" || err?.code === "PRO_EXPIRED") {
+      openProPlanDialog(err.message);
+    } else {
+      showMsg(err.message, "error", true);
+    }
   } finally { btn.disabled = false; }
 });
 
@@ -3179,6 +3208,7 @@ $("#mdPickCleanBtn")?.addEventListener("click", () => setAiPhotoSelection("clean
 $("#mdQuickProdForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (!selectedShopId || !currentUser || !guardApprovedAction(true)) return;
+  if (!ensureCanAddProductOrPrompt()) return;
   setMdQuickMsg("");
   const title = $("#mdProdTitle").value.trim();
   const category = $("#mdProdCategory").value || "Grocery & General";
@@ -3248,6 +3278,9 @@ $("#mdQuickProdForm")?.addEventListener("submit", async e => {
     setTimeout(() => setMdProgress(0, "", false), 2200);
   } catch (err) {
     setMdProgress(0, "", false);
+    if (err?.status === 402 || err?.code === "PRO_REQUIRED" || err?.code === "PRO_EXPIRED") {
+      openProPlanDialog(err.message);
+    }
     setMdQuickMsg(err.message || "Product upload nahi ho saka.", "error");
   } finally {
     btn.disabled = false;
@@ -3497,5 +3530,177 @@ onAuthStateChanged(auth, user => {
     if ($("#smResellerUnlockCard")) $("#smResellerUnlockCard").hidden = true;
     document.body.classList.remove("is-meri-dukaan");
     document.body.classList.add("is-shop-create");
+  }
+});
+
+// ---------- PRO Plan Status Bar & Monthly/Yearly Upgrade Dialog ----------
+let selectedProCycle = "MONTHLY";
+
+function renderProPlanBar(shop, planState) {
+  const bar = $("#smPlanBar");
+  if (!bar) return;
+  if (!shop) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.classList.remove("is-pro", "is-expired", "is-pending");
+
+  const pending = shop.pendingProRequest;
+  if (pending && pending.status === "PENDING_ADMIN") {
+    bar.classList.add("is-pending");
+    bar.replaceChildren(
+      h("div", { class: "sm-plan-copy" },
+        h("strong", { text: `⏳ PRO Request Pending — ${pending.planLabel || pending.billingCycle}` }),
+        h("span", { text: `${pending.paymentMethod || "SadaPay"} TID: ${pending.tid} · Admin verify hote hi 100 products unlock honge.` })
+      ),
+      h("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => openProPlanDialog("") }, "Details")
+    );
+    return;
+  }
+
+  if (planState.isProActive) {
+    bar.classList.add("is-pro");
+    const expStr = planState.planExpiresAtMs ? formatPlanExpiryShort(planState.planExpiresAtMs) : "";
+    const meta = planState.daysLeft
+      ? `${planState.daysLeft} din baqi${expStr ? ` (${expStr})` : ""} · ${productsCache.length}/100 products`
+      : `Active · ${productsCache.length}/100 products`;
+    bar.replaceChildren(
+      h("div", { class: "sm-plan-copy" },
+        h("strong", { text: "✓ PRO Plan Active" }),
+        h("span", { text: meta })
+      ),
+      h("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => openProPlanDialog("") }, "Extend Plan")
+    );
+    return;
+  }
+
+  if (planState.isExpired) {
+    bar.classList.add("is-expired");
+    const expStr = planState.planExpiresAtMs ? formatPlanExpiryShort(planState.planExpiresAtMs) : "";
+    bar.replaceChildren(
+      h("div", { class: "sm-plan-copy" },
+        h("strong", { text: "PRO Plan Khatam Ho Gaya" }),
+        h("span", { text: `${expStr ? `${expStr} ko khatam hua · ` : ""}Nayi product ke liye Rs. 500/mahina ya Rs. 5,000/saal lein.` })
+      ),
+      h("button", { type: "button", class: "btn btn-sm sm-plan-cta", onclick: () => openProPlanDialog("Aap ka PRO plan khatam ho gaya hai. Nayi product add karne ke liye dobara upgrade karein.") }, "Dobara PRO Lo")
+    );
+    return;
+  }
+
+  const nearFull = productsCache.length >= 16;
+  bar.replaceChildren(
+    h("div", { class: "sm-plan-copy" },
+      h("strong", { text: nearFull ? `Free Limit Qareeb Hai (${productsCache.length}/20)` : `FREE Plan (${productsCache.length}/20 products)` }),
+      h("span", { text: "100 products aur Verified PRO badge ke liye: Rs. 500/mahina ya Rs. 5,000/saal (2 mahine free)." })
+    ),
+    h("button", { type: "button", class: "btn btn-sm sm-plan-cta", onclick: () => openProPlanDialog("") }, "PRO Plan Lo")
+  );
+}
+
+function selectProCycle(cycle) {
+  selectedProCycle = cycle === "YEARLY" ? "YEARLY" : "MONTHLY";
+  const plan = PRO_PLANS[selectedProCycle];
+  const mBtn = $("#smProTierMonthly");
+  const yBtn = $("#smProTierYearly");
+  if (mBtn) {
+    mBtn.classList.toggle("is-selected", selectedProCycle === "MONTHLY");
+    mBtn.setAttribute("aria-pressed", String(selectedProCycle === "MONTHLY"));
+  }
+  if (yBtn) {
+    yBtn.classList.toggle("is-selected", selectedProCycle === "YEARLY");
+    yBtn.setAttribute("aria-pressed", String(selectedProCycle === "YEARLY"));
+  }
+  const amtTxt = `Rs. ${plan.pricePkr.toLocaleString("en-PK")}`;
+  if ($("#smProPayAmt")) $("#smProPayAmt").textContent = amtTxt;
+  if ($("#smProSubmitBtn")) $("#smProSubmitBtn").textContent = `PRO Request Bhejo (${amtTxt})`;
+}
+
+function openProPlanDialog(reasonMsg = "") {
+  const dlg = $("#smProPlanDialog");
+  if (!dlg) return;
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  const msgEl = $("#smProMsg");
+  if (msgEl) { msgEl.hidden = true; msgEl.textContent = ""; }
+
+  if ($("#smProAccNum")) $("#smProAccNum").textContent = MANUAL_PAYOUT_ACCOUNT.displayNumber;
+  if ($("#smProAccName")) {
+    const plan = PRO_PLANS[selectedProCycle];
+    $("#smProAccName").textContent = `${MANUAL_PAYOUT_ACCOUNT.accountName} · Send Rs. ${plan.pricePkr.toLocaleString("en-PK")}`;
+  }
+  const notice = $("#smProNotice");
+  if (notice) {
+    if (shop?.pendingProRequest?.status === "PENDING_ADMIN") {
+      notice.hidden = false;
+      notice.textContent = `Aap ki ${shop.pendingProRequest.planLabel} request (TID: ${shop.pendingProRequest.tid}) abhi Admin approval ke intezar mein hai.`;
+    } else if (reasonMsg) {
+      notice.hidden = false;
+      notice.textContent = reasonMsg;
+    } else {
+      notice.hidden = true;
+      notice.textContent = "";
+    }
+  }
+  selectProCycle(selectedProCycle);
+  if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal();
+}
+
+function ensureCanAddProductOrPrompt() {
+  const active = shopsCache.find(s => s.id === selectedShopId);
+  if (!active) return true;
+  const check = canAddNewProduct(active, productsCache.length);
+  if (check.allowed) return true;
+  openProPlanDialog(check.message);
+  return false;
+}
+
+$("#smProTierMonthly")?.addEventListener("click", () => selectProCycle("MONTHLY"));
+$("#smProTierYearly")?.addEventListener("click", () => selectProCycle("YEARLY"));
+$("#smProCloseBtn")?.addEventListener("click", () => $("#smProPlanDialog")?.close());
+$("#smProCancelBtn")?.addEventListener("click", () => $("#smProPlanDialog")?.close());
+$("#smProPlanDialog")?.addEventListener("click", e => {
+  if (e.target === $("#smProPlanDialog")) $("#smProPlanDialog").close();
+});
+$("#smProCopyAccBtn")?.addEventListener("click", async () => {
+  const btn = $("#smProCopyAccBtn");
+  try {
+    await navigator.clipboard.writeText(MANUAL_PAYOUT_ACCOUNT.number);
+    if (btn) { btn.textContent = "Copied!"; setTimeout(() => { btn.textContent = "Copy"; }, 1800); }
+  } catch {
+    if (btn) btn.textContent = MANUAL_PAYOUT_ACCOUNT.displayNumber;
+  }
+});
+
+$("#smProPlanForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const msgEl = $("#smProMsg");
+  const showProMsg = (txt, isErr = false) => {
+    if (!msgEl) return;
+    msgEl.hidden = false;
+    msgEl.textContent = txt;
+    msgEl.style.color = isErr ? "#B91C1C" : "#15803D";
+  };
+  if (!selectedShopId) return showProMsg("Pehle apni dukaan chunein.", true);
+  const tid = ($("#smProTid")?.value || "").trim();
+  if (tid.length < 5) return showProMsg("Sahi unique Payment TID likhein.", true);
+
+  const btn = $("#smProSubmitBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const data = await apiAuth(`/api/shops/${encodeURIComponent(selectedShopId)}/pro-plan/request`, "POST", {
+      billingCycle: selectedProCycle,
+      paymentMethod: $("#smProMethod")?.value || "SadaPay",
+      senderPhone: ($("#smProPhone")?.value || "").trim(),
+      tid
+    });
+    const shop = shopsCache.find(s => s.id === selectedShopId);
+    if (shop && data.request) {
+      shop.pendingProRequest = data.request;
+    }
+    if ($("#smProTid")) $("#smProTid").value = "";
+    renderProducts();
+    showProMsg("Request bhej di gayi! Admin verify hote hi PRO Plan active ho jayega.");
+    setTimeout(() => $("#smProPlanDialog")?.close(), 1400);
+  } catch (err) {
+    showProMsg(err.message || "Request submit nahi ho saki.", true);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });

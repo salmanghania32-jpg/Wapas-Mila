@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=126">
+<link rel="stylesheet" href="style.css?v=128">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -829,6 +829,7 @@
           </div>
           <button class="btn btn-sm" type="button" id="smAddProdToggleBtn">+ Add Product</button>
         </div>
+        <div id="smPlanBar" class="sm-plan-bar" hidden></div>
 
         <form id="smProdForm" class="wm-sm-prod-form" hidden>
           <h3 id="smProdFormHeading">Add New Product</h3>
@@ -1350,8 +1351,78 @@
   </form>
 </dialog>
 
+<!-- PRO Plan Upgrade Dialog (Monthly Rs.500 / Yearly Rs.5,000) -->
+<dialog id="smProPlanDialog" class="sm-dep-dialog sm-pro-dialog" aria-labelledby="smProTitle">
+  <form id="smProPlanForm" class="sm-dep-form">
+    <div class="sm-dep-head">
+      <div>
+        <strong id="smProTitle">PRO Plan Lo — 100 Products</strong>
+        <p id="smProSubtitle" class="sm-pro-sub">Monthly ya Yearly plan chunein aur apni dukaan barhayein.</p>
+      </div>
+      <button type="button" class="sm-dep-close" id="smProCloseBtn" aria-label="Close">×</button>
+    </div>
+
+    <div class="sm-pro-notice" id="smProNotice" hidden></div>
+
+    <div class="sm-pro-tiers" role="radiogroup" aria-label="PRO Plan Chunein">
+      <button type="button" class="sm-pro-tier is-selected" data-pro-cycle="MONTHLY" id="smProTierMonthly" aria-pressed="true">
+        <span class="sm-pro-tier-top">
+          <strong>Monthly Pro</strong>
+          <small>30 din</small>
+        </span>
+        <span class="sm-pro-tier-price">Rs. 500 <small>/ mahina</small></span>
+        <span class="sm-pro-tier-meta">100 products · Verified PRO badge</span>
+      </button>
+      <button type="button" class="sm-pro-tier" data-pro-cycle="YEARLY" id="smProTierYearly" aria-pressed="false">
+        <span class="sm-pro-tier-badge">2 Mahine Free</span>
+        <span class="sm-pro-tier-top">
+          <strong>Yearly Pro</strong>
+          <small>365 din</small>
+        </span>
+        <span class="sm-pro-tier-price">Rs. 5,000 <small>/ saal</small></span>
+        <span class="sm-pro-tier-meta">100 products · Rs. 1,000 bachat</span>
+      </button>
+    </div>
+
+    <div class="sm-pro-paybox">
+      <div class="sm-pro-pay-info">
+        <small>Payment Account (SadaPay)</small>
+        <strong id="smProAccNum">0301 7088369</strong>
+        <span id="smProAccName">Salman Ghani · Send <b id="smProPayAmt">Rs. 500</b></span>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" id="smProCopyAccBtn">Copy</button>
+    </div>
+
+    <div class="sm-dep-grid">
+      <div class="mpd-field">
+        <label for="smProMethod">Payment Method</label>
+        <select id="smProMethod">
+          <option value="SadaPay">SadaPay</option>
+          <option value="JazzCash">JazzCash</option>
+          <option value="Easypaisa">Easypaisa</option>
+          <option value="Bank">Bank Transfer</option>
+        </select>
+      </div>
+      <div class="mpd-field">
+        <label for="smProPhone">Sender Phone (optional)</label>
+        <input id="smProPhone" type="tel" maxlength="20" placeholder="0300 1234567">
+      </div>
+      <div class="mpd-field mpd-field-full">
+        <label for="smProTid">Unique Payment TID *</label>
+        <input id="smProTid" type="text" minlength="5" maxlength="40" placeholder="e.g. SP98765432" required>
+      </div>
+    </div>
+
+    <div class="sm-dep-foot">
+      <button type="button" class="btn btn-outline btn-sm" id="smProCancelBtn">Baad Mein</button>
+      <button type="submit" class="btn btn-sm sm-pro-submit" id="smProSubmitBtn">PRO Request Bhejo (Rs. 500)</button>
+    </div>
+    <p class="mp-msg" id="smProMsg" role="status" aria-live="polite" hidden></p>
+  </form>
+</dialog>
+
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shop-manager.js?v=20"></script>
+<script type="module" src="shop-manager.js?v=21"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

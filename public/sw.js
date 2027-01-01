@@ -1,7 +1,8 @@
-const CACHE = "wapas-mila-v163";
+const CACHE = "wapas-mila-v164";
 const CORE = [
   "/",
   "/index.html",
+  "/pro-plan-logic.js",
   "/about.html",
   "/contact.html",
   "/post.html",
