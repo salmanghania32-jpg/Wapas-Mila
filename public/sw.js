@@ -1,8 +1,17 @@
-const CACHE = "wapas-mila-v164";
+const CACHE = "wapas-mila-v170";
 const CORE = [
   "/",
   "/index.html",
   "/pro-plan-logic.js",
+  "/qr-matrix.js",
+  "/poster-theme-logic.js",
+  "/shop-qr-poster.js",
+  "/assets/poster/clothes-suit.jpg",
+  "/assets/poster/clothes-mens.jpg",
+  "/assets/poster/clothes-casual.jpg",
+  "/assets/poster/shoes-sneakers.jpg",
+  "/assets/poster/shoes-formal.jpg",
+  "/assets/poster/shoes-sandals.jpg",
   "/about.html",
   "/contact.html",
   "/post.html",

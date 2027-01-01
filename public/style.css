@@ -11027,7 +11027,7 @@ html[lang="ur"] body.admin .admin-settings-arrow{
 
   /* ---- Mobile install prompt bar cleanly stacked ABOVE bottom bar ---- */
   body.has-wm-app-nav .wm-install-bar {
-    bottom: calc(68px + env(safe-area-inset-bottom)) !important;
+    bottom: calc(78px + env(safe-area-inset-bottom)) !important;
     left: 10px !important;
     right: 10px !important;
     padding: 8px 10px !important;
@@ -18008,9 +18008,6 @@ body.bz-body * {
   body.bz-body header.nav.bz-desktop-nav {
     display: none !important;
   }
-  body.bz-body .wm-install-bar {
-    display: none !important;
-  }
   body.bz-body {
     padding-bottom: 84px !important;
   }
@@ -18409,7 +18406,6 @@ body.hw-body * {
 
 @media (max-width: 860px) {
   body.hw-body header.nav.hw-desktop-nav,
-  body.hw-body .wm-install-bar,
   body.hw-body .hw-footer {
     display: none !important;
   }
@@ -20656,7 +20652,6 @@ body.is-shop-create .sc-cat-select-edit {
 
 @media (max-width: 860px) {
   body[data-page="shop-manager"] header.nav.sc-desktop-nav,
-  body[data-page="shop-manager"] .wm-install-bar,
   body[data-page="shop-manager"] .sc-footer {
     display: none !important;
   }
@@ -22610,6 +22605,21 @@ body.admin-report-body {
   font-weight: 800;
   box-shadow: 0 8px 22px rgba(20, 83, 45, 0.34);
   cursor: pointer;
+  transition: bottom 0.24s ease;
+}
+
+@media (max-width: 860px) {
+  .wm-fb-fab {
+    padding: 7px 11px;
+    font-size: 0.74rem;
+    right: 12px;
+  }
+  body.has-wm-install-bar .wm-fb-fab {
+    bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+  body.has-wm-app-nav.has-wm-install-bar .wm-fb-fab {
+    bottom: calc(144px + env(safe-area-inset-bottom));
+  }
 }
 
 @media (min-width: 861px) {
@@ -29927,6 +29937,163 @@ body.admin #adminShopsStatusFilter {
   .sm-pro-tiers {
     grid-template-columns: 1fr;
   }
+}
+
+/* Printable Shop Counter QR Poster Dialog */
+.sm-qr-dialog {
+  max-width: 440px;
+  width: calc(100% - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 0;
+  border-radius: 18px;
+}
+.sm-qr-dialog .sm-dep-form {
+  padding: 16px;
+}
+.sm-qr-dialog .sm-dep-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.sm-qr-dialog .sm-dep-close {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  color: #334155;
+  font-size: 1.2rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.sm-qr-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #F1F5F9;
+  margin-bottom: 6px;
+}
+.sm-qr-mode-btn {
+  border: none;
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.sm-qr-mode-btn.is-active {
+  background: #FFFFFF;
+  color: #0F172A;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+.sm-qr-source-note {
+  margin: 0 0 8px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: #475569;
+  text-align: center;
+}
+.sm-qr-preview-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 6px;
+  border-radius: 14px;
+  background: #EEF5F0;
+  border: 1px solid #D1E7D8;
+  margin-bottom: 10px;
+}
+.sm-qr-canvas {
+  width: 100%;
+  max-width: 262px;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  background: #FFFFFF;
+}
+.sm-qr-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.sm-qr-actions button {
+  min-height: 40px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+@media print {
+  body.is-printing-qr > *:not(#smQrPosterDialog) {
+    display: none !important;
+  }
+  body.is-printing-qr #smQrPosterDialog {
+    position: static !important;
+    display: block !important;
+    max-width: none !important;
+    width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+  }
+  body.is-printing-qr #smQrPosterDialog .sm-dep-head,
+  body.is-printing-qr #smQrPosterDialog .sm-qr-mode-row,
+  body.is-printing-qr #smQrPosterDialog .sm-qr-source-note,
+  body.is-printing-qr #smQrPosterDialog .sm-qr-actions,
+  body.is-printing-qr #smQrPosterDialog #smQrMsg {
+    display: none !important;
+  }
+  body.is-printing-qr .sm-qr-preview-wrap {
+    border: none !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+  }
+  body.is-printing-qr .sm-qr-canvas {
+    max-width: 100% !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+}
+
+/* Effortless 4-field signup for Shopping / My Shop / Earning (Lost & Found untouched) */
+.signup-card.is-quick-commerce .auth-modern-form {
+  gap: 12px;
+}
+.signup-card.is-quick-commerce #signupPwRow {
+  grid-template-columns: 1fr;
+}
+.signup-card.is-quick-commerce .google-below-form {
+  margin-top: 14px;
+  padding-top: 4px;
+}
+.signup-card.is-quick-commerce .google-below-form .divider {
+  margin: 0 0 10px;
+}
+.signup-card.is-quick-commerce .google-below-form .btn-google {
+  min-height: 44px;
+  font-size: 0.9rem;
+  background: #FFFFFF;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+  box-shadow: none;
+}
+.signup-card.is-quick-commerce .google-below-form .btn-google:hover {
+  background: #F8FAFC;
+  border-color: #94A3B8;
 }
 
 

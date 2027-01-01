@@ -1,10 +1,34 @@
-// PWA install: one-tap install + automatic mobile download prompt + live auto-update with internet.
+// PWA install: automatic mobile prompt + one-tap install + never shows again once installed.
 let installPrompt = window.__wmDeferredPrompt || null;
 const DISMISS_KEY = "wm_install_dismiss_at";
-const DISMISS_TTL_MS = 12 * 60 * 60 * 1000;
+const INSTALLED_KEY = "wm_app_installed";
+const DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const isStandalone = () =>
   window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
+function isMarkedInstalled() {
+  try {
+    return localStorage.getItem(INSTALLED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markAppInstalled() {
+  try {
+    localStorage.setItem(INSTALLED_KEY, "1");
+  } catch { /* ignore */ }
+  document.documentElement.classList.add("is-standalone");
+  hideInstallUI();
+}
+
+const isAppInstalled = () => isStandalone() || isMarkedInstalled();
+
+const isAuthFormPage = () => {
+  const p = String(location.pathname || "").toLowerCase();
+  return p.endsWith("/login.html") || p.endsWith("/signup.html") || p.endsWith("/verify-email.html");
+};
 
 const isMobileBrowser = () => {
   const ua = navigator.userAgent || "";
@@ -22,16 +46,19 @@ function hideInstallUI() {
 
 function markStandalone() {
   const standalone = isStandalone();
-  document.documentElement.classList.toggle("is-standalone", standalone);
-  if (standalone) hideInstallUI();
+  if (standalone) {
+    markAppInstalled();
+  } else {
+    document.documentElement.classList.toggle("is-standalone", isMarkedInstalled());
+    if (isMarkedInstalled()) hideInstallUI();
+  }
 }
 markStandalone();
 window.matchMedia?.("(display-mode: standalone)").addEventListener?.("change", markStandalone);
 if (typeof navigator.getInstalledRelatedApps === "function") {
   navigator.getInstalledRelatedApps().then(apps => {
     if (Array.isArray(apps) && apps.length > 0) {
-      document.documentElement.classList.add("is-standalone");
-      hideInstallUI();
+      markAppInstalled();
     }
   }).catch(() => {});
 }
@@ -54,35 +81,35 @@ function platformSteps() {
   if (isInAppBrowser()) {
     if (/iphone|ipad|ipod/i.test(ua)) {
       return [
-        "Tap the Safari / Share icon at the bottom or top corner.",
-        "Open this page in Safari.",
-        "Tap Share → “Add to Home Screen” to install Wapas Mila."
+        "Safari / Share icon par tap karein.",
+        "Yeh page Safari mein kholein.",
+        "Share → “Add to Home Screen” par tap kar ke install karein."
       ];
     }
     return [
-      "Tap the ⋮ menu in the top corner of this in-app browser.",
-      "Choose “Open in Chrome” (or your main browser).",
-      "Tap “Install App” for one-tap installation on your phone."
+      "Top corner par ⋮ menu par tap karein.",
+      "“Open in Chrome” select karein.",
+      "Phir “Install App” par tap kar ke 1-tap install karein."
     ];
   }
   if (/iphone|ipad|ipod/i.test(ua)) {
     return [
-      "Open this website in Safari (at the bottom/top bar).",
-      "Tap the Share button (square with arrow pointing up).",
-      "Scroll down, tap “Add to Home Screen”, then tap Add."
+      "Yeh website Safari mein kholein.",
+      "Neeche Share button (arrow wala icon) dabayein.",
+      "“Add to Home Screen” chun kar Add par tap karein."
     ];
   }
   if (/android/i.test(ua)) {
     return [
-      "Tap the ⋮ menu in the top-right corner of Chrome.",
-      "Choose “Install app” or “Add to Home screen”.",
-      "Tap Install — Wapas Mila updates automatically whenever you are online."
+      "Chrome ke top-right ⋮ menu par tap karein.",
+      "“Install app” ya “Add to Home screen” par tap karein.",
+      "Install dabate hi Wapas Mila mobile app ban jayegi."
     ];
   }
   return [
-    "Look for the Install icon at the right end of your browser address bar.",
-    "Click it and confirm Install.",
-    "Wapas Mila opens in its own app window and stays synced online."
+    "Browser address bar ke right side par Install icon par click karein.",
+    "Install confirm karein.",
+    "Wapas Mila apni alag app window mein khulegi aur auto update rahegi."
   ];
 }
 
@@ -95,9 +122,9 @@ function showHelp() {
     '<button class="install-close" type="button" aria-label="Close">&times;</button>' +
     '<img src="assets/icon-192.png" alt="Wapas Mila app icon" width="68" height="68">' +
     '<h2 id="installTitle">Install Wapas Mila App</h2>' +
-    "<p>Install on your phone home screen for one-tap access, full-screen view and automatic live updates.</p>" +
+    "<p>Apne mobile ki home screen par install karein — tez khulegi aur khud update hogi.</p>" +
     '<ol class="install-steps"></ol>' +
-    '<button class="btn btn-block" type="button" data-install-done>Got it</button></div>';
+    '<button class="btn btn-block" type="button" data-install-done>Theek hai</button></div>';
   const list = overlay.querySelector(".install-steps");
   platformSteps().forEach(text => {
     const li = document.createElement("li");
@@ -119,10 +146,10 @@ function syncInstallButtonsCopy() {
   const barSub = document.getElementById("wmInstallBarSub");
   if (barSub) {
     barSub.textContent = ready
-      ? "One-tap install · Always live & auto-updated"
+      ? "1-tap install · Bilkul muft"
       : (/iphone|ipad|ipod/i.test(navigator.userAgent || "")
-          ? "Add to Home Screen · Fast mobile app view"
-          : "Install on your phone · Fast & auto-updated");
+          ? "Share → Add to Home Screen"
+          : "Tez, asaan aur bilkul muft");
   }
 }
 
@@ -131,16 +158,26 @@ window.addEventListener("beforeinstallprompt", event => {
   installPrompt = event;
   window.__wmDeferredPrompt = event;
   syncInstallButtonsCopy();
+  if (isMobileBrowser() && !isAppInstalled() && !wasRecentlyDismissed() && !isAuthFormPage()) {
+    window.setTimeout(mountMobileInstallBar, 300);
+  }
 });
 
 window.addEventListener("wm-install-ready", () => {
   if (window.__wmDeferredPrompt) {
     installPrompt = window.__wmDeferredPrompt;
     syncInstallButtonsCopy();
+    if (isMobileBrowser() && !isAppInstalled() && !wasRecentlyDismissed() && !isAuthFormPage()) {
+      window.setTimeout(mountMobileInstallBar, 300);
+    }
   }
 });
 
 export async function installApp() {
+  if (isAppInstalled()) {
+    hideInstallUI();
+    return true;
+  }
   const promptEvt = installPrompt || window.__wmDeferredPrompt;
   if (!promptEvt) {
     showHelp();
@@ -150,8 +187,7 @@ export async function installApp() {
   try {
     const choice = await promptEvt.userChoice;
     if (choice?.outcome === "accepted") {
-      document.documentElement.classList.add("is-standalone");
-      hideInstallUI();
+      markAppInstalled();
       return true;
     }
   } catch { /* ignore */ }
@@ -170,8 +206,7 @@ document.addEventListener("click", event => {
 });
 
 window.addEventListener("appinstalled", () => {
-  document.documentElement.classList.add("is-standalone");
-  hideInstallUI();
+  markAppInstalled();
 });
 
 // ---------- Auto Mobile Download / Install App Bar ----------
@@ -182,9 +217,12 @@ function removeMobileInstallBar() {
 
 function mountMobileInstallBar() {
   if (!document.body) return;
-  if (isStandalone() || !isMobileBrowser() || wasRecentlyDismissed()) return;
+  if (isAppInstalled() || !isMobileBrowser() || wasRecentlyDismissed() || isAuthFormPage()) return;
   if (document.body.classList.contains("admin") || location.pathname.includes("wm-ops-7x9k")) return;
-  if (document.getElementById("wmMobileInstallBar")) return;
+  if (document.getElementById("wmMobileInstallBar")) {
+    syncInstallButtonsCopy();
+    return;
+  }
 
   const bar = document.createElement("aside");
   bar.id = "wmMobileInstallBar";
@@ -198,7 +236,7 @@ function mountMobileInstallBar() {
     '<img class="wm-install-bar-icon" src="/assets/icon-96.png?v=2028" alt="Wapas Mila" width="38" height="38">' +
     '<div class="wm-install-bar-copy">' +
       '<strong>Wapas Mila App</strong>' +
-      '<span id="wmInstallBarSub">Install for fast access &amp; auto updates</span>' +
+      '<span id="wmInstallBarSub">1-tap install · Tez aur bilkul muft</span>' +
     '</div>' +
     '<button type="button" class="wm-install-bar-cta" data-install-app>Install</button>' +
     '<button type="button" class="wm-install-bar-close" aria-label="Close install prompt">&times;</button>';
@@ -216,7 +254,7 @@ function mountMobileInstallBar() {
 }
 
 function scheduleAutoInstallPrompt() {
-  if (isStandalone() || !isMobileBrowser() || wasRecentlyDismissed()) return;
+  if (isAppInstalled() || !isMobileBrowser() || wasRecentlyDismissed() || isAuthFormPage()) return;
   const curtain = document.getElementById("wmIntroCurtain");
   if (curtain && !curtain.hidden && !curtain.classList.contains("is-leaving")) {
     let shown = false;

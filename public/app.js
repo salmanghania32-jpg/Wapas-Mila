@@ -1923,10 +1923,46 @@ async function initHome() {
 // =====================================================================
 async function initSignup() {
   const portalCtx = applyAuthPortalChrome("signup");
-  if (!portalCtx.cfg.isCommerce) initDailyAuthPhoto();
-  setTimeout(() => initLocationVpnGuard({ requireLocation: false }).catch(() => {}), 900);
+  const isQuickCommerce = Boolean(portalCtx.cfg.isCommerce);
+  if (!isQuickCommerce) initDailyAuthPhoto();
+  if (!isQuickCommerce) {
+    setTimeout(() => initLocationVpnGuard({ requireLocation: false }).catch(() => {}), 900);
+  }
   const form = $("#signupForm"), msg = $("#msg"), submit = $("#submitBtn");
+  const signupCard = document.querySelector(".signup-card");
   const completing = new URLSearchParams(location.search).get("complete") === "1";
+
+  if (isQuickCommerce) {
+    signupCard?.classList.add("is-quick-commerce");
+    const photoField = $("#signupPhotoField");
+    const confirmField = $("#signupConfirmField");
+    const locWrap = $("#signupLocationWrap");
+    if (photoField) photoField.hidden = true;
+    if (confirmField) confirmField.hidden = true;
+    if (locWrap) locWrap.hidden = true;
+    ["#profilePhoto", "#confirm", "#country", "#province", "#district", "#city"].forEach(sel => {
+      const el = $(sel);
+      if (el) el.removeAttribute("required");
+    });
+    const fullNameLabel = document.querySelector('label[for="fullName"]');
+    if (fullNameLabel) fullNameLabel.innerHTML = 'Poora Naam <small>(Full name)</small>';
+    const mobileLabel = document.querySelector('label[for="mobile"]');
+    if (mobileLabel) mobileLabel.textContent = "Mobile Number";
+    const emailLabel = document.querySelector('label[for="email"]');
+    if (emailLabel) emailLabel.textContent = "Gmail / Email";
+    const pwLabel = document.querySelector('label[for="password"]');
+    if (pwLabel) pwLabel.textContent = "Password";
+    const googleBlock = $("#googleBlock");
+    if (googleBlock && form && !completing) {
+      googleBlock.classList.add("google-below-form");
+      const dividerEl = googleBlock.querySelector(".divider");
+      const divSpan = dividerEl?.querySelector("span");
+      if (divSpan) divSpan.textContent = "ya Google account se karein (optional)";
+      if (dividerEl) googleBlock.prepend(dividerEl);
+      form.insertAdjacentElement("afterend", googleBlock);
+    }
+  }
+
   const countrySel = $("#country"), provSel = $("#province"), cityInput = $("#city"), districtInput = $("#district");
   const cityListEl = $("#signupCityList"), districtListEl = $("#signupDistrictList");
   let cities = [], districts = DISTRICT_DATA, settings = null, user = null;
@@ -1959,8 +1995,8 @@ async function initSignup() {
     const firstStepLabel = document.querySelector(".auth-flow-steps li:first-child strong");
     if (firstStepLabel) firstStepLabel.textContent = "Complete Profile";
     $("#pageTitle").textContent = "Complete your profile";
-    $("#pageSub").textContent = portalCtx.cfg.isCommerce
-      ? "Signed in with Google. Add your profile picture, mobile number, country, province & city to continue."
+    $("#pageSub").textContent = isQuickCommerce
+      ? "Google se login ho gaya! Bas apna Naam aur Mobile Number likhein aur aagay chalein."
       : "Signed in with Google. Add your profile picture, mobile number, country, province & city to enter your Pending Approval page.";
     emailEl.value = user.email || "";
     emailEl.readOnly = true;
@@ -2529,23 +2565,33 @@ async function initSignup() {
     const photoFile = photoInput.files[0];
 
     const earlyErrors = [];
-    if (fullName.length < 3) earlyErrors.push("Enter your full name.");
-    if (!A.isEmail(email)) earlyErrors.push("Enter a valid email address.");
-    if (!mobile) earlyErrors.push("Enter a valid Pakistani mobile number, e.g. 0300 1234567.");
-    if (!province) earlyErrors.push("Select your province.");
-    if (district.length < 2) earlyErrors.push("Enter your district.");
-    if (cityName.length < 2) earlyErrors.push("Enter your city / area.");
-    if (!photoFile) earlyErrors.push("Choose a profile photo.");
-    else {
-      const mime = String(photoFile.type || "").toLowerCase();
-      const extOk = /\.(jpe?g|png|webp)$/i.test(String(photoFile.name || ""));
-      if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) && !(mime === "" && extOk)) earlyErrors.push("Choose a JPG, PNG or WebP profile photo.");
-      else if (photoFile.size > 10 * 1024 * 1024) earlyErrors.push("The profile photo must be 10 MB or smaller.");
-    }
-    if (!completing) {
-      const issues = A.passwordIssues(pw.value);
-      if (issues.length) earlyErrors.push("Password needs: " + issues.join(", ") + ".");
-      if (pw.value !== $("#confirm").value) earlyErrors.push("Passwords do not match.");
+    if (isQuickCommerce) {
+      if (fullName.length < 2) earlyErrors.push("Apna poora naam likhein.");
+      if (!A.isEmail(email)) earlyErrors.push("Sahi Gmail ya email address likhein.");
+      if (!mobile) earlyErrors.push("Sahi Pakistani mobile number likhein (e.g. 0300 1234567).");
+      if (!completing) {
+        const issues = A.passwordIssues(pw.value);
+        if (issues.length) earlyErrors.push("Password kam se kam 8 letters ya numbers ka hona chahiye.");
+      }
+    } else {
+      if (fullName.length < 3) earlyErrors.push("Enter your full name.");
+      if (!A.isEmail(email)) earlyErrors.push("Enter a valid email address.");
+      if (!mobile) earlyErrors.push("Enter a valid Pakistani mobile number, e.g. 0300 1234567.");
+      if (!province) earlyErrors.push("Select your province.");
+      if (district.length < 2) earlyErrors.push("Enter your district.");
+      if (cityName.length < 2) earlyErrors.push("Enter your city / area.");
+      if (!photoFile) earlyErrors.push("Choose a profile photo.");
+      else {
+        const mime = String(photoFile.type || "").toLowerCase();
+        const extOk = /\.(jpe?g|png|webp)$/i.test(String(photoFile.name || ""));
+        if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) && !(mime === "" && extOk)) earlyErrors.push("Choose a JPG, PNG or WebP profile photo.");
+        else if (photoFile.size > 10 * 1024 * 1024) earlyErrors.push("The profile photo must be 10 MB or smaller.");
+      }
+      if (!completing) {
+        const issues = A.passwordIssues(pw.value);
+        if (issues.length) earlyErrors.push("Password needs: " + issues.join(", ") + ".");
+        if (pw.value !== $("#confirm").value) earlyErrors.push("Passwords do not match.");
+      }
     }
     if (earlyErrors.length) return notice(msg, earlyErrors.join(" "), "error");
 
@@ -2585,57 +2631,76 @@ async function initSignup() {
         return notice(msg, dupErrors.join(" "), "error");
       }
 
-      if (!bootstrapVerified && !bootstrapError && !cities.length) {
-        busy(submit, true, "Verifying city availability...");
-        await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 2500))]);
-      }
-      if (bootstrapError && !cities.length) {
-        busy(submit, false);
-        return notice(msg, A.friendlyError(bootstrapError), "error");
-      }
       if (settings?.registrationOpen === false) {
         submit.disabled = true;
         busy(submit, false);
         return notice(msg, "New registrations are temporarily closed by the Admin.", "warn");
       }
-      const computedId = makeCityId(country, province, cityName);
-      const matchedRecord = cities.find(c =>
-        c.id === computedId
-        || (c.country === country && c.province === province && c.name.toLowerCase() === cityName.toLowerCase())
-      );
-      if (matchedRecord && matchedRecord.enabled === false) {
-        busy(submit, false);
-        return notice(msg, "This city is currently disabled by Admin. Please choose another city.", "error");
-      }
-      if (!matchedRecord && !(allPakistanEnabled && country === COUNTRY)) {
-        busy(submit, false);
-        return notice(msg, "This city is not available yet. Please choose an enabled city.", "error");
+
+      let data;
+      if (isQuickCommerce) {
+        data = {
+          fullName,
+          mobile,
+          country: COUNTRY,
+          province: "",
+          district: "",
+          cityId: "",
+          cityName: "",
+          signupMode: "quick_commerce",
+          signupPortal: portalCtx.portal
+        };
+      } else {
+        if (!bootstrapVerified && !bootstrapError && !cities.length) {
+          busy(submit, true, "Verifying city availability...");
+          await Promise.race([bootstrapPromise, new Promise(resolve => setTimeout(resolve, 2500))]);
+        }
+        if (bootstrapError && !cities.length) {
+          busy(submit, false);
+          return notice(msg, A.friendlyError(bootstrapError), "error");
+        }
+        const computedId = makeCityId(country, province, cityName);
+        const matchedRecord = cities.find(c =>
+          c.id === computedId
+          || (c.country === country && c.province === province && c.name.toLowerCase() === cityName.toLowerCase())
+        );
+        if (matchedRecord && matchedRecord.enabled === false) {
+          busy(submit, false);
+          return notice(msg, "This city is currently disabled by Admin. Please choose another city.", "error");
+        }
+        if (!matchedRecord && !(allPakistanEnabled && country === COUNTRY)) {
+          busy(submit, false);
+          return notice(msg, "This city is not available yet. Please choose an enabled city.", "error");
+        }
+
+        data = {
+          fullName,
+          mobile,
+          country: matchedRecord?.country || country,
+          province: matchedRecord?.province || province,
+          district,
+          cityId: matchedRecord?.id || computedId,
+          cityName: matchedRecord?.name || cityName
+        };
       }
 
-      const data = {
-        fullName,
-        mobile,
-        country: matchedRecord?.country || country,
-        province: matchedRecord?.province || province,
-        district,
-        cityId: matchedRecord?.id || computedId,
-        cityName: matchedRecord?.name || cityName
-      };
-      busy(submit, true, "Creating your account...");
+      busy(submit, true, isQuickCommerce ? "Account ban raha hai..." : "Creating your account...");
       let signedUser = user || null;
       let createdProfile = null;
       if (completing) {
-        const photoPath = await A.uploadProfilePhoto(user, photoFile);
+        const photoPath = isQuickCommerce ? "" : await A.uploadProfilePhoto(user, photoFile);
         try {
           createdProfile = await A.createProfile(user, data, user.providerData[0]?.providerId === "google.com" ? "google" : "password", photoPath);
         } catch (error) {
-          await A.deleteProfilePhoto(user.uid).catch(() => {
-            console.warn("[Wapas Mila] Could not clean up an incomplete profile photo upload.");
-          });
+          if (photoPath) {
+            await A.deleteProfilePhoto(user.uid).catch(() => {
+              console.warn("[Wapas Mila] Could not clean up an incomplete profile photo upload.");
+            });
+          }
           throw error;
         }
       } else {
-        signedUser = await A.registerWithEmail({ email, password: pw.value, photoFile, ...data });
+        signedUser = await A.registerWithEmail({ email, password: pw.value, photoFile: isQuickCommerce ? null : photoFile, ...data });
         createdProfile = signedUser ? A.peekProfileHint(signedUser.uid) : null;
       }
       try {

@@ -21,7 +21,7 @@
 <link rel="modulepreload" href="firebase-config.js">
 <link rel="modulepreload" href="auth.js?v=3">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=122">
+<link rel="stylesheet" href="style.css?v=133">
 <script src="welcome-init.js?v=4"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
@@ -108,7 +108,7 @@
         <div class="field"><label for="mobile">Mobile number</label><input id="mobile" type="tel" autocomplete="tel" placeholder="0300 1234567" aria-describedby="mobileHint" required><div class="hint" id="mobileHint">One account per Pakistani mobile number.</div></div>
       </div>
       <div class="field"><label for="email">Email address / Gmail</label><input id="email" type="email" autocomplete="email" placeholder="you@gmail.com" aria-describedby="emailHint" required><div class="hint" id="emailHint">One Wapas Mila account per email / Gmail address.</div></div>
-      <div class="field">
+      <div class="field" id="signupPhotoField">
         <label for="profilePhoto">Profile photo <small>(Mandatory for every user)</small></label>
         <div class="signup-photo-box">
           <div class="signup-photo-avatar" id="signupAvatarFrame">
@@ -125,42 +125,44 @@
           </div>
         </div>
       </div>
-      <div class="grid-2 pw-only">
+      <div class="grid-2 pw-only" id="signupPwRow">
         <div class="field"><label for="password">Password</label><div class="password-control"><input id="password" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button class="password-toggle" type="button" data-toggle-password="password" aria-label="Show password">Show</button></div><div class="meter"><span id="meterBar"></span></div><div class="hint" id="pwHint">At least 8 characters or numbers.</div></div>
-        <div class="field"><label for="confirm">Confirm password</label><div class="password-control"><input id="confirm" type="password" autocomplete="new-password" placeholder="Repeat password"><button class="password-toggle" type="button" data-toggle-password="confirm" aria-label="Show password">Show</button></div><div class="hint" id="confirmHint">Must match your password.</div></div>
+        <div class="field" id="signupConfirmField"><label for="confirm">Confirm password</label><div class="password-control"><input id="confirm" type="password" autocomplete="new-password" placeholder="Repeat password"><button class="password-toggle" type="button" data-toggle-password="confirm" aria-label="Show password">Show</button></div><div class="hint" id="confirmHint">Must match your password.</div></div>
       </div>
-      <div class="wm-loc-oneclick-strip" id="signupLocStrip">
-        <button id="signupOneClickLocBtn" class="btn btn-sm wm-loc-quick-btn" type="button">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
-          <span>Turn ON Location (1-Click)</span>
-        </button>
-        <span id="signupOneClickLocStatus" class="hint">One tap turns on GPS &amp; auto-fills your City, District &amp; Province.</span>
-      </div>
-      <div class="signup-quick-city" id="signupQuickCityWrap">
-        <div class="signup-quick-city-head">
-          <label for="cityQuickSearch">Quick city / district / university search</label>
-          <button type="button" class="btn btn-outline btn-sm signup-detect-btn" id="useDetectedCityBtn" hidden></button>
+      <div id="signupLocationWrap">
+        <div class="wm-loc-oneclick-strip" id="signupLocStrip">
+          <button id="signupOneClickLocBtn" class="btn btn-sm wm-loc-quick-btn" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+            <span>Turn ON Location (1-Click)</span>
+          </button>
+          <span id="signupOneClickLocStatus" class="hint">One tap turns on GPS &amp; auto-fills your City, District &amp; Province.</span>
         </div>
-        <input id="cityQuickSearch" type="search" autocomplete="off" placeholder="Search or pick a city/district (e.g. Lahore, Jhang, Shorkot, Karachi...)">
-        <div class="signup-city-results" id="cityQuickResults" hidden aria-label="Matching cities and universities"></div>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label for="country">Country</label><select id="country" required></select></div>
-        <div class="field"><label for="province">Province / Region</label><select id="province" required></select></div>
-      </div>
-      <div class="grid-2">
-        <div class="field">
-          <label for="district">District <small>(Zila)</small></label>
-          <input id="district" list="signupDistrictList" maxlength="80" autocomplete="address-level2" placeholder="e.g. Jhang, Lahore, Karachi East" required>
-          <datalist id="signupDistrictList"></datalist>
+        <div class="signup-quick-city" id="signupQuickCityWrap">
+          <div class="signup-quick-city-head">
+            <label for="cityQuickSearch">Quick city / district / university search</label>
+            <button type="button" class="btn btn-outline btn-sm signup-detect-btn" id="useDetectedCityBtn" hidden></button>
+          </div>
+          <input id="cityQuickSearch" type="search" autocomplete="off" placeholder="Search or pick a city/district (e.g. Lahore, Jhang, Shorkot, Karachi...)">
+          <div class="signup-city-results" id="cityQuickResults" hidden aria-label="Matching cities and universities"></div>
         </div>
-        <div class="field">
-          <label for="city">City / Tehsil / Area <small>(Shehar)</small></label>
-          <input id="city" list="signupCityList" maxlength="80" autocomplete="address-level3" placeholder="e.g. Shorkot, Gulberg, Saddar" required>
-          <datalist id="signupCityList"></datalist>
+        <div class="grid-2">
+          <div class="field"><label for="country">Country</label><select id="country" required></select></div>
+          <div class="field"><label for="province">Province / Region</label><select id="province" required></select></div>
         </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="district">District <small>(Zila)</small></label>
+            <input id="district" list="signupDistrictList" maxlength="80" autocomplete="address-level2" placeholder="e.g. Jhang, Lahore, Karachi East" required>
+            <datalist id="signupDistrictList"></datalist>
+          </div>
+          <div class="field">
+            <label for="city">City / Tehsil / Area <small>(Shehar)</small></label>
+            <input id="city" list="signupCityList" maxlength="80" autocomplete="address-level3" placeholder="e.g. Shorkot, Gulberg, Saddar" required>
+            <datalist id="signupCityList"></datalist>
+          </div>
+        </div>
+        <div class="hint signup-city-hint" id="signupCityHint">All Pakistan is open — pick from suggestions or type your own City &amp; District.</div>
       </div>
-      <div class="hint signup-city-hint" id="signupCityHint">All Pakistan is open — pick from suggestions or type your own City &amp; District.</div>
       <button class="btn btn-block auth-submit" id="submitBtn" type="submit">Create account <span aria-hidden="true">→</span></button>
     </form>
     <div class="links-row auth-bottom"><span id="authSwitchText">Already have an account? <a id="signupLoginLink" href="login.html">Log in</a></span></div>
@@ -177,6 +179,6 @@
   <div class="footer-bottom section-shell"><span>&copy; <span id="yr"></span> Wapas Mila</span><span>Jo kho jaye safar mein, usey raah dikhayein — har amanat ghar laute, har chehra muskuraye.</span></div>
 </footer>
 <script src="site.js?v=26" defer></script>
-<script type="module" src="app.js?v=36"></script>
+<script type="module" src="app.js?v=38"></script>
 </body>
 </html>

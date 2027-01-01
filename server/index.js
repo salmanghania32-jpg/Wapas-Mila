@@ -3253,7 +3253,11 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
   try {
     const uid = req.authUser.uid;
     const email = String(req.authUser.email || "").trim().toLowerCase();
-    const fullName = cleanText(req.body?.fullName, 3, 80);
+    const isQuickCommerce = req.body?.signupMode === "quick_commerce";
+    const signupPortal = ["shop", "bazaar", "earn"].includes(String(req.body?.signupPortal || "").toLowerCase())
+      ? String(req.body.signupPortal).toLowerCase()
+      : "bazaar";
+    const fullName = cleanText(req.body?.fullName, isQuickCommerce ? 2 : 3, 80);
     const mobile = normalizeServerPkMobile(req.body?.mobile);
     const rawCityId = cleanText(req.body?.cityId, 0, 120) || "";
     const rawCityName = cleanText(req.body?.cityName, 0, 80) || "";
@@ -3264,12 +3268,12 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     const expectedPhotoPath = `profile-photos/${uid}/avatar.jpg`;
     const photoPath = req.body?.photoPath === expectedPhotoPath ? expectedPhotoPath : "";
 
-    if (!fullName) return res.status(400).json({ error: "Full name must be 3-80 characters." });
+    if (!fullName) return res.status(400).json({ error: isQuickCommerce ? "Full name must be 2-80 characters." : "Full name must be 3-80 characters." });
     if (!email) return res.status(400).json({ error: "A valid email address is required." });
     if (!mobile) return res.status(400).json({ error: "Enter a valid Pakistani mobile number, e.g. 0300 1234567." });
     if (rawDistrict === null) return res.status(400).json({ error: "District must be 80 characters or fewer." });
     if (rawCityId && !postIdPattern.test(rawCityId)) return res.status(400).json({ error: "Selected city is not valid." });
-    if (!photoPath) return res.status(400).json({ error: "A valid profile photo is required." });
+    if (!isQuickCommerce && !photoPath) return res.status(400).json({ error: "A valid profile photo is required." });
 
     let publicSettings = null;
     const settingsRef = adminDb.doc("website_settings/public");
@@ -3329,10 +3333,14 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
     let finalProvince = "";
     let finalCountry = rawCountry;
 
-    if (existingCity && existingCity.enabled === false) {
+    if (isQuickCommerce && !rawCityId && !rawCityName) {
+      finalCountry = COUNTRY;
+      finalProvince = "";
+      finalCityName = "";
+      finalCityId = "";
+    } else if (existingCity && existingCity.enabled === false) {
       return res.status(400).json({ error: "The selected city or university is currently disabled by Admin." });
-    }
-    if (existingCity && existingCity.enabled === true) {
+    } else if (existingCity && existingCity.enabled === true) {
       finalCityId = lookupId;
       finalCityName = String(existingCity.name || rawCityName).trim();
       finalProvince = String(existingCity.province || rawProvince).trim();
@@ -3385,6 +3393,7 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
       status: autoApproveUsers ? "APPROVED" : "PENDING",
       provider,
       profilePhotoPath: photoPath,
+      ...(isQuickCommerce ? { quickCommerceAccount: true, signupPortal } : {}),
       createdAt: FieldValue.serverTimestamp(),
       ...(autoApproveUsers ? {
         statusUpdatedAt: FieldValue.serverTimestamp(),
@@ -3413,7 +3422,7 @@ app.post("/api/account/register", requireSignedIn, async (req, res) => {
         uid,
         displayName: fullName,
         ...(autoApproveUsers && userDoc.cityName ? { cityName: userDoc.cityName } : {}),
-        photoPath,
+        ...(photoPath ? { photoPath } : {}),
         createdAt: FieldValue.serverTimestamp()
       });
       return { created: true };

@@ -32,6 +32,13 @@ import {
   formatPlanExpiryShort
 } from "./pro-plan-logic.js";
 import {
+  renderShopQrPosterCanvas,
+  buildShopStoreUrl,
+  slugifyShopFileName,
+  canvasToPngBlob,
+  downloadPosterCanvasPng
+} from "./shop-qr-poster.js";
+import {
   detectCategoryFromTitle,
   getSpecSchemaForCategory,
   parseVariantOptions,
@@ -3702,5 +3709,161 @@ $("#smProPlanForm")?.addEventListener("submit", async e => {
     showProMsg(err.message || "Request submit nahi ho saki.", true);
   } finally {
     if (btn) btn.disabled = false;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Category-Aware Printable QR Poster & Instant Gallery Auto-Download
+// ---------------------------------------------------------------------------
+let lastQrStoreUrl = "";
+let activeQrThemeMode = "auto";
+let qrRenderSeq = 0;
+
+function setQrMsg(txt, isErr = false) {
+  const el = $("#smQrMsg");
+  if (!el) return;
+  if (!txt) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  el.textContent = txt;
+  el.style.color = isErr ? "#B91C1C" : "#15803D";
+}
+
+function updateQrModeButtons(mode) {
+  document.querySelectorAll("[data-qr-theme]").forEach(btn => {
+    const active = btn.getAttribute("data-qr-theme") === mode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+async function renderCurrentShopQrPoster({ autoDownload = false } = {}) {
+  const canvas = $("#smQrPosterCanvas");
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  if (!canvas || !shop) {
+    setQrMsg("Pehle apni dukaan chunein.", true);
+    return;
+  }
+  const seq = ++qrRenderSeq;
+  const sourceNote = $("#smQrSourceNote");
+  if (sourceNote) sourceNote.textContent = "Poster tayyar ho raha hai…";
+
+  const result = await renderShopQrPosterCanvas(canvas, shop, {
+    products: productsCache,
+    themeOverride: activeQrThemeMode,
+    preferShopProducts: activeQrThemeMode === "auto"
+  });
+  if (seq !== qrRenderSeq) return;
+
+  lastQrStoreUrl = result.storeUrl || buildShopStoreUrl(shop.id);
+  if (sourceNote) sourceNote.textContent = result.summaryText || `${result.theme?.label || "Shop"} poster ready`;
+
+  if (autoDownload) {
+    const dl = await downloadPosterCanvasPng(canvas, shop.name);
+    if (dl.ok) {
+      setQrMsg("✅ Poster Gallery mein auto-save ho gaya! Niche se Share ya Print bhi karein.");
+    } else {
+      setQrMsg("Poster tayyar hai — Save Gallery button dabayein.");
+    }
+  }
+}
+
+async function openShopQrPosterDialog() {
+  const dlg = $("#smQrPosterDialog");
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  if (!dlg || !shop) return;
+
+  activeQrThemeMode = "auto";
+  updateQrModeButtons("auto");
+  setQrMsg("");
+  if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal();
+  await renderCurrentShopQrPoster({ autoDownload: true });
+}
+
+$("#smOpenQrPosterBtn")?.addEventListener("click", openShopQrPosterDialog);
+$("#smQrCloseBtn")?.addEventListener("click", () => $("#smQrPosterDialog")?.close());
+$("#smQrPosterDialog")?.addEventListener("click", e => {
+  if (e.target === $("#smQrPosterDialog")) $("#smQrPosterDialog").close();
+});
+
+document.querySelectorAll("[data-qr-theme]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const mode = btn.getAttribute("data-qr-theme") || "auto";
+    activeQrThemeMode = mode;
+    updateQrModeButtons(mode);
+    setQrMsg("");
+    renderCurrentShopQrPoster({ autoDownload: false });
+  });
+});
+
+$("#smQrDownloadBtn")?.addEventListener("click", async () => {
+  const canvas = $("#smQrPosterCanvas");
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  if (!canvas || !shop) return setQrMsg("Poster abhi tayyar nahi.", true);
+  const dl = await downloadPosterCanvasPng(canvas, shop.name);
+  if (dl.ok) {
+    setQrMsg("✅ Poster Gallery / Downloads mein save ho gaya!");
+  } else {
+    setQrMsg("Download nahi ho saka — screenshot le kar save karein.", true);
+  }
+});
+
+$("#smQrShareBtn")?.addEventListener("click", async () => {
+  const canvas = $("#smQrPosterCanvas");
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  if (!canvas || !shop) return;
+  const storeUrl = lastQrStoreUrl || buildShopStoreUrl(shop.id);
+  const shareText = `${shop.name} — Ab hamari dukaan online hai! Scan karein ya link kholein: ${storeUrl}`;
+  try {
+    const blob = await canvasToPngBlob(canvas);
+    const file = blob ? new File([blob], `${slugifyShopFileName(shop.name)}-qr-poster.png`, { type: "image/png" }) : null;
+    if (navigator.share) {
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: shop.name, text: shareText, files: [file] });
+        return setQrMsg("Share open ho gaya!");
+      }
+      await navigator.share({ title: shop.name, text: shareText, url: storeUrl });
+      return setQrMsg("Link share open ho gaya!");
+    }
+    await navigator.clipboard.writeText(shareText);
+    setQrMsg("Share text & link copy ho gaya — WhatsApp Status par paste karein.");
+  } catch (err) {
+    if (err?.name === "AbortError") return;
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setQrMsg("Link copy ho gaya — WhatsApp par paste karein.");
+    } catch {
+      setQrMsg("Share supported nahi — Save Gallery se photo bhejein.", true);
+    }
+  }
+});
+
+$("#smQrPrintBtn")?.addEventListener("click", () => {
+  const dlg = $("#smQrPosterDialog");
+  if (!dlg || !dlg.open) return;
+  const cleanup = () => {
+    document.body.classList.remove("is-printing-qr");
+    window.removeEventListener("afterprint", cleanup);
+  };
+  document.body.classList.add("is-printing-qr");
+  window.addEventListener("afterprint", cleanup);
+  setTimeout(() => {
+    window.print();
+    setTimeout(cleanup, 1200);
+  }, 80);
+});
+
+$("#smQrCopyBtn")?.addEventListener("click", async () => {
+  const shop = shopsCache.find(s => s.id === selectedShopId);
+  const url = lastQrStoreUrl || (shop ? buildShopStoreUrl(shop.id) : "");
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    setQrMsg("✅ Dukaan ka direct link copy ho gaya!");
+  } catch {
+    setQrMsg(url);
   }
 });

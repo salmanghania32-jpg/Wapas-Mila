@@ -3999,7 +3999,11 @@ register("POST", "/api/account/register", "auth", async ({ request, authUser, bo
   try {
     const uid = authUser.uid;
     const email = String(authUser.email || "").trim().toLowerCase();
-    const fullName = text(body?.fullName, 3, 80);
+    const isQuickCommerce = body?.signupMode === "quick_commerce";
+    const signupPortal = ["shop", "bazaar", "earn"].includes(String(body?.signupPortal || "").toLowerCase())
+      ? String(body.signupPortal).toLowerCase()
+      : "bazaar";
+    const fullName = text(body?.fullName, isQuickCommerce ? 2 : 3, 80);
     const digits = String(body?.mobile || "").replace(/[\s\-()]/g, "");
     const m = digits.match(/^(?:\+92|92|0)?(3\d{9})$/);
     const mobile = m ? "92" + m[1] : null;
@@ -4012,11 +4016,11 @@ register("POST", "/api/account/register", "auth", async ({ request, authUser, bo
     const expectedPhotoPath = `profile-photos/${uid}/avatar.jpg`;
     const photoPath = body?.photoPath === expectedPhotoPath ? expectedPhotoPath : "";
 
-    if (!fullName) return apiError("Full name must be 3-80 characters.", 400);
+    if (!fullName) return apiError(isQuickCommerce ? "Full name must be 2-80 characters." : "Full name must be 3-80 characters.", 400);
     if (!email) return apiError("A valid email address is required.", 400);
     if (!mobile) return apiError("Enter a valid Pakistani mobile number, e.g. 0300 1234567.", 400);
     if (rawDistrict === null) return apiError("District must be 80 characters or fewer.", 400);
-    if (!photoPath) return apiError("A valid profile photo is required.", 400);
+    if (!isQuickCommerce && !photoPath) return apiError("A valid profile photo is required.", 400);
 
     const publicSettings = await readDocument(db, "website_settings/public");
     if (publicSettings) {
@@ -4048,10 +4052,14 @@ register("POST", "/api/account/register", "auth", async ({ request, authUser, bo
     let finalProvince = "";
     let finalCountry = rawCountry;
 
-    if (existingCityDoc && existingCityDoc.enabled === false) {
+    if (isQuickCommerce && !rawCityId && !rawCityName) {
+      finalCountry = COUNTRY;
+      finalProvince = "";
+      finalCityName = "";
+      finalCityId = "";
+    } else if (existingCityDoc && existingCityDoc.enabled === false) {
       return apiError("The selected city or university is currently disabled by Admin.", 400);
-    }
-    if (existingCityDoc && existingCityDoc.enabled === true) {
+    } else if (existingCityDoc && existingCityDoc.enabled === true) {
       finalCityId = lookupId;
       finalCityName = String(existingCityDoc.name || rawCityName).trim();
       finalProvince = String(existingCityDoc.province || rawProvince).trim();
@@ -4106,6 +4114,7 @@ register("POST", "/api/account/register", "auth", async ({ request, authUser, bo
       status: autoApproveUsers ? "APPROVED" : "PENDING",
       provider,
       profilePhotoPath: photoPath,
+      ...(isQuickCommerce ? { quickCommerceAccount: true, signupPortal } : {}),
       createdAt: FirestoreFieldValue.serverTimestamp(),
       ...(autoApproveUsers ? {
         statusUpdatedAt: FirestoreFieldValue.serverTimestamp(),
@@ -4121,7 +4130,7 @@ register("POST", "/api/account/register", "auth", async ({ request, authUser, bo
       uid,
       displayName: fullName,
       ...(autoApproveUsers && userDoc.cityName ? { cityName: userDoc.cityName } : {}),
-      photoPath,
+      ...(photoPath ? { photoPath } : {}),
       createdAt: FirestoreFieldValue.serverTimestamp()
     });
     if (autoApproveUsers) {

@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=128">
+<link rel="stylesheet" href="style.css?v=135">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -151,6 +151,7 @@
         <button class="btn btn-sm" type="button" id="smQuickAddProdBtn">+ Add Product</button>
         <button class="btn btn-outline btn-sm" type="button" id="smQuickDealBtn">🔥 Aaj Ki Deal Lagao</button>
         <a class="btn btn-outline btn-sm" id="smViewLiveBtn" href="shops.html" target="_blank" rel="noopener noreferrer">Open Live Store</a>
+        <button class="btn btn-outline btn-sm" type="button" id="smOpenQrPosterBtn">📱 QR Poster</button>
         <button class="btn btn-outline btn-sm" type="button" id="smHeaderCopyLinkBtn">Copy Link</button>
       </div>
     </section>
@@ -1421,8 +1422,40 @@
   </form>
 </dialog>
 
+<!-- Printable Counter QR Poster & WhatsApp Status Card Dialog -->
+<dialog id="smQrPosterDialog" class="sm-dep-dialog sm-qr-dialog" aria-labelledby="smQrTitle">
+  <div class="sm-dep-form">
+    <div class="sm-dep-head">
+      <div>
+        <strong id="smQrTitle">Dukaan Ka QR Poster</strong>
+        <p class="sm-pro-sub">Print kar ke counter par lagayein ya WhatsApp Status par share karein.</p>
+      </div>
+      <button type="button" class="sm-dep-close" id="smQrCloseBtn" aria-label="Close">×</button>
+    </div>
+
+    <div class="sm-qr-mode-row" role="group" aria-label="Poster style chunein">
+      <button type="button" class="sm-qr-mode-btn is-active" data-qr-theme="auto" aria-pressed="true">Auto</button>
+      <button type="button" class="sm-qr-mode-btn" data-qr-theme="clothes" aria-pressed="false">Kapray</button>
+      <button type="button" class="sm-qr-mode-btn" data-qr-theme="shoes" aria-pressed="false">Shoes</button>
+    </div>
+    <p class="sm-qr-source-note" id="smQrSourceNote" aria-live="polite">Aap ki shop ke 2–3 product photos auto lagte hain.</p>
+
+    <div class="sm-qr-preview-wrap">
+      <canvas id="smQrPosterCanvas" class="sm-qr-canvas" aria-label="Shop QR code poster preview"></canvas>
+    </div>
+
+    <div class="sm-qr-actions">
+      <button type="button" class="btn btn-sm sm-pro-submit" id="smQrDownloadBtn">⬇ Save Gallery</button>
+      <button type="button" class="btn btn-outline btn-sm" id="smQrShareBtn">💬 Share / Status</button>
+      <button type="button" class="btn btn-outline btn-sm" id="smQrPrintBtn">🖨 Print Sticker</button>
+      <button type="button" class="btn btn-outline btn-sm" id="smQrCopyBtn">🔗 Copy Link</button>
+    </div>
+    <p class="mp-msg" id="smQrMsg" role="status" aria-live="polite" hidden></p>
+  </div>
+</dialog>
+
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shop-manager.js?v=21"></script>
-<script type="module" src="pwa.js?v=2"></script>
+<script type="module" src="shop-manager.js?v=23"></script>
+<script type="module" src="pwa.js?v=4"></script>
 </body>
 </html>

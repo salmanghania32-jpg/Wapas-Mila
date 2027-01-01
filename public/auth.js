@@ -485,26 +485,32 @@ export async function deleteProfilePhoto(uid) {
 
 // ---------- profile creation (server enforces PENDING or auto-approve policy) ----------
 export async function createProfile(user, data, provider, photoPath) {
-  if (photoPath !== `profile-photos/${user.uid}/avatar.jpg`) {
+  const isQuickCommerce = data.signupMode === "quick_commerce";
+  const cleanPhotoPath = photoPath === `profile-photos/${user.uid}/avatar.jpg` ? photoPath : "";
+  if (!isQuickCommerce && !cleanPhotoPath) {
     throw new Error("A valid profile photo is required.");
   }
   const tokenResult = await user.getIdTokenResult().catch(() => null);
   const authEmail = String(tokenResult?.claims?.email || user.email || "").trim();
-  const computedCityId = data.cityId || cityId(data.country || COUNTRY, data.province || "", data.cityName || "");
+  const hasCity = Boolean(data.cityName && data.province);
+  const computedCityId = hasCity
+    ? (data.cityId || cityId(data.country || COUNTRY, data.province || "", data.cityName || ""))
+    : "";
   const baseUserDoc = {
     uid: user.uid,
     fullName: data.fullName,
     email: authEmail,
     mobile: data.mobile,
     country: data.country || COUNTRY,
-    province: data.province,
+    province: data.province || "",
     district: data.district || "",
     cityId: computedCityId,
-    cityName: data.cityName,
+    cityName: data.cityName || "",
     role: "user",
     status: "PENDING",
     provider,
-    profilePhotoPath: photoPath
+    profilePhotoPath: cleanPhotoPath,
+    ...(isQuickCommerce ? { quickCommerceAccount: true, signupPortal: data.signupPortal || "bazaar" } : {})
   };
 
   let shouldFallback = false;
@@ -527,7 +533,8 @@ export async function createProfile(user, data, provider, photoPath) {
           cityId: computedCityId,
           cityName: data.cityName || "",
           provider,
-          photoPath
+          photoPath: cleanPhotoPath,
+          ...(isQuickCommerce ? { signupMode: "quick_commerce", signupPortal: data.signupPortal || "bazaar" } : {})
         })
       }),
       12000,
@@ -622,6 +629,7 @@ export async function createProfile(user, data, provider, photoPath) {
 
 // ---------- auth actions ----------
 export async function registerWithEmail({ email, password, photoFile, ...data }) {
+  const isQuickCommerce = data.signupMode === "quick_commerce";
   await ensureAuthPersistence();
   let cred;
   let resumedIncomplete = false;
@@ -645,13 +653,21 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
   }
   let photoUploaded = false;
   try {
-    const [, photoPath] = await Promise.all([
-      updateProfile(cred.user, { displayName: data.fullName }).catch(() => {}),
-      uploadProfilePhoto(cred.user, photoFile).then(path => {
-        photoUploaded = true;
-        return path;
-      })
-    ]);
+    let photoPath = "";
+    if (photoFile) {
+      const [, uploadedPath] = await Promise.all([
+        updateProfile(cred.user, { displayName: data.fullName }).catch(() => {}),
+        uploadProfilePhoto(cred.user, photoFile).then(path => {
+          photoUploaded = true;
+          return path;
+        })
+      ]);
+      photoPath = uploadedPath;
+    } else if (isQuickCommerce) {
+      await updateProfile(cred.user, { displayName: data.fullName }).catch(() => {});
+    } else {
+      throw new Error("Choose a profile photo.");
+    }
     await createProfile(cred.user, data, "password", photoPath);
   } catch (e) {
     if (photoUploaded) {
@@ -667,14 +683,19 @@ export async function registerWithEmail({ email, password, photoFile, ...data })
     throw e;
   }
   if (!cred.user.emailVerified) {
-    const sent = await Promise.race([
-      sendSmartEmailVerification(cred.user).then(() => true).catch(() => false),
-      new Promise(resolve => setTimeout(() => resolve(false), 4500))
-    ]);
-    try {
-      sessionStorage.setItem("wm_verify_email_just_sent", sent ? "1" : "0");
-      if (sent) sessionStorage.setItem("wm_verify_email_sent_at", String(Date.now()));
-    } catch { /* ignore storage errors */ }
+    if (isQuickCommerce) {
+      // Send verification silently in background so buyers & shopkeepers enter immediately
+      sendSmartEmailVerification(cred.user).catch(() => {});
+    } else {
+      const sent = await Promise.race([
+        sendSmartEmailVerification(cred.user).then(() => true).catch(() => false),
+        new Promise(resolve => setTimeout(() => resolve(false), 4500))
+      ]);
+      try {
+        sessionStorage.setItem("wm_verify_email_just_sent", sent ? "1" : "0");
+        if (sent) sessionStorage.setItem("wm_verify_email_sent_at", String(Date.now()));
+      } catch { /* ignore storage errors */ }
+    }
   }
   if (cred?.user) saveSessionUserHint(cred.user, { fullName: data.fullName, email: cred.user.email || email });
   return cred.user;
