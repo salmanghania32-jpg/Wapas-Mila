@@ -21,6 +21,15 @@ import {
   formatLocationCoords
 } from "./order-location-logic.js";
 import { resolveResellerToggleState } from "./manual-payout-ledger-logic.js";
+import {
+  detectCategoryFromTitle,
+  getSpecSchemaForCategory,
+  parseVariantOptions,
+  appendPresetChip,
+  normalizeSpecsObject,
+  buildCompactSpecBadgeText,
+  getProductGalleryUrls
+} from "./product-specs-logic.js";
 
 const $ = s => document.querySelector(s);
 let currentUser = null;
@@ -43,6 +52,13 @@ let shopRemoveCover = false;
 
 let prodImgDataUrl = "";
 let prodRemoveImg = false;
+let prodExtraImgs = [
+  { mediaId: "", url: "", dataUrl: "" },
+  { mediaId: "", url: "", dataUrl: "" }
+];
+let prodSpecsValues = {};
+let prodCategoryManuallySet = false;
+let prodLastSchemaKey = "";
 
 // 1-minute shop form multi-account payment & quick logo state
 let shopPayAccounts = [];
@@ -59,6 +75,10 @@ const aiPhotoState = {
   lastAutoTitle: "",
   busy: false
 };
+let mdExtraPhotos = ["", ""];
+let mdSpecsValues = {};
+let mdCategoryManuallySet = false;
+let mdLastSchemaKey = "";
 let camStream = null;
 let camFacing = "environment";
 let newestPendingOrderId = "";
@@ -1214,6 +1234,7 @@ function setAiPhotoSelection(pick) {
   aiPhotoState.pick = pick === "original" ? "original" : "clean";
   $("#mdPickOrigBtn")?.classList.toggle("is-selected", aiPhotoState.pick === "original");
   $("#mdPickCleanBtn")?.classList.toggle("is-selected", aiPhotoState.pick === "clean");
+  syncMdPhotoSlotsUI();
 }
 
 function syncMdOpenState(isOpen) {
@@ -1271,12 +1292,14 @@ function renderMeriDukaanDashboard() {
   if ($("#mdTodayOrders")) $("#mdTodayOrders").textContent = String(m.todayOrders);
   if ($("#mdMonthSales")) $("#mdMonthSales").textContent = fmtRsSpace(m.monthSales);
 
-  // Set default category once if user hasn't picked a photo yet
+  // Set default category once if user hasn't picked a photo or changed it manually
   const catSel = $("#mdProdCategory");
-  if (catSel && !aiPhotoState.origDataUrl && shop.category) {
+  if (catSel && !aiPhotoState.origDataUrl && !mdCategoryManuallySet && !$("#mdProdTitle")?.value.trim() && shop.category) {
     const hasOpt = [...catSel.options].some(o => o.value === shop.category);
     if (hasOpt) catSel.value = shop.category;
   }
+  syncMdPhotoSlotsUI();
+  renderMdSpecsIfChanged();
 
   // Mere Product list (compact photo-matched rows)
   const list = $("#mdProdsList");
@@ -1287,12 +1310,17 @@ function renderMeriDukaanDashboard() {
     } else {
       list.replaceChildren(...visible.map(prod => {
         const src = safeSrc(prod.imageUrl);
+        const galleryCount = getProductGalleryUrls(prod).length;
+        const specLine = buildCompactSpecBadgeText(prod.specs, prod.category, prod.title);
         const stockNum = prod.stockCount !== undefined && prod.stockCount !== null
           ? Math.max(0, Math.round(Number(prod.stockCount) || 0))
           : (prod.stockStatus === "OUT_OF_STOCK" ? 0 : 1);
         const stockLabel = prod.stockStatus === "OUT_OF_STOCK" || stockNum === 0
           ? "Stock 0"
           : (prod.stockCount !== undefined && prod.stockCount !== null ? `Stock ${stockNum}` : "In Stock");
+        const metaParts = [`Rate ${fmtRsSpace(prod.price)}`, stockLabel];
+        if (galleryCount > 1) metaParts.push(`${galleryCount} photos`);
+        if (specLine) metaParts.push(specLine);
         return h("div", { class: "md-prod-row" },
           h("div", { class: "md-prod-thumb" },
             src
@@ -1301,7 +1329,7 @@ function renderMeriDukaanDashboard() {
           ),
           h("div", { class: "md-prod-copy" },
             h("strong", { text: prod.title || "Product" }),
-            h("span", { text: `Rate ${fmtRsSpace(prod.price)} • ${stockLabel}` })
+            h("span", { text: metaParts.join(" • ") })
           ),
           h("button", {
             type: "button",
@@ -1369,6 +1397,8 @@ async function handleAiPhotoFile(fileOrBlob, fileName = "") {
       const hasOpt = [...catSel.options].some(o => o.value === details.category);
       if (hasOpt) catSel.value = details.category;
     }
+    mdCategoryManuallySet = false;
+    autoSyncSpecsForForm("md", true);
     if ($("#mdOcrHint")) {
       $("#mdOcrHint").textContent = details.ocrMatched
         ? "(packet parh liya — zaroorat ho to badal lo)"
@@ -1560,9 +1590,200 @@ function fillShopForm(shop) {
   }
 }
 
+function renderDynamicSpecsForm(container, category, title, valuesObj, prefix) {
+  if (!container) return "";
+  const schema = getSpecSchemaForCategory(category, title);
+  const schemaKey = `${category}::${schema.heading}`;
+  const fieldNodes = schema.fields.map(field => {
+    const inpId = `${prefix}Spec_${field.key}`;
+    const curVal = String(valuesObj[field.key] ?? "");
+    let control;
+    if (field.type === "select") {
+      control = h("select", {
+        id: inpId,
+        onchange: e => { valuesObj[field.key] = e.target.value; }
+      }, ...(field.options || []).map(opt =>
+        h("option", { value: opt, selected: curVal === opt }, opt || "Chunein...")
+      ));
+    } else {
+      control = h("input", {
+        id: inpId,
+        type: "text",
+        maxlength: "120",
+        value: curVal,
+        placeholder: field.placeholder || "",
+        oninput: e => {
+          valuesObj[field.key] = e.target.value;
+          const wrap = container.querySelector(`[data-spec-presets="${field.key}"]`);
+          if (wrap) {
+            const activeSet = new Set(parseVariantOptions(e.target.value).map(v => v.toLowerCase()));
+            wrap.querySelectorAll("button").forEach(btn => {
+              btn.classList.toggle("is-active", activeSet.has((btn.dataset.chip || "").toLowerCase()));
+            });
+          }
+        }
+      });
+    }
+
+    let presetsWrap = null;
+    if (Array.isArray(field.presets) && field.presets.length) {
+      const activeSet = new Set(parseVariantOptions(curVal).map(v => v.toLowerCase()));
+      presetsWrap = h("div", { class: "wm-spec-presets", "data-spec-presets": field.key },
+        ...field.presets.map(chip =>
+          h("button", {
+            type: "button",
+            class: `wm-spec-preset${activeSet.has(chip.toLowerCase()) ? " is-active" : ""}`,
+            "data-chip": chip,
+            onclick: () => {
+              const nextVal = appendPresetChip(valuesObj[field.key] || "", chip);
+              valuesObj[field.key] = nextVal;
+              control.value = nextVal;
+              const nextSet = new Set(parseVariantOptions(nextVal).map(v => v.toLowerCase()));
+              presetsWrap.querySelectorAll("button").forEach(btn => {
+                btn.classList.toggle("is-active", nextSet.has((btn.dataset.chip || "").toLowerCase()));
+              });
+            }
+          }, chip)
+        )
+      );
+    }
+
+    return h("div", { class: `wm-spec-field${presetsWrap ? " is-wide" : ""}` },
+      h("label", { for: inpId, text: field.label }),
+      control,
+      presetsWrap
+    );
+  });
+
+  container.replaceChildren(
+    h("div", { class: "wm-specs-head" },
+      h("strong", { text: schema.heading }),
+      h("span", { class: "wm-specs-cat-pill", text: category || "Other" })
+    ),
+    h("p", { class: "wm-specs-hint", text: schema.hint || "" }),
+    h("div", { class: "wm-specs-grid" }, ...fieldNodes)
+  );
+  return schemaKey;
+}
+
+function autoSyncSpecsForForm(which, force = false) {
+  const isMd = which === "md";
+  const titleEl = $(isMd ? "#mdProdTitle" : "#smProdTitle");
+  const catEl = $(isMd ? "#mdProdCategory" : "#smProdCategory");
+  const boxEl = $(isMd ? "#mdSpecsBox" : "#smSpecsBox");
+  if (!catEl || !boxEl) return;
+
+  const title = String(titleEl?.value || "").trim();
+  const activeShop = shopsCache.find(s => s.id === selectedShopId);
+  const manual = isMd ? mdCategoryManuallySet : prodCategoryManuallySet;
+  if (!manual && title.length >= 2) {
+    const detected = detectCategoryFromTitle(title, catEl.value || activeShop?.category || "Other");
+    if (detected && [...catEl.options].some(o => o.value === detected) && catEl.value !== detected) {
+      catEl.value = detected;
+    }
+  }
+  const cat = catEl.value || "Other";
+  const schema = getSpecSchemaForCategory(cat, title);
+  const nextKey = `${cat}::${schema.heading}`;
+  const prevKey = isMd ? mdLastSchemaKey : prodLastSchemaKey;
+  if (!force && nextKey === prevKey && boxEl.childElementCount > 0) return;
+
+  const valuesObj = isMd ? mdSpecsValues : prodSpecsValues;
+  const renderedKey = renderDynamicSpecsForm(boxEl, cat, title, valuesObj, isMd ? "md" : "sm");
+  if (isMd) mdLastSchemaKey = renderedKey;
+  else prodLastSchemaKey = renderedKey;
+}
+
+function renderMdSpecsIfChanged() {
+  autoSyncSpecsForForm("md", false);
+}
+
+function syncMdPhotoSlotsUI() {
+  const chosenImg = aiPhotoState.pick === "original" ? aiPhotoState.origDataUrl : aiPhotoState.cleanDataUrl;
+  const s1Thumb = $("#mdSlot1Thumb");
+  const s1Empty = $("#mdSlot1Empty");
+  const s1Card = $("#mdSlot1Card");
+  if (s1Thumb && s1Empty) {
+    if (chosenImg) {
+      s1Thumb.src = chosenImg;
+      s1Thumb.hidden = false;
+      s1Empty.hidden = true;
+      s1Card?.classList.add("has-photo");
+    } else {
+      s1Thumb.hidden = true;
+      s1Thumb.removeAttribute("src");
+      s1Empty.hidden = false;
+      s1Card?.classList.remove("has-photo");
+    }
+  }
+  [0, 1].forEach(idx => {
+    const slotNum = idx + 2;
+    const dataUrl = mdExtraPhotos[idx] || "";
+    const thumb = $(`#mdSlot${slotNum}Thumb`);
+    const pick = $(`#mdSlot${slotNum}Pick`);
+    const rem = $(`#mdSlot${slotNum}RemoveBtn`);
+    const card = $(`#mdSlot${slotNum}Card`);
+    if (!thumb || !pick || !rem) return;
+    if (dataUrl) {
+      thumb.src = dataUrl;
+      thumb.hidden = false;
+      pick.hidden = true;
+      rem.hidden = false;
+      card?.classList.add("has-photo");
+    } else {
+      thumb.hidden = true;
+      thumb.removeAttribute("src");
+      pick.hidden = false;
+      rem.hidden = true;
+      card?.classList.remove("has-photo");
+    }
+  });
+}
+
+function syncSmExtraPhotoSlotsUI() {
+  const s1Prev = $("#smProdImgPreview");
+  const s1Pick = $("#smSlot1Pick");
+  const s1Card = $("#smSlot1Card");
+  if (s1Prev && s1Pick) {
+    const hasS1 = !s1Prev.hidden && Boolean(s1Prev.getAttribute("src"));
+    s1Pick.hidden = hasS1;
+    s1Card?.classList.toggle("has-photo", hasS1);
+  }
+  [0, 1].forEach(idx => {
+    const slotNum = idx + 2;
+    const slot = prodExtraImgs[idx] || { mediaId: "", url: "", dataUrl: "" };
+    const src = slot.dataUrl || safeSrc(slot.url);
+    const thumb = $(`#smProdImg${slotNum}Preview`);
+    const pick = $(`#smSlot${slotNum}Pick`);
+    const rem = $(`#smProdImg${slotNum}RemoveBtn`);
+    const card = $(`#smSlot${slotNum}Card`);
+    if (!thumb || !pick || !rem) return;
+    if (src) {
+      thumb.src = src;
+      thumb.hidden = false;
+      pick.hidden = true;
+      rem.hidden = false;
+      card?.classList.add("has-photo");
+    } else {
+      thumb.hidden = true;
+      thumb.removeAttribute("src");
+      pick.hidden = false;
+      rem.hidden = true;
+      card?.classList.remove("has-photo");
+    }
+  });
+}
+
 function resetProdForm() {
   prodImgDataUrl = "";
   prodRemoveImg = false;
+  prodExtraImgs = [
+    { mediaId: "", url: "", dataUrl: "" },
+    { mediaId: "", url: "", dataUrl: "" }
+  ];
+  prodSpecsValues = {};
+  prodCategoryManuallySet = false;
+  prodLastSchemaKey = "";
   $("#smProdEditId").value = "";
   $("#smProdFormHeading").textContent = "Add New Product";
   $("#smProdSaveBtn").textContent = "Save Product";
@@ -1575,16 +1796,33 @@ function resetProdForm() {
   $("#smProdBonus").value = "";
   $("#smProdDesc").value = "";
   if ($("#smProdImgInput")) $("#smProdImgInput").value = "";
+  if ($("#smProdImg2Input")) $("#smProdImg2Input").value = "";
+  if ($("#smProdImg3Input")) $("#smProdImg3Input").value = "";
   $("#smProdImgPreview").hidden = true;
   $("#smProdImgPreview").removeAttribute("src");
   $("#smProdImgRemoveBtn").hidden = true;
-  $("#smProdImgStatus").textContent = "JPG, PNG or WebP (auto-compressed).";
+  $("#smProdImgStatus").textContent = "Photo 1 lazmi hai. Photo 2 aur 3 optional (JPG/PNG/WebP).";
+  syncSmExtraPhotoSlotsUI();
+  autoSyncSpecsForForm("sm", true);
 }
 
 function openProdEdit(prod) {
   setDashTab("products");
   prodImgDataUrl = "";
   prodRemoveImg = false;
+  const savedExtras = Array.isArray(prod.extraImages) ? prod.extraImages : [];
+  prodExtraImgs = [0, 1].map(i => {
+    const ex = savedExtras[i];
+    if (!ex) return { mediaId: "", url: "", dataUrl: "" };
+    return {
+      mediaId: String(ex.mediaId || ""),
+      url: String(ex.url || ""),
+      dataUrl: ""
+    };
+  });
+  prodSpecsValues = { ...normalizeSpecsObject(prod.specs || {}) };
+  prodCategoryManuallySet = true;
+  prodLastSchemaKey = "";
   $("#smProdForm").hidden = false;
   $("#smProdEditId").value = prod.id;
   $("#smProdFormHeading").textContent = `Edit Product: ${prod.title}`;
@@ -1597,16 +1835,20 @@ function openProdEdit(prod) {
   $("#smProdBonus").value = prod.resellerBonus > 0 ? prod.resellerBonus : "";
   $("#smProdDesc").value = prod.description || "";
   if ($("#smProdImgInput")) $("#smProdImgInput").value = "";
+  if ($("#smProdImg2Input")) $("#smProdImg2Input").value = "";
+  if ($("#smProdImg3Input")) $("#smProdImg3Input").value = "";
   const prev = $("#smProdImgPreview");
   const rem = $("#smProdImgRemoveBtn");
   const src = safeSrc(prod.imageUrl);
   if (src) {
     prev.src = src; prev.hidden = false; rem.hidden = false;
-    $("#smProdImgStatus").textContent = "Current photo saved. Upload new to replace.";
+    $("#smProdImgStatus").textContent = "Photo 1 saved hai. Badalne ya extra photos add karne ke liye click karo.";
   } else {
     prev.hidden = true; prev.removeAttribute("src"); rem.hidden = true;
-    $("#smProdImgStatus").textContent = "JPG, PNG or WebP (auto-compressed).";
+    $("#smProdImgStatus").textContent = "Photo 1 lazmi hai. Photo 2 aur 3 optional (JPG/PNG/WebP).";
   }
+  syncSmExtraPhotoSlotsUI();
+  autoSyncSpecsForForm("sm", true);
   $("#smProdForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -1660,15 +1902,21 @@ function renderProducts() {
 
   grid.replaceChildren(...visible.map(prod => {
     const src = safeSrc(prod.imageUrl);
+    const galleryCount = getProductGalleryUrls(prod).length;
+    const specLine = buildCompactSpecBadgeText(prod.specs, prod.category, prod.title);
     const thumb = src
       ? h("img", { src, alt: prod.title || "Product", loading: "lazy" })
       : h("div", { class: "wm-shop-ph-icon" }, String(prod.category || "P").slice(0, 1).toUpperCase());
     const isOut = prod.stockStatus === "OUT_OF_STOCK";
     return h("article", { class: "wm-product-card" },
-      h("div", { class: "wm-product-thumb" }, thumb),
+      h("div", { class: "wm-product-thumb" },
+        thumb,
+        galleryCount > 1 ? h("span", { class: "bz-photo-cnt", text: `📷 ${galleryCount}` }) : null
+      ),
       h("div", { class: "wm-product-body" },
         h("p", { class: "wm-shop-meta-quiet", text: `${prod.category || "Other"} · ${isOut ? "Out of stock" : "In stock"}` }),
         h("h3", { text: prod.title }),
+        specLine ? h("p", { class: "bz-prod-specs", text: specLine }) : null,
         h("div", { class: "wm-product-price-row" },
           h("strong", { text: fmtPkr(prod.price) }),
           prod.originalPrice > prod.price ? h("span", { class: "wm-price-old", text: fmtPkr(prod.originalPrice) }) : null
@@ -1684,6 +1932,9 @@ function renderProducts() {
               const btn = e.currentTarget;
               btn.disabled = true;
               const nextStock = isOut ? "IN_STOCK" : "OUT_OF_STOCK";
+              const keepIds = Array.isArray(prod.extraImages)
+                ? prod.extraImages.map(x => x.mediaId).filter(Boolean)
+                : (Array.isArray(prod.extraImageMediaIds) ? prod.extraImageMediaIds : []);
               try {
                 const data = await apiAuth(`/api/products/${encodeURIComponent(prod.id)}`, "PUT", {
                   title: prod.title,
@@ -1692,7 +1943,9 @@ function renderProducts() {
                   originalPrice: prod.originalPrice || 0,
                   stockStatus: nextStock,
                   resellerBonus: prod.resellerBonus || 0,
-                  description: prod.description || ""
+                  description: prod.description || "",
+                  specs: normalizeSpecsObject(prod.specs || {}),
+                  keepExtraImageMediaIds: keepIds
                 });
                 const idx = productsCache.findIndex(p => p.id === prod.id);
                 if (idx >= 0 && data.product) productsCache[idx] = data.product;
@@ -1800,7 +2053,8 @@ function renderOrders() {
         }
       }
     }, "Update");
-    const waText = `Assalam-o-Alaikum ${order.buyerName}! Regarding your Wapas Mila Order ${order.orderCode} (${order.productTitle} x${order.quantity}, ${fmtPkr(order.totalAmount)}).`;
+    const varLine = String(order.variantSummary || "").trim();
+    const waText = `Assalam-o-Alaikum ${order.buyerName}! Regarding your Wapas Mila Order ${order.orderCode} (${order.productTitle}${varLine ? ` [${varLine}]` : ""} x${order.quantity}, ${fmtPkr(order.totalAmount)}).`;
     const waUrl = waBuyerHref(order.buyerPhone, waText);
     const callUrl = telHref(order.buyerPhone);
     const fullAddr = [order.address, order.area, order.city].filter(Boolean).join(", ");
@@ -1814,6 +2068,7 @@ function renderOrders() {
         h("strong", { text: `${order.orderCode} · ${order.productTitle} × ${order.quantity}` }),
         h("span", { class: "wm-shop-meta-quiet", text: `${order.status || "PENDING"} · ${fmtPkr(order.totalAmount)}` })
       ),
+      varLine ? h("p", { class: "wm-order-variant-line", text: `Chune hue options: ${varLine}` }) : null,
       h("p", { class: "wm-shop-sub", text: `Payment: ${payLabel(order.paymentMethod)}${order.paymentRef ? ` · TID/Ref: ${order.paymentRef}` : ""}${order.paymentStatus ? ` (${order.paymentStatus})` : ""}` }),
       h("p", { class: "wm-shop-desc", text: `Buyer: ${order.buyerName} (${order.buyerPhone})` }),
       h("p", { class: "wm-shop-desc", text: `Address: ${fullAddr}${order.landmark ? ` · Near: ${order.landmark}` : ""}` }),
@@ -2533,6 +2788,17 @@ $("#smProdCancelBtn")?.addEventListener("click", () => {
   $("#smProdForm").hidden = true;
 });
 
+$("#smProdTitle")?.addEventListener("input", () => autoSyncSpecsForForm("sm", false));
+$("#smProdCategory")?.addEventListener("change", () => {
+  prodCategoryManuallySet = true;
+  autoSyncSpecsForForm("sm", true);
+});
+$("#mdProdTitle")?.addEventListener("input", () => autoSyncSpecsForForm("md", false));
+$("#mdProdCategory")?.addEventListener("change", () => {
+  mdCategoryManuallySet = true;
+  autoSyncSpecsForForm("md", true);
+});
+
 $("#smProdImgInput")?.addEventListener("change", async e => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -2542,7 +2808,8 @@ $("#smProdImgInput")?.addEventListener("change", async e => {
     $("#smProdImgPreview").src = prodImgDataUrl;
     $("#smProdImgPreview").hidden = false;
     $("#smProdImgRemoveBtn").hidden = false;
-    $("#smProdImgStatus").textContent = "Ready to upload on save.";
+    $("#smProdImgStatus").textContent = "Photo 1 (Lazmi) tayyar hai.";
+    syncSmExtraPhotoSlotsUI();
   } catch (err) { showMsg(err.message, "error", true); }
 });
 
@@ -2553,15 +2820,56 @@ $("#smProdImgRemoveBtn")?.addEventListener("click", () => {
   $("#smProdImgPreview").hidden = true;
   $("#smProdImgPreview").removeAttribute("src");
   $("#smProdImgRemoveBtn").hidden = true;
-  $("#smProdImgStatus").textContent = "Photo will be removed on save.";
+  $("#smProdImgStatus").textContent = "Photo 1 hatai gayi — save se pehle nayi Photo 1 lagao.";
+  syncSmExtraPhotoSlotsUI();
+});
+
+[0, 1].forEach(idx => {
+  const slotNum = idx + 2;
+  $(`#smProdImg${slotNum}Input`)?.addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await compressImage(file, 1080, 0.82);
+      prodExtraImgs[idx] = { mediaId: "", url: "", dataUrl };
+      syncSmExtraPhotoSlotsUI();
+    } catch (err) { showMsg(err.message, "error", true); }
+  });
+  $(`#smProdImg${slotNum}RemoveBtn`)?.addEventListener("click", () => {
+    prodExtraImgs[idx] = { mediaId: "", url: "", dataUrl: "" };
+    syncSmExtraPhotoSlotsUI();
+  });
+
+  $(`#mdExtraImg${idx + 1}Input`)?.addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      mdExtraPhotos[idx] = await compressImage(file, 1080, 0.82);
+      syncMdPhotoSlotsUI();
+    } catch (err) { setMdQuickMsg(err.message || "Photo upload nahi ho saki.", "error"); }
+  });
+  $(`#mdSlot${slotNum}RemoveBtn`)?.addEventListener("click", () => {
+    mdExtraPhotos[idx] = "";
+    syncMdPhotoSlotsUI();
+  });
 });
 
 $("#smProdForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (!selectedShopId || !guardApprovedAction(true)) return;
+  const editId = $("#smProdEditId").value.trim();
+  const hasExistingPhoto1 = Boolean(editId && !prodRemoveImg && !$("#smProdImgPreview").hidden && $("#smProdImgPreview").getAttribute("src"));
+  if (!prodImgDataUrl && !hasExistingPhoto1) {
+    showMsg("Photo 1 (Lazmi) upload karna zaroori hai. Photo 2 aur 3 optional hain.", "error", true);
+    $("#smProdPhotoGrid")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
   const btn = $("#smProdSaveBtn");
   btn.disabled = true;
-  const editId = $("#smProdEditId").value.trim();
+  const keepExtraImageMediaIds = prodExtraImgs.map(x => x.mediaId).filter(Boolean);
+  const extraImageDataUrls = prodExtraImgs.map(x => x.dataUrl).filter(Boolean);
   const payload = {
     title: $("#smProdTitle").value.trim(),
     category: $("#smProdCategory").value,
@@ -2570,8 +2878,11 @@ $("#smProdForm")?.addEventListener("submit", async e => {
     stockStatus: $("#smProdStock").value,
     resellerBonus: Number($("#smProdBonus").value || 0),
     description: $("#smProdDesc").value.trim(),
+    specs: normalizeSpecsObject(prodSpecsValues),
     ...(prodImgDataUrl ? { imageDataUrl: prodImgDataUrl } : {}),
-    ...(prodRemoveImg ? { removeImage: true } : {})
+    ...(prodRemoveImg ? { removeImage: true } : {}),
+    ...(extraImageDataUrls.length ? { extraImageDataUrls } : {}),
+    ...(editId ? { keepExtraImageMediaIds } : {})
   };
   try {
     if (editId) {
@@ -2808,20 +3119,29 @@ $("#mdQuickProdForm")?.addEventListener("submit", async e => {
   if (title.length < 2) { setMdQuickMsg("Product ka naam likho.", "error"); $("#mdProdTitle").focus(); return; }
   if (price < 1) { setMdQuickMsg("Sahi rate (Rs) likho.", "error"); $("#mdProdPrice").focus(); return; }
 
+  const chosenImg = aiPhotoState.pick === "original" ? aiPhotoState.origDataUrl : aiPhotoState.cleanDataUrl;
+  if (!chosenImg) {
+    setMdQuickMsg("Photo 1 (Lazmi) pehle lo — upar Photo Kheecho ya Gallery Se Lo dabao.", "error");
+    $("#mdPhoto3Wrap")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+
   const btn = $("#mdLiveSubmitBtn");
   const oldLabel = btn.textContent;
   btn.disabled = true;
   btn.textContent = "Live ho raha hai...";
   setMdProgress(6, "Upload shuru ho raha hai...", true);
 
-  const chosenImg = aiPhotoState.pick === "original" ? aiPhotoState.origDataUrl : aiPhotoState.cleanDataUrl;
+  const extraImageDataUrls = mdExtraPhotos.filter(Boolean);
   const payload = {
     title,
     category,
     price,
     stockCount,
     stockStatus: stockCount === 0 ? "OUT_OF_STOCK" : "IN_STOCK",
-    ...(chosenImg ? { imageDataUrl: chosenImg } : {}),
+    specs: normalizeSpecsObject(mdSpecsValues),
+    imageDataUrl: chosenImg,
+    ...(extraImageDataUrls.length ? { extraImageDataUrls } : {}),
     ...(aiPhotoState.origDataUrl ? { originalImageDataUrl: aiPhotoState.origDataUrl } : {})
   };
 
@@ -2844,6 +3164,12 @@ $("#mdQuickProdForm")?.addEventListener("submit", async e => {
     aiPhotoState.origDataUrl = "";
     aiPhotoState.cleanDataUrl = "";
     aiPhotoState.lastAutoTitle = "";
+    mdExtraPhotos = ["", ""];
+    mdSpecsValues = {};
+    mdCategoryManuallySet = false;
+    mdLastSchemaKey = "";
+    syncMdPhotoSlotsUI();
+    autoSyncSpecsForForm("md", true);
     if ($("#mdCompareWrap")) $("#mdCompareWrap").hidden = true;
     renderShopTabs();
     renderProducts();

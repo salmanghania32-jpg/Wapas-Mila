@@ -5954,7 +5954,62 @@ function serializeShop(id, d, includePrivate = false) {
   return out;
 }
 
+const ALLOWED_PRODUCT_SPEC_KEYS = new Set([
+  "brand", "ram", "storage", "color", "size", "fabric", "material",
+  "condition", "ptaStatus", "warranty", "battery", "gender", "pieces",
+  "weight", "flavour", "skinType"
+]);
+
+const PRODUCT_SPEC_LABELS = {
+  ram: "RAM", storage: "Storage", color: "Color", size: "Size",
+  weight: "Wazan", flavour: "Variety", brand: "Brand", fabric: "Fabric",
+  material: "Material", ptaStatus: "PTA", condition: "Condition",
+  gender: "Type", pieces: "Pieces", warranty: "Warranty",
+  battery: "Battery/Camera", skinType: "Type"
+};
+
+function sanitizeProductSpecs(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || "").trim();
+    if (!ALLOWED_PRODUCT_SPEC_KEYS.has(key)) continue;
+    const val = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!val) continue;
+    out[key] = val;
+  }
+  return out;
+}
+
+function sanitizeSelectedOptions(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k || "").trim();
+    if (!ALLOWED_PRODUCT_SPEC_KEYS.has(key)) continue;
+    const val = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    if (!val) continue;
+    out[key] = val;
+  }
+  return out;
+}
+
+function buildVariantSummary(selectedOptions) {
+  const parts = [];
+  for (const [k, v] of Object.entries(selectedOptions || {})) {
+    if (!v) continue;
+    parts.push(`${PRODUCT_SPEC_LABELS[k] || k}: ${v}`);
+  }
+  return parts.join(" • ").slice(0, 220);
+}
+
 function serializeProduct(id, d) {
+  const mainUrl = d.imageMediaId ? `/api/public/media/${d.imageMediaId}` : "";
+  const extraIds = Array.isArray(d.extraImageMediaIds)
+    ? d.extraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 2)
+    : [];
+  const extraImages = extraIds.map(mediaId => ({ mediaId, url: `/api/public/media/${mediaId}` }));
+  const images = [mainUrl, ...extraImages.map(x => x.url)].filter(Boolean).slice(0, 3);
   return {
     id,
     shopId: d.shopId || "",
@@ -5978,8 +6033,12 @@ function serializeProduct(id, d) {
     stockStatus: d.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK",
     stockCount: Math.max(0, Math.floor(Number(d.stockCount) || 0)),
     description: d.description || "",
+    specs: sanitizeProductSpecs(d.specs),
     imageMediaId: d.imageMediaId || "",
-    imageUrl: d.imageMediaId ? `/api/public/media/${d.imageMediaId}` : "",
+    imageUrl: mainUrl,
+    extraImageMediaIds: extraIds,
+    extraImages,
+    images,
     originalImageMediaId: d.originalImageMediaId || "",
     originalImageUrl: d.originalImageMediaId ? `/api/public/media/${d.originalImageMediaId}` : "",
     resellerBonus: Number(d.resellerBonus) || 0,
@@ -6498,13 +6557,25 @@ app.post("/api/shops/:shopId/products", requireSignedIn, async (req, res) => {
     } else if (imageMediaId) {
       originalImageMediaId = imageMediaId;
     }
+    const extraImageMediaIds = [];
+    if (Array.isArray(req.body?.extraImageDataUrls)) {
+      for (const extraDataUrl of req.body.extraImageDataUrls.slice(0, 2)) {
+        if (!extraDataUrl) continue;
+        const savedExtra = await saveShopMediaImage(req.authUser.uid, extraDataUrl);
+        if (savedExtra.error) return res.status(400).json({ error: savedExtra.error });
+        if (savedExtra.mediaId) extraImageMediaIds.push(savedExtra.mediaId);
+      }
+    }
+    const specs = sanitizeProductSpecs(req.body?.specs);
     const productId = `prd_${randomBytes(8).toString("hex")}`;
     const now = Timestamp.now();
     const record = {
       shopId,
       ownerUid: req.authUser.uid,
       title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
+      specs,
       imageMediaId,
+      extraImageMediaIds,
       originalImageMediaId,
       createdAt: now,
       updatedAt: now
@@ -6564,9 +6635,33 @@ app.put("/api/products/:productId", requireSignedIn, async (req, res) => {
       if (imageMediaId && imageMediaId !== originalImageMediaId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).delete().catch(() => {});
       imageMediaId = saved.mediaId;
     }
+    const prevExtraIds = Array.isArray(current.extraImageMediaIds)
+      ? current.extraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 2)
+      : [];
+    let extraImageMediaIds = [...prevExtraIds];
+    if (Array.isArray(req.body?.keepExtraImageMediaIds)) {
+      const keepSet = new Set(req.body.keepExtraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean));
+      for (const oldId of prevExtraIds) {
+        if (!keepSet.has(oldId)) {
+          await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${oldId}`).delete().catch(() => {});
+        }
+      }
+      extraImageMediaIds = prevExtraIds.filter(oldId => keepSet.has(oldId));
+    }
+    if (Array.isArray(req.body?.extraImageDataUrls)) {
+      for (const extraDataUrl of req.body.extraImageDataUrls) {
+        if (extraImageMediaIds.length >= 2) break;
+        if (!extraDataUrl) continue;
+        const savedExtra = await saveShopMediaImage(req.authUser.uid, extraDataUrl);
+        if (savedExtra.error) return res.status(400).json({ error: savedExtra.error });
+        if (savedExtra.mediaId) extraImageMediaIds.push(savedExtra.mediaId);
+      }
+    }
+    const specs = req.body?.specs !== undefined ? sanitizeProductSpecs(req.body.specs) : sanitizeProductSpecs(current.specs);
     const patch = {
       title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
-      imageMediaId, originalImageMediaId, updatedAt: Timestamp.now()
+      specs,
+      imageMediaId, extraImageMediaIds: extraImageMediaIds.slice(0, 2), originalImageMediaId, updatedAt: Timestamp.now()
     };
     await ref.update(patch);
     res.json({ ok: true, product: serializeProduct(productId, { ...current, ...patch }) });
@@ -6595,6 +6690,11 @@ app.delete("/api/products/:productId", requireSignedIn, async (req, res) => {
       }
     }
     if (current.imageMediaId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${current.imageMediaId}`).delete().catch(() => {});
+    if (Array.isArray(current.extraImageMediaIds)) {
+      for (const extraId of current.extraImageMediaIds) {
+        if (extraId) await adminDb.doc(`${SHOP_MEDIA_COLLECTION}/${extraId}`).delete().catch(() => {});
+      }
+    }
     await ref.delete();
     if (current.shopId) {
       const remaining = await adminDb.collection(SHOP_PRODUCTS_COLLECTION).where("shopId", "==", current.shopId).limit(150).get();
@@ -8149,6 +8249,8 @@ function serializeOrder(id, data) {
     address: String(data.address || ""),
     landmark: String(data.landmark || ""),
     orderNote: String(data.orderNote || ""),
+    selectedOptions: sanitizeSelectedOptions(data.selectedOptions),
+    variantSummary: String(data.variantSummary || ""),
     deliveryLocation: normalizeDeliveryLocation(data.deliveryLocation),
     referralCode: String(data.referralCode || ""),
     createdAt: toMs(data.createdAt) || 0,
@@ -8676,6 +8778,8 @@ app.post("/api/orders", createOrderLimiter, requireSignedIn, async (req, res) =>
       address,
       landmark,
       orderNote,
+      selectedOptions: sanitizeSelectedOptions(req.body?.selectedOptions),
+      variantSummary: buildVariantSummary(sanitizeSelectedOptions(req.body?.selectedOptions)),
       ...(deliveryLocation ? { deliveryLocation } : {}),
       referralCode,
       createdAt: now,

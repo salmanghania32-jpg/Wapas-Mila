@@ -28838,4 +28838,466 @@ body.admin #adminShopsStatusFilter {
   font-size: 0.86rem;
 }
 
+/* =====================================================================
+   Product Auto-Specs, Preset Chips, 3-Photo Upload Slots & Checkout Gallery
+   ===================================================================== */
+.wm-photo3-wrap {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 14px;
+  background: #F4FAF6;
+  border: 1px solid #CFE3D5;
+}
+.wm-photo3-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.wm-photo3-head strong {
+  display: block;
+  font-size: 0.88rem;
+  color: #0D3B23;
+}
+.wm-photo3-head strong small {
+  font-weight: 600;
+  color: #4D6B5A;
+}
+.wm-photo3-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.76rem;
+  color: #546E60;
+}
+.wm-photo3-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.wm-photo-slot {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 156px;
+  border-radius: 12px;
+  border: 1.5px dashed #B5D2BE;
+  background: #FFFFFF;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.wm-photo-slot.is-required {
+  border-color: #15803D;
+  background: #ECFDF3;
+}
+.wm-photo-slot.has-photo {
+  border-style: solid;
+  border-color: #16A34A;
+  padding: 0;
+}
+.wm-slot-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  padding: 4px 5px;
+  border-radius: 0;
+  background: #1E3A2F;
+  color: #FFFFFF;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wm-slot-badge.is-req {
+  background: #14532D;
+  color: #FEF08A;
+}
+.wm-photo-slot.has-photo .wm-slot-badge {
+  top: 6px;
+  left: 6px;
+  right: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 41, 26, 0.82);
+}
+.wm-photo-slot.has-photo .wm-slot-badge.is-req {
+  background: #14532D;
+}
+.wm-slot-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wm-slot-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 28px 6px 8px;
+  color: #166534;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.wm-slot-empty small {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #546E60;
+}
+.wm-slot-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  cursor: pointer;
+  color: #14532D;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 32px 6px 8px;
+}
+.wm-slot-pick:hover {
+  background: #ECFDF3;
+}
+.wm-slot-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(180, 35, 24, 0.92);
+  color: #FFFFFF;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
 
+.wm-specs-box {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 14px;
+  background: #FFFFFF;
+  border: 1px solid #CFE3D5;
+  box-shadow: 0 2px 10px -6px rgba(13, 59, 35, 0.14);
+}
+.wm-specs-box:empty {
+  display: none;
+}
+.wm-specs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wm-specs-head strong {
+  font-size: 0.88rem;
+  color: #0D3B23;
+}
+.wm-specs-cat-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B55;
+  color: #78350F;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+.wm-specs-hint {
+  margin: 4px 0 10px;
+  font-size: 0.76rem;
+  color: #546E60;
+}
+.wm-specs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.wm-spec-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.wm-spec-field.is-wide {
+  grid-column: 1 / -1;
+}
+.wm-spec-field label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1A3A28;
+}
+.wm-spec-field input,
+.wm-spec-field select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #C6DCCD;
+  border-radius: 10px;
+  background: #F9FCFA;
+  color: #102A1C;
+  font-size: 0.86rem;
+}
+.wm-spec-field input:focus,
+.wm-spec-field select:focus {
+  outline: none;
+  border-color: #15803D;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.14);
+}
+.wm-spec-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+.wm-spec-preset {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #C6DCCD;
+  background: #F4FAF6;
+  color: #17492E;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.wm-spec-preset:hover {
+  border-color: #15803D;
+  background: #E4F5EA;
+}
+.wm-spec-preset.is-active {
+  background: #14532D;
+  border-color: #14532D;
+  color: #FEF08A;
+}
+
+/* Bazaar & Shop Manager Product Card Photo Count + Compact Specs */
+.wm-product-thumb {
+  position: relative;
+}
+.bz-photo-cnt {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(11, 46, 26, 0.82);
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.bz-prod-specs {
+  margin: 2px 0 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #166534;
+  background: #ECFDF3;
+  border: 1px solid #CDEBD7;
+  border-radius: 8px;
+  padding: 2px 7px;
+  width: fit-content;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bz-prod-media.is-clickable,
+.bz-prod-title.is-clickable {
+  cursor: pointer;
+}
+
+/* Checkout Modal 3-Photo Gallery, Spec Pills & Variant Chips */
+.wm-chk-specs-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wm-chk-gallery {
+  display: grid;
+  gap: 8px;
+}
+.wm-chk-gallery-main {
+  position: relative;
+  width: 100%;
+  height: 210px;
+  border-radius: 12px;
+  background: #F4FAF6;
+  border: 1px solid #DCECE1;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.wm-chk-gallery-main img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #FFFFFF;
+}
+.wm-chk-gallery-count {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  z-index: 2;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(11, 46, 26, 0.8);
+  color: #FEF08A;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.wm-chk-thumbs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wm-chk-thumb-btn {
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border-radius: 10px;
+  border: 2px solid #DCECE1;
+  background: #FFFFFF;
+  overflow: hidden;
+  cursor: pointer;
+}
+.wm-chk-thumb-btn.is-active {
+  border-color: #15803D;
+  box-shadow: 0 0 0 2px rgba(21, 128, 61, 0.22);
+}
+.wm-chk-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wm-chk-subhead {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: #0D3B23;
+}
+.wm-chk-variants {
+  display: grid;
+  gap: 10px;
+}
+.wm-var-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wm-var-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #2B4C3B;
+}
+.wm-var-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.wm-var-chip {
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1.5px solid #C6DCCD;
+  background: #FFFFFF;
+  color: #133A25;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.wm-var-chip:hover {
+  border-color: #15803D;
+  background: #ECFDF3;
+}
+.wm-var-chip.is-active {
+  background: #14532D;
+  border-color: #14532D;
+  color: #FEF08A;
+  box-shadow: 0 4px 10px -4px rgba(20, 83, 45, 0.45);
+}
+.wm-chk-spec-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wm-spec-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #F4FAF6;
+  border: 1px solid #D1E5D8;
+  font-size: 0.76rem;
+  color: #103220;
+}
+.wm-spec-pill small {
+  color: #4D6B5A;
+  font-weight: 600;
+}
+.wm-chk-selected-opts {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #15803D;
+}
+.wm-order-variant-line {
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #ECFDF3;
+  border: 1px solid #CDEBD7;
+  color: #14532D;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .wm-photo3-grid {
+    gap: 7px;
+  }
+  .wm-specs-grid {
+    grid-template-columns: 1fr;
+  }
+  .wm-photo-slot {
+    height: 98px;
+  }
+  .wm-slot-badge {
+    font-size: 0.6rem;
+    padding: 4px 3px;
+  }
+  .wm-slot-pick {
+    font-size: 0.72rem;
+    padding: 28px 4px 6px;
+  }
+  .wm-chk-gallery-main {
+    height: 180px;
+  }
+}

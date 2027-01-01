@@ -13,6 +13,13 @@ import {
   formatLocationCoords,
   requestBrowserLocation
 } from "./order-location-logic.js";
+import {
+  extractSelectableVariantGroups,
+  extractSpecDisplayRows,
+  buildCompactSpecBadgeText,
+  formatVariantSummary,
+  getProductGalleryUrls
+} from "./product-specs-logic.js";
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -21,6 +28,8 @@ let myResellerCode = "";
 let currentUser = null;
 let checkoutProduct = null;
 let checkoutDeliveryLocation = null;
+let checkoutSelectedOptions = {};
+let checkoutActivePhotoIdx = 0;
 let allProductsCache = [];
 let allShopsCache = [];
 let allDealsCache = [];
@@ -323,6 +332,9 @@ function renderProductCard(prod) {
   const orderLink = waOrderHref(prod.shopWhatsapp, msgText);
   const disc = getDiscountPct(prod);
   const outOfStock = prod.stockStatus === "OUT_OF_STOCK";
+  const gallery = getProductGalleryUrls(prod);
+  const specLine = buildCompactSpecBadgeText(prod.specs, prod.category, prod.title);
+  const openCardCheckout = () => { if (!outOfStock) openCheckout(prod); };
 
   const copyShare = async ev => {
     ev.stopPropagation();
@@ -343,9 +355,10 @@ function renderProductCard(prod) {
   };
 
   return h("article", { class: `bz-prod-card${outOfStock ? " is-out" : ""}` },
-    h("div", { class: "bz-prod-media" },
+    h("div", { class: `bz-prod-media${!outOfStock ? " is-clickable" : ""}`, onclick: openCardCheckout },
       imgNode,
       disc >= 5 ? h("span", { class: "bz-prod-off", text: `-${disc}%` }) : null,
+      gallery.length > 1 ? h("span", { class: "bz-photo-cnt", text: `📷 ${gallery.length}` }) : null,
       outOfStock ? h("span", { class: "bz-prod-out", text: "Stock Khatam" }) : null,
       h("button", {
         type: "button",
@@ -356,7 +369,8 @@ function renderProductCard(prod) {
       }, makeShareSvg())
     ),
     h("div", { class: "bz-prod-body" },
-      h("h3", { class: "bz-prod-title", text: prod.title }),
+      h("h3", { class: `bz-prod-title${!outOfStock ? " is-clickable" : ""}`, text: prod.title, onclick: openCardCheckout }),
+      specLine ? h("p", { class: "bz-prod-specs", text: specLine }) : null,
       h("p", { class: "bz-prod-shop", text: prod.shopName || "Verified Dukaan" }),
       h("p", { class: "bz-prod-city", text: `${prod.shopCity || "Pakistan"}${prod.shopVerified !== false ? " ✓" : ""}` }),
       h("div", { class: "bz-prod-price" },
@@ -810,6 +824,129 @@ function syncPaymentMethodUI() {
   }
 }
 
+function syncCheckoutSelectedSummary() {
+  const el = $("#chkSelectedSummary");
+  if (!el) return;
+  const txt = formatVariantSummary(checkoutSelectedOptions);
+  if (txt) {
+    el.textContent = txt;
+    el.hidden = false;
+  } else {
+    el.textContent = "";
+    el.hidden = true;
+  }
+}
+
+function renderCheckoutGalleryAndSpecs(prod) {
+  const specsBox = $("#chkSpecsBox");
+  const galWrap = $("#chkGalleryWrap");
+  const galMainImg = $("#chkGalleryMainImg");
+  const galCount = $("#chkGalleryCount");
+  const galThumbs = $("#chkGalleryThumbs");
+  const varWrap = $("#chkVariantWrap");
+  const specList = $("#chkSpecList");
+
+  checkoutSelectedOptions = {};
+  checkoutActivePhotoIdx = 0;
+
+  const gallery = getProductGalleryUrls(prod);
+  const variantGroups = extractSelectableVariantGroups(prod.specs, prod.category, prod.title);
+  const variantKeys = new Set(variantGroups.map(g => g.key));
+  const specRows = extractSpecDisplayRows(prod.specs, prod.category, prod.title)
+    .filter(r => !variantKeys.has(r.key));
+
+  const showGallery = gallery.length > 1;
+  const showVariants = variantGroups.length > 0;
+  const showSpecs = specRows.length > 0;
+
+  if (specsBox) specsBox.hidden = !(showGallery || showVariants || showSpecs);
+
+  if (galWrap && galMainImg && galThumbs) {
+    if (showGallery) {
+      galWrap.hidden = false;
+      const setActive = idx => {
+        checkoutActivePhotoIdx = Math.max(0, Math.min(gallery.length - 1, idx));
+        const activeSrc = gallery[checkoutActivePhotoIdx];
+        galMainImg.src = activeSrc;
+        galMainImg.alt = `${prod.title} photo ${checkoutActivePhotoIdx + 1}`;
+        if (galCount) {
+          galCount.textContent = `${checkoutActivePhotoIdx + 1} / ${gallery.length}`;
+          galCount.hidden = false;
+        }
+        const sideThumb = $("#chkProdThumb");
+        if (sideThumb && safeHref(activeSrc)) {
+          sideThumb.replaceChildren(h("img", { src: activeSrc, alt: prod.title }));
+        }
+        galThumbs.querySelectorAll("button").forEach((b, i) => {
+          b.classList.toggle("is-active", i === checkoutActivePhotoIdx);
+        });
+      };
+      galThumbs.replaceChildren(...gallery.map((url, idx) =>
+        h("button", {
+          type: "button",
+          class: `wm-chk-thumb-btn${idx === 0 ? " is-active" : ""}`,
+          "aria-label": `Photo ${idx + 1} dekho`,
+          onclick: () => setActive(idx)
+        }, h("img", { src: url, alt: `${prod.title} ${idx + 1}` }))
+      ));
+      setActive(0);
+    } else {
+      galWrap.hidden = true;
+      galThumbs.replaceChildren();
+    }
+  }
+
+  if (varWrap) {
+    if (showVariants) {
+      varWrap.hidden = false;
+      varWrap.replaceChildren(
+        h("h3", { class: "wm-chk-subhead", text: "Apna Option Chuno" }),
+        ...variantGroups.map(group => {
+          checkoutSelectedOptions[group.key] = group.options[0];
+          const groupRow = h("div", { class: "wm-var-chips" });
+          group.options.forEach((opt, i) => {
+            groupRow.appendChild(h("button", {
+              type: "button",
+              class: `wm-var-chip${i === 0 ? " is-active" : ""}`,
+              onclick: () => {
+                checkoutSelectedOptions[group.key] = opt;
+                groupRow.querySelectorAll("button").forEach(b => b.classList.toggle("is-active", b.textContent === opt));
+                syncCheckoutSelectedSummary();
+              }
+            }, opt));
+          });
+          return h("div", { class: "wm-var-group" },
+            h("span", { class: "wm-var-label", text: group.label }),
+            groupRow
+          );
+        })
+      );
+    } else {
+      varWrap.hidden = true;
+      varWrap.replaceChildren();
+    }
+  }
+
+  if (specList) {
+    if (showSpecs) {
+      specList.hidden = false;
+      specList.replaceChildren(
+        ...specRows.map(row =>
+          h("span", { class: "wm-spec-pill" },
+            h("small", { text: `${row.label}:` }),
+            h("strong", { text: ` ${row.value}` })
+          )
+        )
+      );
+    } else {
+      specList.hidden = true;
+      specList.replaceChildren();
+    }
+  }
+
+  syncCheckoutSelectedSummary();
+}
+
 function openCheckout(prod) {
   checkoutProduct = prod;
   const dlg = $("#checkoutDialog");
@@ -834,6 +971,7 @@ function openCheckout(prod) {
   $("#chkUnitPrice").textContent = `${fmtRs(prod.price)} each`;
   $("#chkQty").value = "1";
   if (currentUser && !$("#chkName").value.trim() && currentUser.displayName) $("#chkName").value = currentUser.displayName;
+  renderCheckoutGalleryAndSpecs(prod);
   syncCheckoutLocationUI(checkoutDeliveryLocation ? "ready" : "idle");
   updateCheckoutTotals();
   syncPaymentMethodUI();
@@ -921,9 +1059,11 @@ async function openMyOrders() {
     }
     body.replaceChildren(h("div", { class: "wm-orders-list" }, ...orders.map(o => {
       const pinUrl = mapsPinUrl(o.deliveryLocation);
-      const waHref = waOrderHref(o.shopWhatsapp, `Assalam-o-Alaikum ${o.shopName}, mera Order ${o.orderCode} (${o.productTitle} x${o.quantity}) ki update chahiye.`);
+      const varLine = String(o.variantSummary || "").trim();
+      const waHref = waOrderHref(o.shopWhatsapp, `Assalam-o-Alaikum ${o.shopName}, mera Order ${o.orderCode} (${o.productTitle}${varLine ? ` [${varLine}]` : ""} x${o.quantity}) ki update chahiye.`);
       return h("article", { class: "wm-order-card" },
         h("div", { class: "wm-order-head" }, h("strong", { text: `${o.orderCode} • ${o.productTitle} × ${o.quantity}` }), h("span", { class: "wm-shop-meta-quiet", text: o.status })),
+        varLine ? h("p", { class: "wm-order-variant-line", text: `Options: ${varLine}` }) : null,
         h("p", { class: "wm-shop-sub", text: `${o.shopName} • ${payLabel(o.paymentMethod)} • ${fmtRs(o.totalAmount)}` }),
         h("div", { class: "wm-order-actions" },
           waHref ? h("a", { class: "btn btn-whatsapp btn-sm", href: waHref, target: "_blank", rel: "noopener noreferrer" }, "Dukaan Se Rabta") : null,
@@ -1095,6 +1235,7 @@ $("#chkForm")?.addEventListener("submit", async e => {
         address: $("#chkAddress").value.trim(),
         landmark: $("#chkLandmark").value.trim(),
         orderNote: $("#chkNote").value.trim(),
+        selectedOptions: { ...checkoutSelectedOptions },
         paymentMethod: document.querySelector('input[name="chkPayment"]:checked')?.value || "COD",
         paymentRef: $("#chkPayRef").value.trim(),
         deliveryLocation: normalizeDeliveryLocation(checkoutDeliveryLocation),
@@ -1105,7 +1246,8 @@ $("#chkForm")?.addEventListener("submit", async e => {
     if (!res.ok) throw new Error(data.error || "Order nahi lag saka.");
     const ord = data.order;
     const ordPinUrl = mapsPinUrl(ord.deliveryLocation);
-    const waText = `Assalam-o-Alaikum ${ord.shopName}!\nNaya Order — Wapas Mila Bazaar\nOrder ID: ${ord.orderCode}\nCheez: ${ord.productTitle} x${ord.quantity}\nTotal: ${fmtRs(ord.totalAmount)} (${payLabel(ord.paymentMethod)})\nNaam: ${ord.buyerName}\nPhone: ${ord.buyerPhone}\nPata: ${ord.address}, ${ord.city}${ordPinUrl ? `\nLocation Pin: ${ordPinUrl}` : ""}`;
+    const varLine = String(ord.variantSummary || formatVariantSummary(checkoutSelectedOptions) || "").trim();
+    const waText = `Assalam-o-Alaikum ${ord.shopName}!\nNaya Order — Wapas Mila Bazaar\nOrder ID: ${ord.orderCode}\nCheez: ${ord.productTitle} x${ord.quantity}${varLine ? `\nOptions: ${varLine}` : ""}\nTotal: ${fmtRs(ord.totalAmount)} (${payLabel(ord.paymentMethod)})\nNaam: ${ord.buyerName}\nPhone: ${ord.buyerPhone}\nPata: ${ord.address}, ${ord.city}${ordPinUrl ? `\nLocation Pin: ${ordPinUrl}` : ""}`;
     const waHref = waOrderHref(ord.shopWhatsapp, waText);
     checkoutDeliveryLocation = null;
     syncCheckoutLocationUI("idle");
@@ -1121,6 +1263,7 @@ $("#chkForm")?.addEventListener("submit", async e => {
       h("div", { class: "wm-chk-receipt" },
         h("div", {}, h("span", { text: "Order ID" }), h("strong", { text: ord.orderCode })),
         h("div", {}, h("span", { text: "Cheez" }), h("strong", { text: `${ord.productTitle} × ${ord.quantity}` })),
+        varLine ? h("div", {}, h("span", { text: "Options" }), h("strong", { text: varLine })) : null,
         h("div", {}, h("span", { text: "Payment" }), h("strong", { text: payLabel(ord.paymentMethod) })),
         ordPinUrl ? h("div", {}, h("span", { text: "Map Pin" }), h("a", { class: "wm-chk-pin-link", href: ordPinUrl, target: "_blank", rel: "noopener noreferrer" }, "Open on Map ↗")) : null,
         h("div", { class: "is-grand" }, h("span", { text: "Kul Raqam" }), h("strong", { text: fmtRs(ord.totalAmount) }))

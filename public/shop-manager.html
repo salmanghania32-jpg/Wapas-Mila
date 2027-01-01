@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=121">
+<link rel="stylesheet" href="style.css?v=122">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#15803D">
 <meta name="robots" content="noindex">
@@ -320,6 +320,40 @@
                 <input id="mdProdStock" type="number" min="0" max="1000000" inputmode="numeric" value="10" placeholder="e.g. 50">
               </div>
             </div>
+            <div class="wm-photo3-wrap" id="mdPhoto3Wrap">
+              <div class="wm-photo3-head">
+                <strong>Product Photos <small>(Photo 1 Lazmi · 2 aur 3 Optional)</small></strong>
+              </div>
+              <div class="wm-photo3-grid">
+                <div class="wm-photo-slot is-required" id="mdSlot1Card">
+                  <span class="wm-slot-badge is-req">1 · Lazmi *</span>
+                  <img id="mdSlot1Thumb" class="wm-slot-img" alt="Photo 1 preview" hidden>
+                  <div class="wm-slot-empty" id="mdSlot1Empty">
+                    <span>Upar se lo</span>
+                    <small>Lazmi</small>
+                  </div>
+                </div>
+                <div class="wm-photo-slot" id="mdSlot2Card">
+                  <span class="wm-slot-badge">2 · Optional</span>
+                  <img id="mdSlot2Thumb" class="wm-slot-img" alt="Photo 2 preview" hidden>
+                  <label class="wm-slot-pick" id="mdSlot2Pick">
+                    <span>+ Add Photo</span>
+                    <input id="mdExtraImg1Input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                  </label>
+                  <button type="button" class="wm-slot-remove" id="mdSlot2RemoveBtn" aria-label="Photo 2 hatao" hidden>×</button>
+                </div>
+                <div class="wm-photo-slot" id="mdSlot3Card">
+                  <span class="wm-slot-badge">3 · Optional</span>
+                  <img id="mdSlot3Thumb" class="wm-slot-img" alt="Photo 3 preview" hidden>
+                  <label class="wm-slot-pick" id="mdSlot3Pick">
+                    <span>+ Add Photo</span>
+                    <input id="mdExtraImg2Input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                  </label>
+                  <button type="button" class="wm-slot-remove" id="mdSlot3RemoveBtn" aria-label="Photo 3 hatao" hidden>×</button>
+                </div>
+              </div>
+            </div>
+            <div id="mdSpecsBox" class="wm-specs-box" aria-live="polite"></div>
             <button type="submit" class="md-live-btn" id="mdLiveSubmitBtn">Product Live Karo 🚀</button>
             <div id="mdQuickMsg" class="alert" hidden style="margin-top:8px"></div>
           </form>
@@ -792,25 +826,47 @@
             </div>
             <div class="field"><label for="smProdBonus">Reseller Bonus (PKR, optional)</label><input id="smProdBonus" type="number" min="0" max="50000" placeholder="e.g. 100"></div>
           </div>
+          <div id="smSpecsBox" class="wm-specs-box" aria-live="polite"></div>
           <div class="field">
-            <label for="smProdDesc">Details (optional)</label>
-            <textarea id="smProdDesc" rows="2" maxlength="500" placeholder="Size, color, warranty, delivery charges..."></textarea>
+            <label for="smProdDesc">Mazeed Tafseel / Details (optional)</label>
+            <textarea id="smProdDesc" rows="2" maxlength="500" placeholder="Warranty, delivery charges ya khaas baat..."></textarea>
           </div>
-          <div class="wm-sm-photo-box">
-            <div class="wm-sm-photo-head">
+          <div class="wm-sm-photo-box wm-photo3-wrap" id="smProdPhotoGrid">
+            <div class="wm-photo3-head">
               <div>
-                <strong>Product Photo (Optional)</strong>
-                <small id="smProdImgStatus">JPG, PNG or WebP (auto-compressed).</small>
-              </div>
-              <div class="wm-sm-actions">
-                <label class="btn btn-outline btn-sm" style="cursor:pointer">
-                  <span>Upload Photo</span>
-                  <input id="smProdImgInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
-                </label>
-                <button class="btn btn-outline btn-sm" type="button" id="smProdImgRemoveBtn" hidden>Remove</button>
+                <strong>Product Photos <small>(Photo 1 Lazmi * · Photo 2 aur 3 Optional)</small></strong>
+                <small id="smProdImgStatus" class="wm-photo3-sub">JPG, PNG ya WebP (auto-compressed).</small>
               </div>
             </div>
-            <img id="smProdImgPreview" class="wm-sm-img-preview" alt="Product preview" hidden>
+            <div class="wm-photo3-grid">
+              <div class="wm-photo-slot is-required" id="smSlot1Card">
+                <span class="wm-slot-badge is-req">1 · Lazmi *</span>
+                <img id="smProdImgPreview" class="wm-slot-img" alt="Product photo 1 preview" hidden>
+                <label class="wm-slot-pick" id="smSlot1Pick">
+                  <span>+ Photo 1</span>
+                  <input id="smProdImgInput" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                </label>
+                <button class="wm-slot-remove" type="button" id="smProdImgRemoveBtn" aria-label="Photo 1 hatao" hidden>×</button>
+              </div>
+              <div class="wm-photo-slot" id="smSlot2Card">
+                <span class="wm-slot-badge">2 · Optional</span>
+                <img id="smProdImg2Preview" class="wm-slot-img" alt="Product photo 2 preview" hidden>
+                <label class="wm-slot-pick" id="smSlot2Pick">
+                  <span>+ Photo 2</span>
+                  <input id="smProdImg2Input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                </label>
+                <button class="wm-slot-remove" type="button" id="smProdImg2RemoveBtn" aria-label="Photo 2 hatao" hidden>×</button>
+              </div>
+              <div class="wm-photo-slot" id="smSlot3Card">
+                <span class="wm-slot-badge">3 · Optional</span>
+                <img id="smProdImg3Preview" class="wm-slot-img" alt="Product photo 3 preview" hidden>
+                <label class="wm-slot-pick" id="smSlot3Pick">
+                  <span>+ Photo 3</span>
+                  <input id="smProdImg3Input" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" hidden>
+                </label>
+                <button class="wm-slot-remove" type="button" id="smProdImg3RemoveBtn" aria-label="Photo 3 hatao" hidden>×</button>
+              </div>
+            </div>
           </div>
           <div class="wm-sm-actions">
             <button class="btn btn-sm" type="submit" id="smProdSaveBtn">Save Product</button>
@@ -1260,7 +1316,7 @@
 </dialog>
 
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shop-manager.js?v=17"></script>
+<script type="module" src="shop-manager.js?v=18"></script>
 <script type="module" src="pwa.js?v=2"></script>
 </body>
 </html>

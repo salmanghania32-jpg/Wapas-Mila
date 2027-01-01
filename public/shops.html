@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=117">
+<link rel="stylesheet" href="style.css?v=122">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0D7A43">
 <meta name="application-name" content="Wapas Mila">
@@ -427,6 +427,17 @@
 
     <form id="chkForm" class="wm-chk-grid">
       <div class="wm-chk-main">
+        <section class="wm-chk-box wm-chk-specs-box" id="chkSpecsBox" hidden>
+          <div class="wm-chk-gallery" id="chkGalleryWrap" hidden>
+            <div class="wm-chk-gallery-main">
+              <img id="chkGalleryMainImg" alt="Selected product photo">
+              <span class="wm-chk-gallery-count" id="chkGalleryCount" hidden>1 / 1</span>
+            </div>
+            <div class="wm-chk-thumbs" id="chkGalleryThumbs" role="group" aria-label="Product photos"></div>
+          </div>
+          <div id="chkVariantWrap" class="wm-chk-variants" hidden></div>
+          <div id="chkSpecList" class="wm-chk-spec-list" hidden></div>
+        </section>
         <section class="wm-chk-box">
           <h3>1. Delivery Pata</h3>
           <div class="wm-form-2col">
@@ -492,6 +503,7 @@
             <strong id="chkProdTitle">Product Naam</strong>
             <small id="chkShopMeta">Dukaan · Shehar</small>
             <span class="wm-chk-unit" id="chkUnitPrice">Rs. 0</span>
+            <small class="wm-chk-selected-opts" id="chkSelectedSummary" hidden></small>
           </div>
         </div>
         <div class="wm-qty-row">
@@ -544,7 +556,7 @@
 </footer>
 
 <script src="site.js?v=25" defer></script>
-<script type="module" src="shops.js?v=15"></script>
+<script type="module" src="shops.js?v=16"></script>
 <script type="module" src="pwa.js?v=2"></script>
 <script type="module" src="feedback-widget.js?v=1"></script>
 </body>

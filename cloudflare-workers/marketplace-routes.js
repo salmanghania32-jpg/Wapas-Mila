@@ -710,7 +710,58 @@ export function registerMarketplaceRoutes(helpers) {
     };
   }
 
+  const ALLOWED_PRODUCT_SPEC_KEYS = new Set([
+    "brand", "ram", "storage", "color", "size", "fabric", "material",
+    "condition", "ptaStatus", "warranty", "battery", "gender", "pieces",
+    "weight", "flavour", "skinType"
+  ]);
+  const PRODUCT_SPEC_LABELS = {
+    ram: "RAM", storage: "Storage", color: "Color", size: "Size",
+    weight: "Wazan", flavour: "Variety", brand: "Brand", fabric: "Fabric",
+    material: "Material", ptaStatus: "PTA", condition: "Condition",
+    gender: "Type", pieces: "Pieces", warranty: "Warranty",
+    battery: "Battery/Camera", skinType: "Type"
+  };
+  function sanitizeProductSpecs(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const key = String(k || "").trim();
+      if (!ALLOWED_PRODUCT_SPEC_KEYS.has(key)) continue;
+      const val = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (!val) continue;
+      out[key] = val;
+    }
+    return out;
+  }
+  function sanitizeSelectedOptions(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const key = String(k || "").trim();
+      if (!ALLOWED_PRODUCT_SPEC_KEYS.has(key)) continue;
+      const val = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!val) continue;
+      out[key] = val;
+    }
+    return out;
+  }
+  function buildVariantSummary(selectedOptions) {
+    const parts = [];
+    for (const [k, v] of Object.entries(selectedOptions || {})) {
+      if (!v) continue;
+      parts.push(`${PRODUCT_SPEC_LABELS[k] || k}: ${v}`);
+    }
+    return parts.join(" • ").slice(0, 220);
+  }
+
   function serializeProduct(id, d = {}) {
+    const mainUrl = d.imageMediaId ? `/api/public/media/${d.imageMediaId}` : "";
+    const extraIds = Array.isArray(d.extraImageMediaIds)
+      ? d.extraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 2)
+      : [];
+    const extraImages = extraIds.map(mediaId => ({ mediaId, url: `/api/public/media/${mediaId}` }));
+    const images = [mainUrl, ...extraImages.map(x => x.url)].filter(Boolean).slice(0, 3);
     return {
       id,
       shopId: d.shopId || "",
@@ -734,8 +785,12 @@ export function registerMarketplaceRoutes(helpers) {
       stockStatus: d.stockStatus === "OUT_OF_STOCK" ? "OUT_OF_STOCK" : "IN_STOCK",
       stockCount: Math.max(0, Math.floor(Number(d.stockCount) || 0)),
       description: d.description || "",
+      specs: sanitizeProductSpecs(d.specs),
       imageMediaId: d.imageMediaId || "",
-      imageUrl: d.imageMediaId ? `/api/public/media/${d.imageMediaId}` : "",
+      imageUrl: mainUrl,
+      extraImageMediaIds: extraIds,
+      extraImages,
+      images,
       originalImageMediaId: d.originalImageMediaId || "",
       originalImageUrl: d.originalImageMediaId ? `/api/public/media/${d.originalImageMediaId}` : "",
       resellerBonus: Number(d.resellerBonus) || 0,
@@ -772,6 +827,8 @@ export function registerMarketplaceRoutes(helpers) {
       address: String(data.address || ""),
       landmark: String(data.landmark || ""),
       orderNote: String(data.orderNote || ""),
+      selectedOptions: sanitizeSelectedOptions(data.selectedOptions),
+      variantSummary: String(data.variantSummary || ""),
       deliveryLocation: normalizeDeliveryLocation(data.deliveryLocation),
       referralCode: String(data.referralCode || ""),
       createdAt: tsMs(data.createdAt),
@@ -1741,13 +1798,24 @@ export function registerMarketplaceRoutes(helpers) {
       } else if (imageMediaId) {
         originalImageMediaId = imageMediaId;
       }
+      const extraImageMediaIds = [];
+      if (Array.isArray(body?.extraImageDataUrls)) {
+        for (const extraDataUrl of body.extraImageDataUrls.slice(0, 2)) {
+          if (!extraDataUrl) continue;
+          const savedExtra = await saveShopMediaImage(db, authUser.uid, extraDataUrl);
+          if (savedExtra.error) return apiError(savedExtra.error, 400);
+          if (savedExtra.mediaId) extraImageMediaIds.push(savedExtra.mediaId);
+        }
+      }
+      const specs = sanitizeProductSpecs(body?.specs);
       const productId = `prd_${randomHex(8)}`;
       const nowTs = FirestoreTimestamp.fromMillis(Date.now());
       const record = {
         shopId,
         ownerUid: authUser.uid,
         title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
-        imageMediaId, originalImageMediaId,
+        specs,
+        imageMediaId, extraImageMediaIds, originalImageMediaId,
         createdAt: nowTs,
         updatedAt: nowTs
       };
@@ -1799,9 +1867,31 @@ export function registerMarketplaceRoutes(helpers) {
         if (imageMediaId && imageMediaId !== originalImageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
         imageMediaId = saved.mediaId;
       }
+      const prevExtraIds = Array.isArray(current.extraImageMediaIds)
+        ? current.extraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 2)
+        : [];
+      let extraImageMediaIds = [...prevExtraIds];
+      if (Array.isArray(body?.keepExtraImageMediaIds)) {
+        const keepSet = new Set(body.keepExtraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean));
+        for (const oldId of prevExtraIds) {
+          if (!keepSet.has(oldId)) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${oldId}`).catch(() => {});
+        }
+        extraImageMediaIds = prevExtraIds.filter(oldId => keepSet.has(oldId));
+      }
+      if (Array.isArray(body?.extraImageDataUrls)) {
+        for (const extraDataUrl of body.extraImageDataUrls) {
+          if (extraImageMediaIds.length >= 2) break;
+          if (!extraDataUrl) continue;
+          const savedExtra = await saveShopMediaImage(db, authUser.uid, extraDataUrl);
+          if (savedExtra.error) return apiError(savedExtra.error, 400);
+          if (savedExtra.mediaId) extraImageMediaIds.push(savedExtra.mediaId);
+        }
+      }
+      const specs = body?.specs !== undefined ? sanitizeProductSpecs(body.specs) : sanitizeProductSpecs(current.specs);
       const patch = {
         title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
-        imageMediaId, originalImageMediaId, updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+        specs,
+        imageMediaId, extraImageMediaIds: extraImageMediaIds.slice(0, 2), originalImageMediaId, updatedAt: FirestoreTimestamp.fromMillis(Date.now())
       };
       await db.updateDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`, patch);
       return json({ ok: true, product: serializeProduct(productId, { ...current, ...patch }) });
@@ -1825,6 +1915,11 @@ export function registerMarketplaceRoutes(helpers) {
         }
       }
       if (current.imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${current.imageMediaId}`).catch(() => {});
+      if (Array.isArray(current.extraImageMediaIds)) {
+        for (const extraId of current.extraImageMediaIds) {
+          if (extraId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${extraId}`).catch(() => {});
+        }
+      }
       await db.deleteDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`);
       if (current.shopId) {
         const remaining = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
@@ -2805,6 +2900,8 @@ export function registerMarketplaceRoutes(helpers) {
         address,
         landmark,
         orderNote,
+        selectedOptions: sanitizeSelectedOptions(body?.selectedOptions),
+        variantSummary: buildVariantSummary(sanitizeSelectedOptions(body?.selectedOptions)),
         ...(deliveryLocation ? { deliveryLocation } : {}),
         referralCode,
         createdAt: nowTs,
