@@ -733,7 +733,7 @@ test("every registered Express API route dispatches to a Worker handler", async 
   assert.deepEqual(missing, [], "Every Express route must still exist on the Worker");
   const workerOnly = workerRoutes.filter(route => !expressRoutes.includes(route));
   assert.deepEqual(workerOnly, [], "Worker and Express API routes must stay in 100% parity");
-  assert.equal(apiRouteInventory.length, 180);
+  assert.equal(apiRouteInventory.length, 184);
   for (const route of apiRouteInventory) {
     const env = {
       OWNER_EMAIL: "owner@example.test",
@@ -2450,6 +2450,170 @@ test("Worker manual payout ledger handles Rs.500 onboarding, prepaid reseller wa
   assert.equal(paidRes.status, 200);
   assert.equal(store.get("user_wallets/partner_member-1").available_pkr, 0);
   assert.equal(store.get("user_wallets/partner_member-1").total_paid_pkr, 150);
+});
+
+test("Admin can list, add, edit (with photos) and delete ANY shop's products synced with owner while blocking non-admins and cross-shop mismatches", async () => {
+  const env = { OWNER_EMAIL: "owner@example.test", ADMIN_SESSION_MINUTES: "60" };
+  const store = new Map();
+  const adapter = new MemoryAdapter(env);
+  const origGet = adapter.getDocument.bind(adapter);
+  const origSet = adapter.setDocument.bind(adapter);
+  const origUpdate = adapter.updateDocument.bind(adapter);
+  const origDelete = adapter.deleteDocument.bind(adapter);
+  const origQuery = adapter.queryCollection.bind(adapter);
+  adapter.getDocument = async path => (store.has(path) ? document(path, store.get(path)) : origGet(path));
+  adapter.setDocument = async (path, fields) => { store.set(path, { ...fields }); return origSet(path, fields); };
+  adapter.updateDocument = async (path, fields) => {
+    if (store.has(path)) store.set(path, { ...store.get(path), ...fields });
+    return origUpdate(path, fields);
+  };
+  adapter.deleteDocument = async path => { store.delete(path); return origDelete(path); };
+  adapter.addDocument = async (col, fields) => {
+    const id = `doc_${Math.random().toString(36).slice(2, 10)}`;
+    store.set(`${col}/${id}`, { ...fields });
+    return id;
+  };
+  adapter.queryCollection = async (col, opts = {}) => {
+    const out = [];
+    for (const [k, v] of store.entries()) {
+      if (!k.startsWith(`${col}/`) || k.slice(col.length + 1).includes("/")) continue;
+      let ok = true;
+      for (const f of opts.filters || []) {
+        const ff = f?.fieldFilter;
+        if (ff?.field?.fieldPath) {
+          const val = v[ff.field.fieldPath];
+          const exp = ff.value?.stringValue ?? ff.value?.integerValue ?? ff.value?.booleanValue;
+          if (String(val) !== String(exp)) { ok = false; break; }
+        }
+      }
+      if (ok) out.push(document(k, v));
+    }
+    return out.length ? out : origQuery(col, opts);
+  };
+  // Seed two shops owned by different users (including a PENDING_ADMIN shop)
+  store.set("shops/shop-adm-a", {
+    ownerUid: "member-1",
+    ownerName: "Tariq Shopkeeper",
+    ownerEmail: "member@example.test",
+    name: "Tariq Shoes",
+    category: "Clothing & Fashion",
+    city: "Shorkot",
+    status: "APPROVED",
+    planTier: "FREE",
+    productCount: 0,
+    createdAt: Date.now()
+  });
+  store.set("shops/shop-adm-b", {
+    ownerUid: "other-2",
+    ownerName: "Bilal Trader",
+    ownerEmail: "other@example.test",
+    name: "Bilal Mobiles",
+    category: "Mobile & Electronics",
+    city: "Shorkot",
+    status: "PENDING_ADMIN",
+    planTier: "FREE",
+    productCount: 0,
+    createdAt: Date.now()
+  });
+
+  // Minimal valid 1x1 PNG data URL (magic bytes verified by server)
+  const png1x1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+  // 1. Non-admin member MUST be rejected on all 4 admin product endpoints
+  for (const [method, path] of [
+    ["GET", "/api/admin/shops/shop-adm-a/products"],
+    ["POST", "/api/admin/shops/shop-adm-a/products"],
+    ["PUT", "/api/admin/shops/shop-adm-a/products/prd-x"],
+    ["DELETE", "/api/admin/shops/shop-adm-a/products/prd-x"]
+  ]) {
+    const denied = await handleRequest(new Request(`https://worker.test${path}`, {
+      method,
+      headers: { authorization: "Bearer member-token", "content-type": "application/json" },
+      ...(method === "GET" ? {} : { body: JSON.stringify({ title: "Hack", price: 100 }) })
+    }), env, { adapter, rateLimit: false });
+    assert.ok([401, 403].includes(denied.status), `Expected 401/403 for non-admin ${method} ${path}, got ${denied.status}`);
+  }
+
+  // 2. Admin adds product + main photo + extra photo to shop-adm-b (even though PENDING_ADMIN!)
+  const createRes = await handleRequest(new Request("https://worker.test/api/admin/shops/shop-adm-b/products", {
+    method: "POST",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({
+      title: "Admin Added Earbuds",
+      price: 3500,
+      originalPrice: 4200,
+      category: "Mobile & Electronics",
+      stockCount: 8,
+      description: "Added by Admin for owner",
+      imageDataUrl: png1x1,
+      extraImageDataUrls: [png1x1]
+    })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(createRes.status, 201);
+  const created = (await createRes.json()).product;
+  assert.equal(created.title, "Admin Added Earbuds");
+  assert.equal(created.price, 3500);
+  assert.ok(created.imageMediaId);
+  assert.equal(created.extraImageMediaIds.length, 1);
+  assert.equal(store.get(`shop_products/${created.id}`).ownerUid, "other-2");
+  assert.equal(store.get("shops/shop-adm-b").productCount, 1);
+
+  // 3. Cross-shop edit & delete MUST return 404
+  const crossEdit = await handleRequest(new Request(`https://worker.test/api/admin/shops/shop-adm-a/products/${created.id}`, {
+    method: "PUT",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({ title: "Wrong Shop", price: 999 })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(crossEdit.status, 404);
+  const crossDel = await handleRequest(new Request(`https://worker.test/api/admin/shops/shop-adm-a/products/${created.id}`, {
+    method: "DELETE",
+    headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(crossDel.status, 404);
+
+  // 4. Admin lists products for shop-adm-b and sees the exact item
+  const listRes = await handleRequest(new Request("https://worker.test/api/admin/shops/shop-adm-b/products", {
+    headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(listRes.status, 200);
+  const listed = await listRes.json();
+  assert.equal(listed.products.length, 1);
+  assert.equal(listed.products[0].id, created.id);
+
+  // 5. Admin edits title, price, removes main photo & keeps extra photo
+  const editRes = await handleRequest(new Request(`https://worker.test/api/admin/shops/shop-adm-b/products/${created.id}`, {
+    method: "PUT",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({
+      title: "Admin Updated Earbuds Pro",
+      price: 3900,
+      removeImage: true,
+      keepExtraImageMediaIds: created.extraImageMediaIds
+    })
+  }), env, { adapter, rateLimit: false });
+  assert.equal(editRes.status, 200);
+  const updated = (await editRes.json()).product;
+  assert.equal(updated.title, "Admin Updated Earbuds Pro");
+  assert.equal(updated.price, 3900);
+  assert.equal(updated.imageMediaId, "");
+  assert.equal(updated.extraImageMediaIds.length, 1);
+  assert.equal(store.get(`shop_products/${created.id}`).ownerUid, "other-2");
+
+  // 6. Admin deletes product -> media cleaned up & shop productCount back to 0
+  const oldExtraId = created.extraImageMediaIds[0];
+  const delRes = await handleRequest(new Request(`https://worker.test/api/admin/shops/shop-adm-b/products/${created.id}`, {
+    method: "DELETE",
+    headers: { authorization: "Bearer admin-token" }
+  }), env, { adapter, rateLimit: false });
+  assert.equal(delRes.status, 200);
+  assert.equal(store.get(`shop_products/${created.id}`), undefined);
+  assert.equal(store.get(`shop_media/${oldExtraId}`), undefined);
+  assert.equal(store.get("shops/shop-adm-b").productCount, 0);
+
+  // 7. Owner received notifications for add/edit/delete actions
+  const ownerNotifs = Array.from(store.entries())
+    .filter(([k, v]) => k.startsWith("notifications/") && v.uid === "other-2" && v.type === "SHOP_PRODUCT_ADMIN");
+  assert.equal(ownerNotifs.length, 3);
 });
 
 

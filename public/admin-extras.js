@@ -1651,27 +1651,36 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
           })()
         : null;
       const ratingLabel = Number(shop.ratingCount) > 0 ? `${shop.ratingAvg} ★ (${shop.ratingCount})` : "No reviews yet";
+      const openProducts = () => openShopProductsManager(shop);
+      const shopIdentity = h("div", {
+        class: "wmad-entity-identity wmad-shop-clickable",
+        role: "button",
+        tabindex: "0",
+        title: "Click to view, add, edit or delete products & photos",
+        onclick: openProducts,
+        onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openProducts(); } }
+      },
+        makeLogoThumb(shop.logoUrl, shop.name, `${shop.category || "Shop"} · ${shop.city || ""}`),
+        h("div", { class: "wmad-entity-title" },
+          h("strong", { class: "wmad-shop-title-link" }, shop.name, h("span", { class: "wmad-shop-manage-hint" }, " · Manage Products →")),
+          h("div", { class: "wmad-owner-chip" },
+            makeAvatarNode({
+              uid: shop.ownerUid || "",
+              path: shop.ownerPhotoPath || "",
+              name: shop.ownerName || "Owner",
+              email: shop.ownerEmail || "",
+              photoURL: shop.ownerPhotoURL || "",
+              subtitle: `Owner of ${shop.name}`,
+              sizeClass: "is-sm"
+            }),
+            h("span", {}, `${shop.ownerName || "Member"}${shop.ownerEmail ? ` · ${shop.ownerEmail}` : ""}`)
+          )
+        )
+      );
       return h("article", { class: "card admin-contact-card wmad-entity-card" },
         coverNode,
         h("div", { class: "admin-contact-top wmad-entity-head" },
-          h("div", { class: "wmad-entity-identity" },
-            makeLogoThumb(shop.logoUrl, shop.name, `${shop.category || "Shop"} · ${shop.city || ""}`),
-            h("div", { class: "wmad-entity-title" },
-              h("strong", {}, shop.name),
-              h("div", { class: "wmad-owner-chip" },
-                makeAvatarNode({
-                  uid: shop.ownerUid || "",
-                  path: shop.ownerPhotoPath || "",
-                  name: shop.ownerName || "Owner",
-                  email: shop.ownerEmail || "",
-                  photoURL: shop.ownerPhotoURL || "",
-                  subtitle: `Owner of ${shop.name}`,
-                  sizeClass: "is-sm"
-                }),
-                h("span", {}, `${shop.ownerName || "Member"}${shop.ownerEmail ? ` · ${shop.ownerEmail}` : ""}`)
-              )
-            )
-          ),
+          shopIdentity,
           h("div", { class: "admin-contact-badges" },
             shop.isHandoverPoint ? h("span", { class: "badge badge-approved" }, "HANDOVER POINT") : null,
             shop.planTier === "PRO"
@@ -1697,6 +1706,7 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
         shop.description ? h("p", { class: "wmad-entity-desc" }, shop.description) : null,
         noteInput,
         h("div", { class: "admin-contact-actions", style: "margin-top:10px;display:flex;flex-wrap:wrap;gap:8px" },
+          h("button", { class: "btn btn-sm", type: "button", onclick: openProducts }, `Products & Photos (${Number(shop.productCount || 0)})`),
           shop.status !== "APPROVED" ? h("button", { class: "btn btn-sm", type: "button", onclick: e => act("approve", "Approved", e.currentTarget) }, "Approve") : null,
           shop.status !== "REJECTED" ? h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: e => act("reject", "Rejected", e.currentTarget) }, "Reject") : null,
           shop.planTier !== "PRO"
@@ -1722,6 +1732,403 @@ export function createAdminExtras({ api, h, toast, apiBase, getToken, renderAvat
         )
       );
     }));
+  }
+
+  function compressAdminProductImage(file, maxSide = 1080, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type || "")) {
+        return reject(new Error("Sirf JPG, PNG ya WebP photo select karein."));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Photo read nahi ho saki."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Valid image file select karein."));
+        img.onload = () => {
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * scale));
+          const hPx = Math.max(1, Math.round((img.height || 1) * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = hPx;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, w, hPx);
+          ctx.drawImage(img, 0, 0, w, hPx);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function openShopProductsManager(shop) {
+    document.getElementById("wmadShopProductsDlg")?.remove();
+    let products = [];
+    let categories = [
+      "Mobile & Electronics", "Clothing & Fashion", "Grocery & General", "Food & Bakery",
+      "Pharmacy & Health", "Bikes & Auto", "Books & Stationery", "Home & Hardware",
+      "Beauty & Salon", "Agriculture & Livestock", "Services & Repair", "Jewellery & Watches",
+      "Home & Furniture", "Other"
+    ];
+    let editingProduct = null;
+    let formMode = false;
+
+    const statusMsg = h("div", { class: "wmad-sp-alert", hidden: true });
+    const showStatus = (text, isErr = false) => {
+      if (!text) { statusMsg.hidden = true; statusMsg.textContent = ""; return; }
+      statusMsg.hidden = false;
+      statusMsg.className = `wmad-sp-alert ${isErr ? "is-error" : "is-ok"}`;
+      statusMsg.textContent = text;
+    };
+
+    const countBadge = h("span", { class: "badge badge-approved" }, `${Number(shop.productCount || 0)} Products`);
+    const topActionBtn = h("button", { class: "btn btn-sm", type: "button" }, "+ Add Product");
+    const bodyEl = h("div", { class: "wmad-sp-body" }, h("p", { class: "hint" }, "Products load ho rahe hain..."));
+
+    const closeDlg = () => {
+      dlg.close();
+      dlg.remove();
+    };
+
+    const dlg = h("dialog", { id: "wmadShopProductsDlg", class: "chat-review-dialog wmad-shop-prod-dlg" },
+      h("div", { class: "wmad-sp-head" },
+        h("div", { class: "wmad-sp-head-left" },
+          makeLogoThumb(shop.logoUrl, shop.name, `${shop.category || "Shop"} · ${shop.city || ""}`),
+          h("div", { class: "wmad-sp-title-wrap" },
+            h("div", { class: "wmad-sp-title-row" },
+              h("h3", {}, shop.name),
+              countBadge
+            ),
+            h("p", { class: "hint" }, `Owner: ${shop.ownerName || "Member"}${shop.ownerEmail ? ` · ${shop.ownerEmail}` : ""} · Har tabdeeli owner ko foran show hogi.`)
+          )
+        ),
+        h("div", { class: "wmad-sp-head-actions" },
+          topActionBtn,
+          h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: closeDlg }, "Close")
+        )
+      ),
+      statusMsg,
+      bodyEl
+    );
+
+    dlg.addEventListener("click", ev => { if (ev.target === dlg) closeDlg(); });
+    dlg.addEventListener("cancel", () => dlg.remove());
+    document.body.appendChild(dlg);
+    dlg.showModal();
+
+    const syncShopCount = (newCount) => {
+      const n = Math.max(0, Number(newCount) || 0);
+      shop.productCount = n;
+      countBadge.textContent = `${n} Product${n === 1 ? "" : "s"}`;
+      const cached = shopsCache.find(s => s.id === shop.id);
+      if (cached) cached.productCount = n;
+      renderAdminShops();
+    };
+
+    const renderList = () => {
+      formMode = false;
+      editingProduct = null;
+      topActionBtn.textContent = "+ Add Product";
+      topActionBtn.className = "btn btn-sm";
+      if (!products.length) {
+        bodyEl.replaceChildren(
+          h("div", { class: "wmad-sp-empty" },
+            h("strong", {}, "Is dukaan mein abhi koi product nahi hai"),
+            h("p", { class: "hint" }, "Upar '+ Add Product' par click kar ke product aur photo add karein — owner ko bhi foran nazar aayega."),
+            h("button", { class: "btn btn-sm", type: "button", onclick: () => renderForm(null) }, "+ Pehla Product Add Karein")
+          )
+        );
+        return;
+      }
+      bodyEl.replaceChildren(
+        h("div", { class: "wmad-sp-grid" }, ...products.map(prod => {
+          const imgSrc = mediaSrc(prod.imageUrl);
+          const extraCount = Array.isArray(prod.extraImages) ? prod.extraImages.length : 0;
+          const imgNode = imgSrc
+            ? h("div", {
+                class: "wmad-sp-thumb",
+                title: "Click to zoom photo",
+                onclick: () => openImagePreview(imgSrc, prod.title, `${shop.name} · Rs. ${Number(prod.price || 0).toLocaleString()}`)
+              },
+                h("img", { src: imgSrc, alt: prod.title, loading: "lazy", referrerpolicy: "no-referrer" }),
+                extraCount > 0 ? h("span", { class: "wmad-sp-photo-count" }, `+${extraCount} photos`) : null
+              )
+            : h("div", { class: "wmad-sp-thumb is-empty" }, h("span", {}, "No Photo"));
+
+          const delBtn = h("button", {
+            class: "btn btn-danger btn-sm",
+            type: "button",
+            onclick: async () => {
+              const ok = confirmAction
+                ? await confirmAction({
+                    title: "Delete Product",
+                    text: `"${prod.title}" ko "${shop.name}" se permanently delete karein?`,
+                    okText: "Delete",
+                    danger: true
+                  })
+                : false;
+              if (!ok) return;
+              const restore = setBusy(delBtn, "Deleting...");
+              try {
+                const res = await api(`/shops/${encodeURIComponent(shop.id)}/products/${encodeURIComponent(prod.id)}`, "DELETE");
+                products = products.filter(p => p.id !== prod.id);
+                syncShopCount(res.productCount ?? products.length);
+                showStatus(`Deleted: ${prod.title}`);
+                toast(`Product deleted: ${prod.title}`);
+                onMarketplaceChange?.();
+                renderList();
+              } catch (e) {
+                showStatus(e.message || "Delete failed.", true);
+                restore();
+              }
+            }
+          }, "Delete");
+
+          return h("article", { class: "wmad-sp-card" },
+            imgNode,
+            h("div", { class: "wmad-sp-card-info" },
+              h("strong", { class: "wmad-sp-prod-title" }, prod.title),
+              h("div", { class: "wmad-sp-price-row" },
+                h("b", {}, `Rs. ${Number(prod.price || 0).toLocaleString()}`),
+                Number(prod.originalPrice) > Number(prod.price)
+                  ? h("s", { class: "hint" }, `Rs. ${Number(prod.originalPrice).toLocaleString()}`)
+                  : null
+              ),
+              h("div", { class: "wmad-sp-meta" },
+                h("span", { class: `badge ${prod.stockStatus === "OUT_OF_STOCK" ? "badge-rejected" : "badge-approved"}` },
+                  prod.stockStatus === "OUT_OF_STOCK" ? "Out of Stock" : `In Stock (${Number(prod.stockCount || 0)})`),
+                h("span", { class: "hint" }, prod.category || "Other")
+              ),
+              Number(prod.resellerBonus) > 0
+                ? h("div", { class: "hint" }, `Reseller Bonus: Rs. ${Number(prod.resellerBonus).toLocaleString()}`)
+                : null,
+              prod.description ? h("p", { class: "wmad-sp-desc" }, prod.description) : null,
+              h("div", { class: "wmad-sp-card-actions" },
+                h("button", { class: "btn btn-outline btn-sm", type: "button", onclick: () => { showStatus(""); renderForm(prod); } }, "Edit / Photos"),
+                delBtn
+              )
+            )
+          );
+        }))
+      );
+    };
+
+    const renderForm = (prod) => {
+      formMode = true;
+      editingProduct = prod || null;
+      topActionBtn.textContent = "← Back to Products";
+      topActionBtn.className = "btn btn-outline btn-sm";
+
+      let newMainDataUrl = "";
+      let removeMain = false;
+      const existingMainUrl = prod?.imageUrl ? mediaSrc(prod.imageUrl) : "";
+
+      let keptExtras = Array.isArray(prod?.extraImages)
+        ? prod.extraImages.map(x => ({ mediaId: String(x.mediaId || ""), url: mediaSrc(x.url) })).filter(x => x.mediaId && x.url)
+        : [];
+      let newExtras = [];
+
+      const titleInput = h("input", { type: "text", required: true, maxlength: "100", placeholder: "e.g. Men's Cotton Kurta Shalwar", value: prod?.title || "" });
+      const priceInput = h("input", { type: "number", required: true, min: "1", max: "100000000", placeholder: "e.g. 2500", value: prod?.price || "" });
+      const origPriceInput = h("input", { type: "number", min: "0", max: "100000000", placeholder: "Optional purana rate", value: prod?.originalPrice || "" });
+      const catSelect = h("select", {}, ...categories.map(c => {
+        const opt = h("option", { value: c }, c);
+        if (c === (prod?.category || shop.category || "Other")) opt.selected = true;
+        return opt;
+      }));
+      const stockInput = h("input", { type: "number", min: "0", max: "1000000", value: prod ? String(Number(prod.stockCount || 0)) : "10" });
+      const stockStatusSelect = h("select", {},
+        h("option", { value: "IN_STOCK", selected: (prod?.stockStatus || "IN_STOCK") !== "OUT_OF_STOCK" }, "In Stock"),
+        h("option", { value: "OUT_OF_STOCK", selected: prod?.stockStatus === "OUT_OF_STOCK" }, "Out of Stock")
+      );
+      const bonusInput = h("input", { type: "number", min: "0", max: "50000", placeholder: "0", value: prod?.resellerBonus || "" });
+      const descInput = h("textarea", { rows: "3", maxlength: "500", placeholder: "Product detail, size, color, warranty wagaira..." }, prod?.description || "");
+
+      const mainPreviewBox = h("div", { class: "wmad-sp-photo-preview" });
+      const mainFileInput = h("input", {
+        type: "file",
+        accept: "image/jpeg,image/png,image/webp",
+        hidden: true,
+        onchange: async e => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          try {
+            newMainDataUrl = await compressAdminProductImage(file, 1080, 0.82);
+            removeMain = false;
+            renderPhotos();
+          } catch (err) { showStatus(err.message, true); }
+        }
+      });
+
+      const extrasRow = h("div", { class: "wmad-sp-extras-row" });
+      const extraFileInput = h("input", {
+        type: "file",
+        accept: "image/jpeg,image/png,image/webp",
+        hidden: true,
+        onchange: async e => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          if (keptExtras.length + newExtras.length >= 2) {
+            showStatus("Max 2 extra photos allowed.", true);
+            return;
+          }
+          try {
+            const url = await compressAdminProductImage(file, 1080, 0.82);
+            newExtras.push(url);
+            renderPhotos();
+          } catch (err) { showStatus(err.message, true); }
+        }
+      });
+
+      const renderPhotos = () => {
+        const displayMain = newMainDataUrl || (!removeMain ? existingMainUrl : "");
+        if (displayMain) {
+          mainPreviewBox.replaceChildren(
+            h("img", { src: displayMain, alt: "Main product photo", referrerpolicy: "no-referrer" }),
+            h("button", {
+              type: "button",
+              class: "wmad-sp-photo-rm",
+              title: "Remove main photo",
+              onclick: () => { newMainDataUrl = ""; removeMain = true; renderPhotos(); }
+            }, "×")
+          );
+        } else {
+          mainPreviewBox.replaceChildren(h("span", { class: "hint" }, "No main photo"));
+        }
+
+        const chips = [];
+        keptExtras.forEach((item, idx) => {
+          chips.push(h("div", { class: "wmad-sp-extra-slot" },
+            h("img", { src: item.url, alt: `Extra photo ${idx + 1}`, referrerpolicy: "no-referrer" }),
+            h("button", { type: "button", class: "wmad-sp-photo-rm", title: "Remove photo", onclick: () => { keptExtras.splice(idx, 1); renderPhotos(); } }, "×")
+          ));
+        });
+        newExtras.forEach((dataUrl, idx) => {
+          chips.push(h("div", { class: "wmad-sp-extra-slot" },
+            h("img", { src: dataUrl, alt: `New extra photo ${idx + 1}` }),
+            h("button", { type: "button", class: "wmad-sp-photo-rm", title: "Remove photo", onclick: () => { newExtras.splice(idx, 1); renderPhotos(); } }, "×")
+          ));
+        });
+        if (keptExtras.length + newExtras.length < 2) {
+          chips.push(h("button", {
+            type: "button",
+            class: "wmad-sp-extra-add",
+            onclick: () => extraFileInput.click()
+          }, "+ Extra Photo"));
+        }
+        extrasRow.replaceChildren(...chips);
+      };
+      renderPhotos();
+
+      const submitBtn = h("button", { class: "btn", type: "submit" }, prod ? "Save Changes" : "Add Product to Shop");
+      const form = h("form", {
+        class: "wmad-sp-form",
+        onsubmit: async e => {
+          e.preventDefault();
+          const title = titleInput.value.trim();
+          const price = Math.round(Number(priceInput.value) || 0);
+          if (title.length < 2 || price <= 0) {
+            showStatus("Barah-e-karam sahi product naam aur price (Rs.) darj karein.", true);
+            return;
+          }
+          const payload = {
+            title,
+            price,
+            originalPrice: Math.max(0, Math.round(Number(origPriceInput.value) || 0)),
+            category: catSelect.value,
+            stockCount: Math.max(0, Math.floor(Number(stockInput.value) || 0)),
+            stockStatus: stockStatusSelect.value,
+            resellerBonus: Math.max(0, Math.round(Number(bonusInput.value) || 0)),
+            description: descInput.value.trim()
+          };
+          if (prod) {
+            if (newMainDataUrl) payload.imageDataUrl = newMainDataUrl;
+            else if (removeMain) payload.removeImage = true;
+            payload.keepExtraImageMediaIds = keptExtras.map(x => x.mediaId);
+            if (newExtras.length) payload.extraImageDataUrls = newExtras;
+          } else {
+            if (newMainDataUrl) payload.imageDataUrl = newMainDataUrl;
+            if (newExtras.length) payload.extraImageDataUrls = newExtras;
+          }
+
+          const restore = setBusy(submitBtn, "Saving...");
+          showStatus("");
+          try {
+            if (prod) {
+              const res = await api(`/shops/${encodeURIComponent(shop.id)}/products/${encodeURIComponent(prod.id)}`, "PUT", payload);
+              products = products.map(p => (p.id === prod.id ? res.product : p));
+              showStatus(`Saved: ${res.product.title}`);
+              toast(`Product updated: ${res.product.title}`);
+            } else {
+              const res = await api(`/shops/${encodeURIComponent(shop.id)}/products`, "POST", payload);
+              products = [res.product, ...products];
+              syncShopCount(res.productCount ?? products.length);
+              showStatus(`Added: ${res.product.title}`);
+              toast(`Product added to ${shop.name}`);
+            }
+            onMarketplaceChange?.();
+            renderList();
+          } catch (err) {
+            showStatus(err.message || "Save failed.", true);
+            restore();
+          }
+        }
+      },
+        h("div", { class: "wmad-sp-photo-section" },
+          h("div", { class: "wmad-sp-main-photo-col" },
+            h("label", {}, "Main Photo"),
+            mainPreviewBox,
+            mainFileInput,
+            h("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => mainFileInput.click() }, existingMainUrl || newMainDataUrl ? "Change Photo" : "Upload Photo")
+          ),
+          h("div", { class: "wmad-sp-extra-photo-col" },
+            h("label", {}, "Extra Photos (max 2)"),
+            extraFileInput,
+            extrasRow
+          )
+        ),
+        h("div", { class: "wmad-sp-fields-grid" },
+          h("label", { class: "wmad-sp-span2" }, "Product Naam *", titleInput),
+          h("label", {}, "Price (Rs.) *", priceInput),
+          h("label", {}, "Original Price (Rs.)", origPriceInput),
+          h("label", {}, "Category", catSelect),
+          h("label", {}, "Stock Count", stockInput),
+          h("label", {}, "Stock Status", stockStatusSelect),
+          h("label", {}, "Reseller Bonus (Rs.)", bonusInput),
+          h("label", { class: "wmad-sp-span2" }, "Description", descInput)
+        ),
+        h("div", { class: "wmad-sp-form-actions" },
+          submitBtn,
+          h("button", { type: "button", class: "btn btn-outline", onclick: () => { showStatus(""); renderList(); } }, "Cancel")
+        )
+      );
+
+      bodyEl.replaceChildren(
+        h("h4", { class: "wmad-sp-form-heading" }, prod ? `Edit Product: ${prod.title}` : `Naya Product Add Karein (${shop.name})`),
+        form
+      );
+    };
+
+    topActionBtn.addEventListener("click", () => {
+      showStatus("");
+      if (formMode) renderList();
+      else renderForm(null);
+    });
+
+    try {
+      const data = await api(`/shops/${encodeURIComponent(shop.id)}/products`);
+      products = Array.isArray(data.products) ? data.products : [];
+      if (Array.isArray(data.categories) && data.categories.length) categories = data.categories;
+      syncShopCount(products.length);
+      renderList();
+    } catch (e) {
+      showStatus(e.message || "Could not load products.", true);
+      bodyEl.replaceChildren(h("p", { class: "empty" }, "Products load nahi ho sake."));
+    }
   }
 
   async function loadShops() {

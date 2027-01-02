@@ -2,7 +2,7 @@
 // to the secure server, which verifies it and (on success) sets a time-limited admin claim.
 // All changes go through the server; Firestore rules only allow admin READS here.
 import { auth, db, API_BASE, configured } from "./firebase-config.js";
-import { createAdminExtras } from "./admin-extras.js?v=16";
+import { createAdminExtras } from "./admin-extras.js?v=17";
 import { createAdminOverview } from "./admin-overview.js?v=4";
 import { createAdminPayoutQueue } from "./admin-payout-queue.js?v=1";
 import {

@@ -4783,6 +4783,271 @@ export function registerMarketplaceRoutes(helpers) {
     }
   });
 
+  // Admin: view, add, edit & delete ANY shop's products and photos (synced with owner)
+  register("GET", "/api/admin/shops/:shopId/products", "admin", async ({ params, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      const rows = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 200
+      });
+      const products = rows
+        .map(d => serializeProduct(uidFromDocument(d), d.fields || {}))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      return json({
+        ok: true,
+        shop: serializeShop(shopId, shopData, true),
+        products,
+        categories: [...SHOP_CATEGORIES]
+      });
+    } catch (e) {
+      cleanError(e, "Admin shop products list");
+      return apiError("Could not load shop products.");
+    }
+  });
+
+  register("POST", "/api/admin/shops/:shopId/products", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      if (!POST_ID.test(shopId)) return apiError("Invalid shop id.", 400);
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      const ownerUid = String(shopData.ownerUid || admin.uid);
+
+      const title = text(body?.title, 2, 100);
+      const price = Math.round(Number(body?.price) || 0);
+      const originalPrice = Math.max(0, Math.round(Number(body?.originalPrice) || 0));
+      const category = SHOP_CATEGORIES.has(body?.category) ? body.category : (shopData.category || "Other");
+      const stockCount = body?.stockCount !== undefined && body?.stockCount !== ""
+        ? Math.max(0, Math.min(1000000, Math.floor(Number(body.stockCount) || 0)))
+        : 10;
+      const stockStatus = body?.stockStatus === "OUT_OF_STOCK" || stockCount === 0 ? "OUT_OF_STOCK" : "IN_STOCK";
+      const description = text(body?.description, 0, 500) || "";
+      const resellerBonus = Math.max(0, Math.min(50000, Math.round(Number(body?.resellerBonus) || 0)));
+      if (!title || price <= 0 || price > 100000000) {
+        return apiError("Please enter a valid product title and price (PKR).", 400);
+      }
+
+      let imageMediaId = "";
+      let originalImageMediaId = "";
+      if (body?.imageDataUrl) {
+        const saved = await saveShopMediaImage(db, ownerUid, body.imageDataUrl);
+        if (saved.error) return apiError(saved.error, 400);
+        imageMediaId = saved.mediaId;
+        originalImageMediaId = saved.mediaId;
+      }
+      const extraImageMediaIds = [];
+      if (Array.isArray(body?.extraImageDataUrls)) {
+        for (const extraDataUrl of body.extraImageDataUrls.slice(0, 2)) {
+          if (!extraDataUrl) continue;
+          const savedExtra = await saveShopMediaImage(db, ownerUid, extraDataUrl);
+          if (savedExtra.error) return apiError(savedExtra.error, 400);
+          if (savedExtra.mediaId) extraImageMediaIds.push(savedExtra.mediaId);
+        }
+      }
+
+      const specs = sanitizeProductSpecs(body?.specs);
+      const existingProds = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 250
+      });
+      const productId = `prd_${randomHex(8)}`;
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const record = {
+        shopId,
+        ownerUid,
+        title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
+        specs,
+        imageMediaId,
+        extraImageMediaIds,
+        originalImageMediaId,
+        updatedByAdmin: true,
+        createdAt: nowTs,
+        updatedAt: nowTs
+      };
+      await db.setDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`, record);
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, {
+        productCount: existingProds.length + 1,
+        updatedAt: nowTs
+      }).catch(() => {});
+
+      if (shopData.ownerUid) {
+        await addNotification(db, {
+          uid: shopData.ownerUid,
+          type: "SHOP_PRODUCT_ADMIN",
+          title: `Naya Product Add Hua: ${title}`,
+          message: `Admin ne aap ki dukaan "${shopData.name || "My Shop"}" mein "${title}" (Rs. ${price.toLocaleString()}) add kar diya hai.`
+        }).catch(() => {});
+      }
+      await writeLog(db, admin, "ADMIN_PRODUCT_CREATED", "product", productId, `${shopData.name || shopId}: ${title}`);
+      return json({
+        ok: true,
+        product: serializeProduct(productId, record),
+        productCount: existingProds.length + 1
+      }, 201);
+    } catch (e) {
+      cleanError(e, "Admin create product");
+      return apiError("Could not add product.");
+    }
+  });
+
+  register("PUT", "/api/admin/shops/:shopId/products/:productId", "admin", async ({ admin, params, body, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      const productId = String(params.productId || "");
+      if (!POST_ID.test(shopId) || !POST_ID.test(productId)) {
+        return apiError("Invalid shop or product id.", 400);
+      }
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      const current = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      if (!current) return apiError("Product not found.", 404);
+      if (String(current.shopId || "") !== shopId) {
+        return apiError("Product does not belong to this shop.", 404);
+      }
+      const ownerUid = String(current.ownerUid || shopData.ownerUid || admin.uid);
+
+      const title = text(body?.title, 2, 100);
+      const price = Math.round(Number(body?.price) || 0);
+      const originalPrice = Math.max(0, Math.round(Number(body?.originalPrice) || 0));
+      const category = SHOP_CATEGORIES.has(body?.category) ? body.category : (current.category || shopData.category || "Other");
+      const stockCount = body?.stockCount !== undefined && body?.stockCount !== ""
+        ? Math.max(0, Math.min(1000000, Math.floor(Number(body.stockCount) || 0)))
+        : (Number(current.stockCount) || 0);
+      const stockStatus = body?.stockStatus === "OUT_OF_STOCK"
+        ? "OUT_OF_STOCK"
+        : (body?.stockCount !== undefined && stockCount === 0 ? "OUT_OF_STOCK" : "IN_STOCK");
+      const description = text(body?.description, 0, 500) || "";
+      const resellerBonus = Math.max(0, Math.min(50000, Math.round(Number(body?.resellerBonus) || 0)));
+      if (!title || price <= 0 || price > 100000000) {
+        return apiError("Please enter a valid product title and price.", 400);
+      }
+
+      let imageMediaId = current.imageMediaId || "";
+      let originalImageMediaId = current.originalImageMediaId || "";
+      if (body?.removeImage) {
+        if (imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
+        if (originalImageMediaId && originalImageMediaId !== imageMediaId) {
+          await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${originalImageMediaId}`).catch(() => {});
+        }
+        imageMediaId = "";
+        originalImageMediaId = "";
+      } else if (body?.imageDataUrl) {
+        const saved = await saveShopMediaImage(db, ownerUid, body.imageDataUrl);
+        if (saved.error) return apiError(saved.error, 400);
+        if (imageMediaId && imageMediaId !== saved.mediaId) {
+          await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${imageMediaId}`).catch(() => {});
+        }
+        if (originalImageMediaId && originalImageMediaId !== imageMediaId && originalImageMediaId !== saved.mediaId) {
+          await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${originalImageMediaId}`).catch(() => {});
+        }
+        imageMediaId = saved.mediaId;
+        originalImageMediaId = saved.mediaId;
+      }
+
+      const prevExtraIds = Array.isArray(current.extraImageMediaIds)
+        ? current.extraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean).slice(0, 2)
+        : [];
+      let extraImageMediaIds = [...prevExtraIds];
+      if (Array.isArray(body?.keepExtraImageMediaIds)) {
+        const keepSet = new Set(body.keepExtraImageMediaIds.map(x => String(x || "").trim()).filter(Boolean));
+        for (const oldId of prevExtraIds) {
+          if (!keepSet.has(oldId)) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${oldId}`).catch(() => {});
+        }
+        extraImageMediaIds = prevExtraIds.filter(oldId => keepSet.has(oldId));
+      }
+      if (Array.isArray(body?.extraImageDataUrls)) {
+        for (const extraDataUrl of body.extraImageDataUrls) {
+          if (extraImageMediaIds.length >= 2) break;
+          if (!extraDataUrl) continue;
+          const savedExtra = await saveShopMediaImage(db, ownerUid, extraDataUrl);
+          if (savedExtra.error) return apiError(savedExtra.error, 400);
+          if (savedExtra.mediaId) extraImageMediaIds.push(savedExtra.mediaId);
+        }
+      }
+
+      const specs = body?.specs !== undefined ? sanitizeProductSpecs(body.specs) : sanitizeProductSpecs(current.specs);
+      const nowTs = FirestoreTimestamp.fromMillis(Date.now());
+      const patch = {
+        title, price, originalPrice, category, stockStatus, stockCount, description, resellerBonus,
+        specs,
+        imageMediaId,
+        extraImageMediaIds: extraImageMediaIds.slice(0, 2),
+        originalImageMediaId,
+        updatedByAdmin: true,
+        updatedAt: nowTs
+      };
+      await db.updateDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`, patch);
+
+      if (shopData.ownerUid) {
+        await addNotification(db, {
+          uid: shopData.ownerUid,
+          type: "SHOP_PRODUCT_ADMIN",
+          title: `Product Update Hua: ${title}`,
+          message: `Admin ne aap ki dukaan "${shopData.name || "My Shop"}" ke product "${title}" (Rs. ${price.toLocaleString()}) ya us ki photo mein tabdeeli ki hai.`
+        }).catch(() => {});
+      }
+      await writeLog(db, admin, "ADMIN_PRODUCT_UPDATED", "product", productId, `${shopData.name || shopId}: ${title}`);
+      return json({ ok: true, product: serializeProduct(productId, { ...current, ...patch }) });
+    } catch (e) {
+      cleanError(e, "Admin update product");
+      return apiError("Could not update product.");
+    }
+  });
+
+  register("DELETE", "/api/admin/shops/:shopId/products/:productId", "admin", async ({ admin, params, db }) => {
+    try {
+      const shopId = String(params.shopId || "");
+      const productId = String(params.productId || "");
+      if (!POST_ID.test(shopId) || !POST_ID.test(productId)) {
+        return apiError("Invalid shop or product id.", 400);
+      }
+      const shopData = await readDocument(db, `${SHOPS_COLLECTION}/${shopId}`);
+      if (!shopData) return apiError("Shop not found.", 404);
+      const current = await readDocument(db, `${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      if (!current) return apiError("Product not found.", 404);
+      if (String(current.shopId || "") !== shopId) {
+        return apiError("Product does not belong to this shop.", 404);
+      }
+
+      if (current.imageMediaId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${current.imageMediaId}`).catch(() => {});
+      if (current.originalImageMediaId && current.originalImageMediaId !== current.imageMediaId) {
+        await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${current.originalImageMediaId}`).catch(() => {});
+      }
+      if (Array.isArray(current.extraImageMediaIds)) {
+        for (const extraId of current.extraImageMediaIds) {
+          if (extraId) await db.deleteDocument(`${SHOP_MEDIA_COLLECTION}/${extraId}`).catch(() => {});
+        }
+      }
+      await db.deleteDocument(`${SHOP_PRODUCTS_COLLECTION}/${productId}`);
+      const remaining = await db.queryCollection(SHOP_PRODUCTS_COLLECTION, {
+        filters: [fieldFilter("shopId", shopId)],
+        limit: 250
+      });
+      await db.updateDocument(`${SHOPS_COLLECTION}/${shopId}`, {
+        productCount: remaining.length,
+        updatedAt: FirestoreTimestamp.fromMillis(Date.now())
+      }).catch(() => {});
+
+      if (shopData.ownerUid) {
+        await addNotification(db, {
+          uid: shopData.ownerUid,
+          type: "SHOP_PRODUCT_ADMIN",
+          title: `Product Hataya Gaya: ${current.title || "Product"}`,
+          message: `Admin ne aap ki dukaan "${shopData.name || "My Shop"}" se "${current.title || "product"}" delete kar diya hai.`
+        }).catch(() => {});
+      }
+      await writeLog(db, admin, "ADMIN_PRODUCT_DELETED", "product", productId, `${shopData.name || shopId}: ${current.title || ""}`);
+      return json({ ok: true, deleted: true, productCount: remaining.length });
+    } catch (e) {
+      cleanError(e, "Admin delete product");
+      return apiError("Could not delete product.");
+    }
+  });
+
   register("POST", "/api/shops/:shopId/pro-plan/request", "auth", async ({ authUser, params, body, db }) => {
     try {
       const shopId = String(params.shopId || "");
